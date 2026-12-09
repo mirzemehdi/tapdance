@@ -86,6 +86,7 @@ phase by phase (§19).
 | C-05 | A useful `doctor`: gateway reachable, workers online, worker KVM, available emulators, lease state, browser viewer availability. | B5, W7 |
 | C-06 | Device output shows which worker and machine provide the device (device, platform, provider, worker, status, connection). | D6 |
 | C-07 | `init` offers: local device, self-hosted remote worker, Tapdance Cloud. | W7 |
+| C-08 | `login` checks a Tapdance Cloud API key with the service and saves it in the credentials file (mode 600); `logout` removes it. The key is never printed. | W7 |
 
 ## 6. MCP server
 

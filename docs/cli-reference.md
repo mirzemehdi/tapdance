@@ -27,7 +27,7 @@ Global flags for every command: `--json`, `-c, --config <path>`, `--session <id>
 
 | Area | Commands |
 | --- | --- |
-| Setup | [`init`](#init), [`doctor`](#doctor), [`config`](#config) |
+| Setup | [`init`](#init), [`doctor`](#doctor), [`config`](#config), [`login`, `logout`](#login-logout) |
 | Devices | [`devices`](#devices), [`devices install`](#devices), [`workers`](#workers) |
 | Lease | [`device lease / status / renew / release`](#device), [`device profile`](#device-profiles) |
 | Device state | [`device setting / push / pull / notifications / perf / shell`](#device-state), [`device clipboard / crashes / links`](#device) |
@@ -124,6 +124,25 @@ printf '%s' "$AGENT_TOKEN" | tapdance config set-token --endpoint https://gatewa
 the user file (`--global`) or the environment; in a project file they are ignored with a warning
 ([why](configuration.md#security-settings-are-user-only)). See [configuration.md](configuration.md) for
 every key.
+
+### `login`, `logout`
+
+Tapdance Cloud API key on this computer. Unit-tested against a mock of the service only; not yet run
+against the real service.
+
+| Command | Meaning |
+| --- | --- |
+| `tapdance login [--key-stdin]` | Check a Tapdance Cloud API key with the service (`GET /me`) and save it in `~/.tapdance/credentials.json` under `"cloud"`, mode 600, with the API URL it was checked against. Prints the account and its balance. The key comes from stdin with `--key-stdin`, else from `TAPDANCE_API_KEY` when set, else from a prompt with hidden input. With none of these and no terminal it fails with `USAGE` instead of waiting. A refused key fails with `AUTH_FAILED` (exit 5) and saves nothing. Never pass the key as an argument. |
+| `tapdance logout` | Remove the saved key from `credentials.json`; other credentials stay. The key still works until you revoke it in your Tapdance Cloud account. `TAPDANCE_API_KEY`, when set, is not affected (a warning says so). |
+
+The API URL is `https://kappmaker.com/api/tapdance/v1` unless `TAPDANCE_CLOUD_URL` is set; plain
+`http://` is refused except to a private address. The key is redacted from all output, logs and errors.
+
+```bash
+tapdance login
+printf '%s' "$TAPDANCE_KEY" | tapdance login --key-stdin
+tapdance logout
+```
 
 ## Devices and workers
 
@@ -3152,6 +3171,31 @@ Usage: tapdance machine destroy [options] <name>
 Remove the machine and everything created for it (VM and disk, network, firewall
 rule, ssh key, connect target), log it out of Tailscale, then check that nothing
 billable is left. Always asks you first, at a terminal
+
+Options:
+  -h, --help  display help for command
+```
+
+### `tapdance login`
+
+```text
+Usage: tapdance login [options]
+
+Sign in to Tapdance Cloud: check an API key with the service and save it in
+~/.tapdance/credentials.json (mode 600). Prompts with hidden input;
+TAPDANCE_API_KEY is used when set
+
+Options:
+  --key-stdin  read the API key from stdin instead of prompting
+  -h, --help   display help for command
+```
+
+### `tapdance logout`
+
+```text
+Usage: tapdance logout [options]
+
+Remove the saved Tapdance Cloud API key from this computer
 
 Options:
   -h, --help  display help for command
