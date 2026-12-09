@@ -455,9 +455,22 @@ describe("ownership", () => {
 });
 
 describe("provider factory", () => {
-  it("has no fake cloud provider", async () => {
-    const r = await loadConfig({ cwd: await mkdtemp(join(tmpdir(), "x")), env: { TAPDANCE_HOME: await mkdtemp(join(tmpdir(), "y")), TAPDANCE_PROVIDER: "cloud" } });
-    await expect(createProvider(r, "s")).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+  it("cloud: needs a login, then a machine the API said was ready, and serves it with the token saved for its origin", async () => {
+    const home = await mkdtemp(join(tmpdir(), "y"));
+    const env = { TAPDANCE_HOME: home, TAPDANCE_PROVIDER: "cloud" };
+    const cwd = await mkdtemp(join(tmpdir(), "x"));
+    await expect(createProvider(await loadConfig({ cwd, env }), "s")).rejects.toMatchObject({ code: "AUTH_FAILED", hint: expect.stringContaining("`tapdance login`") });
+    // Built from parts so no secret scanner flags this file.
+    const key = ["7|tdc", "AbCdEfGhIjKlMnOpQrStUvWx"].join("_");
+    const guard = ["tdg", "GuardGuardGuardGuardGuardGuard00"].join("_");
+    await writeFile(join(home, "credentials.json"), JSON.stringify({ cloud: { apiKey: key, url: "https://api.example.com/v1" } }));
+    await expect(createProvider(await loadConfig({ cwd, env }), "s")).rejects.toMatchObject({ code: "PROVIDER_UNAVAILABLE", hint: expect.stringContaining("tapdance device lease --platform android") });
+    await writeFile(
+      join(home, "credentials.json"),
+      JSON.stringify({ cloud: { apiKey: key, url: "https://api.example.com/v1" }, tokens: { "https://abc.td.example.com": guard }, cloudMachines: { android: { endpoint: "https://abc.td.example.com", issuedAt: "2026-12-09T10:00:00Z", label: "laptop" } } }),
+    );
+    const p = (await createProvider(await loadConfig({ cwd, env }), "s")) as unknown as { connection: { baseUrl: string; token: string } };
+    expect(p.connection).toMatchObject({ baseUrl: "https://abc.td.example.com", token: guard });
   });
 
   it("needs an endpoint for self-hosted", async () => {
@@ -719,5 +732,43 @@ describe("machineAuto lease hook (FakeProvider, mocked)", () => {
     const { t, ensured } = await withHook(true, false);
     await expect(t.lease({ platform: "android" })).rejects.toMatchObject({ code: "PROVIDER_UNREACHABLE" });
     expect(ensured).toEqual([]);
+  });
+});
+
+// provider "cloud": the lease asks a MOCKED Tapdance Cloud API (local HTTP server) to make the machine
+// ready, checks the token with a FAKE worker guard (local HTTP server), then leases from FakeProvider.
+describe("provider cloud lease (mocked API, fake guard, FakeProvider)", () => {
+  it("refuses iOS before any API call, then walks creating, starting and ready and leases", async () => {
+    const { createServer } = await import("node:http");
+    const servers: import("node:http").Server[] = [];
+    const listen = async (handler: import("node:http").RequestListener) => {
+      const server = createServer(handler);
+      servers.push(server);
+      await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+      return `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}`;
+    };
+    try {
+      const guard = await listen((_req, res) => void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ principal: "cloud-x", role: "agent" })));
+      const states = ["creating", "starting", "ready"];
+      const asked: string[] = [];
+      const api = `${await listen((req, res) => {
+        asked.push(`${req.method} ${req.url}`);
+        const state = states.length > 1 ? states.shift()! : states[0]!;
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ machine: { state, endpoint: state === "ready" ? guard : null, retry_after_s: 0 } }));
+      })}/v1`;
+      const home = await mkdtemp(join(tmpdir(), "td-cloud-"));
+      const key = ["7|tdc", "AbCdEfGhIjKlMnOpQrStUvWx"].join("_");
+      await writeFile(join(home, "credentials.json"), JSON.stringify({ cloud: { apiKey: key, url: api } }));
+      const provider = new FakeProvider();
+      const t = await Tapdance.create({ cwd: await mkdtemp(join(tmpdir(), "td-proj-")), env: { TAPDANCE_HOME: home, TAPDANCE_PROVIDER: "cloud", TAPDANCE_CLOUD_URL: api }, session: { id: "cloud", source: "test" }, provider });
+      await expect(t.lease({ platform: "ios" })).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+      expect(asked).toEqual([]);
+      const r = await t.lease({ platform: "android" });
+      expect(r.summary.state).toBe("active");
+      expect(asked).toEqual(Array(3).fill("POST /v1/machines/ensure"));
+      expect(provider.calls.filter((c) => c.method === "lease")).toHaveLength(1);
+    } finally {
+      await Promise.all(servers.map((s) => new Promise<void>((done) => s.close(() => done()))));
+    }
   });
 });

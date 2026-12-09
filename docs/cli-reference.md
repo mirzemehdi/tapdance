@@ -58,7 +58,7 @@ Creates `tapdance.config.json` in the current directory, or `~/.tapdance/config.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--mode <mode>` | asks, else `local` | `local`, `self-hosted` or `cloud`. `cloud` is refused with `NOT_SUPPORTED` (not available yet). |
+| `--mode <mode>` | asks, else `local` | `local`, `self-hosted` or `cloud`. `cloud` writes `provider: "cloud"` and points at `tapdance login` next ([Tapdance Cloud](configuration.md#tapdance-cloud)). |
 | `--endpoint <url>` | | Self-hosted: Simlock gateway or worker URL, e.g. `https://gateway.example.com`. Required with `--mode self-hosted` when not prompting. |
 | `--artifacts <dir>` | `./tapdance-artifacts` | Where screenshots, recordings and logs go. |
 | `--ttl <minutes>` | `30` | Default lease TTL. |
@@ -67,7 +67,7 @@ Creates `tapdance.config.json` in the current directory, or `~/.tapdance/config.
 | `-y, --yes` | | Accept defaults and never prompt. |
 
 In an interactive terminal without `--mode`, `init` offers: 1) local device, 2) self-hosted worker,
-3) Tapdance Cloud (not available). For self-hosted it also asks for the agent token (hidden input) and
+3) Tapdance Cloud. For self-hosted it also asks for the agent token (hidden input) and
 stores it in `~/.tapdance/credentials.json` with mode 600. The interactive prompts have not been
 exercised in an automated TTY test yet.
 
@@ -137,6 +137,8 @@ against the real service.
 
 The API URL is `https://kappmaker.com/api/tapdance/v1` unless `TAPDANCE_CLOUD_URL` is set; plain
 `http://` is refused except to a private address. The key is redacted from all output, logs and errors.
+With `provider: "cloud"`, `device lease --platform android` (MCP: `lease_device`) uses the saved key to
+make the Tapdance Cloud machine ready, then leases from it ([Tapdance Cloud](configuration.md#tapdance-cloud)).
 
 ```bash
 tapdance login

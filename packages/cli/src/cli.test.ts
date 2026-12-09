@@ -148,10 +148,17 @@ describe("tapdance CLI (built)", () => {
     expect(r.stdout).toContain("Tokens never go in config files");
   });
 
-  it("explains the missing cloud provider", () => {
+  it("provider cloud without a login points at tapdance login; init --mode cloud writes it", () => {
     const r = tapdance(["--json", "devices"], { TAPDANCE_PROVIDER: "cloud" });
-    expect(r.code).toBe(8);
-    expect(JSON.parse(r.stdout).error.code).toBe("NOT_SUPPORTED");
+    expect(r.code).toBe(5);
+    expect(JSON.parse(r.stdout).error).toMatchObject({ code: "AUTH_FAILED", hint: expect.stringContaining("`tapdance login`") });
+    const lease = tapdance(["--json", "device", "lease", "--platform", "android"], { TAPDANCE_PROVIDER: "cloud" });
+    expect(JSON.parse(lease.stdout).error).toMatchObject({ code: "AUTH_FAILED", hint: expect.stringContaining("`tapdance login`") });
+    const home = mkdtempSync(join(tmpdir(), "td-cli-"));
+    const init = tapdance(["init", "--mode", "cloud", "--global", "--yes"], { TAPDANCE_HOME: home });
+    expect(init.code, init.stderr).toBe(0);
+    expect(init.stdout).toContain("tapdance login");
+    expect(JSON.parse(readFileSync(join(home, "config.json"), "utf8"))).toMatchObject({ provider: "cloud" });
   });
 
   it("init --mode local points first at worker install, as the quick start does", () => {

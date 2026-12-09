@@ -48,6 +48,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 import { readFileSync } from "node:fs";
 import { createProvider } from "./provider-factory.js";
+import { cloudMachineHook } from "./cloud/machine.js";
 import { RoutingProvider, removedTargetOf } from "./routing-provider.js";
 
 export interface TapdanceOptions {
@@ -256,6 +257,7 @@ export class Tapdance {
   private profileProviderInstance: DeviceProvider | undefined;
   /** Device calls and lease tools this instance is running now. */
   private inUse = 0;
+  private cloudHookInstance: MachineAutoHook | undefined;
 
   private resolvedConfig: ResolvedConfig;
 
@@ -301,6 +303,8 @@ export class Tapdance {
   /** Whether a host is configured for the platform: a connect target, a single endpoint, or a local worker. */
   private targetServes(platform: Platform): boolean {
     const r = this.resolvedConfig;
+    // Tapdance Cloud: the machine is made ready through the API before every lease.
+    if (r.config.provider === "cloud") return false;
     if (r.targets.length === 0) {
       if (r.config.provider === "local") return this.hasLocalWorker();
       return r.config.provider === "self-hosted" && Boolean(r.config.endpoint);
@@ -326,6 +330,12 @@ export class Tapdance {
     const named = error?.details?.["target"];
     const failedTarget = typeof named === "string" ? named : error && target !== undefined ? target : error && r.targets.length === 1 ? r.targets[0]!.name : undefined;
     return { platform, reason, ...(error ? { error } : {}), provider: r.config.provider, targets, localWorker: this.hasLocalWorker(), ...(failedTarget !== undefined ? { failedTarget } : {}) };
+  }
+
+  /** `provider: "cloud"`: makes the Tapdance Cloud machine ready before a lease (packages/sdk/src/cloud/). */
+  private cloudHook(): MachineAutoHook {
+    this.cloudHookInstance ??= cloudMachineHook({ env: this.options.env ?? process.env, sessionId: this.session.id });
+    return this.cloudHookInstance;
   }
 
   provider(): Promise<DeviceProvider> {
@@ -540,11 +550,13 @@ export class Tapdance {
     }
     // A lease that names a target uses auto mode only when that target is auto mode's own machine (#167);
     // the hook's `ensure` decides again from the failed target, so a hook without `ownsTarget` is safe.
-    const hook = this.options.machineAuto;
+    const hook = this.resolvedConfig.config.provider === "cloud" ? this.cloudHook() : this.options.machineAuto;
     const auto =
       !options.profile && hook?.handles(options.platform) && (options.target === undefined || hook.ownsTarget?.(options.platform, options.target) !== false) ? hook : undefined;
     const autoNotices: string[] = [];
-    if (auto && options.target === undefined && !this.targetServes(options.platform)) {
+    // Tapdance Cloud: a session that holds a lease is checked first; the API is asked only for a new lease.
+    const holds = this.resolvedConfig.config.provider === "cloud" && (await this.store.get(this.session.id)) !== undefined;
+    if (auto && options.target === undefined && !holds && !this.targetServes(options.platform)) {
       const r = await auto.ensure(this.autoInput(options.platform, "no-target"), (m) => this.progress(m));
       if (r.notice) autoNotices.push(r.notice);
       await this.reloadTargets();

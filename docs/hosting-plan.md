@@ -217,8 +217,8 @@ with their own Google Cloud or Scaleway account.
 
 A hosted Tapdance Cloud ([PRODUCT.md](../PRODUCT.md) M-04) is future work and is not planned in this
 file. The CLI, MCP tools and SDK do not change for it: an agent still runs `tapdance connect`, and
-leases still go through the worker guard on a host. `provider: "cloud"` is refused today with
-NOT_SUPPORTED.
+leases still go through the worker guard on a host. The client side of `provider: "cloud"` (Android)
+exists and is unit-tested against a mock API only; it has not run against the service.
 
 ### 5.1 · Bring your own cloud, self-run
 

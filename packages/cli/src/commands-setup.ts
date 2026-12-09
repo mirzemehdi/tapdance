@@ -115,16 +115,13 @@ export function registerSetupCommands(program: Command, globals: () => GlobalOpt
         const interactive = process.stdin.isTTY && !o.yes && !globals().json;
         if (mode === undefined && interactive) {
           process.stderr.write(
-            `${bold("Device infrastructure:")}\n  1) Local device          emulators/simulators on this machine\n  2) Self-hosted worker    a gateway + your laptop, a KVM server or a Google Cloud N2 VM\n  3) Tapdance Cloud        not available yet\n`,
+            `${bold("Device infrastructure:")}\n  1) Local device          emulators/simulators on this machine\n  2) Self-hosted worker    a gateway + your laptop, a KVM server or a Google Cloud N2 VM\n  3) Tapdance Cloud        Android devices on a machine Tapdance Cloud runs for you\n`,
           );
           const choice = await ask("Choose 1, 2 or 3:", "1");
           mode = choice === "2" ? "self-hosted" : choice === "3" ? "cloud" : "local";
         }
         mode ??= "local";
         if (!PROVIDER_KINDS.includes(mode)) throw new TapdanceError("USAGE", `--mode must be one of ${PROVIDER_KINDS.join(", ")}`);
-        if (mode === "cloud") {
-          throw new TapdanceError("NOT_SUPPORTED", "Tapdance Cloud is not available yet", { hint: "Choose local or self-hosted; switching later only changes this file." });
-        }
         let endpoint = o.endpoint;
         if (mode === "self-hosted" && !endpoint) {
           if (!interactive) throw new TapdanceError("USAGE", "--endpoint is required for self-hosted mode");
@@ -154,7 +151,9 @@ export function registerSetupCommands(program: Command, globals: () => GlobalOpt
             bold("Next:"),
             mode === "local"
               ? "  tapdance worker install    # set up and start the local device worker (Simlock)\n  tapdance doctor\n  tapdance device lease --platform android"
-              : `  tapdance config set-token  # if you skipped it (or export TAPDANCE_TOKEN)\n  tapdance doctor\n  tapdance workers list\n  tapdance device lease --platform android`,
+              : mode === "cloud"
+                ? "  tapdance login             # sign in with an API key from your Tapdance Cloud account\n  tapdance device lease --platform android"
+                : `  tapdance config set-token  # if you skipped it (or export TAPDANCE_TOKEN)\n  tapdance doctor\n  tapdance workers list\n  tapdance device lease --platform android`,
             "  claude mcp add tapdance -- tapdance mcp   # give your agent the tools",
           ]
             .filter((l) => l !== "")
