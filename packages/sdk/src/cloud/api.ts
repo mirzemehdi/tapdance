@@ -38,7 +38,7 @@ export interface CloudEnsureRequest {
 export type AgainPhrase = string;
 
 interface ErrorBody {
-  error?: { code?: unknown; message?: unknown; top_up_url?: unknown; retry_after_s?: unknown };
+  error?: { code?: unknown; message?: unknown; hint?: unknown; top_up_url?: unknown; retry_after_s?: unknown };
 }
 
 export class CloudApi {
@@ -161,7 +161,7 @@ export function cloudError(status: number, body: ErrorBody | undefined, again: A
       });
     case "invalid_request":
       return new TapdanceError("USAGE", `Tapdance Cloud refused the request: ${message}`, {
-        hint: "Update Tapdance to the latest version and try again; if it still fails, report this message.",
+        hint: typeof body?.error?.hint === "string" && body.error.hint ? body.error.hint.replace(/[\x00-\x1f\x7f]/g, " ") : "Update Tapdance to the latest version and try again; if it still fails, report this message.",
       });
     case "capacity":
       return new TapdanceError("NO_CAPACITY", `Tapdance Cloud has no free machine right now: ${message}`, { hint: wait(`Wait a few minutes and ${again}.`), retryable: true, ...retry });

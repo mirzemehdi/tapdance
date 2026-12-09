@@ -164,6 +164,14 @@ describe("Tapdance Cloud ensure hook (mocked API, fake guard)", () => {
     expect(hashes.size).toBe(1);
   });
 
+  it("passes on the server's hint for a refused request (the guard-token limit), and keeps its own when the server gives none", async () => {
+    const error = { code: "invalid_request", message: "This account already has 5 guard tokens from the last 7 days.", hint: "Delete the machine (its guard tokens go with it)\nor wait until one expires." };
+    const api = await mockApi([{ status: 422, body: { error } }, { status: 422, body: { error: { ...error, hint: "" } } }]);
+    const s = setup(api.url);
+    await expect(s.ensure()).rejects.toMatchObject({ code: "USAGE", message: expect.stringContaining(error.message), hint: "Delete the machine (its guard tokens go with it) or wait until one expires." });
+    await expect(s.ensure()).rejects.toMatchObject({ code: "USAGE", hint: expect.stringContaining("Update Tapdance") });
+  });
+
   it("maps every error code of the API contract to a Tapdance error with a next step", async () => {
     const cases: Array<[number, Record<string, unknown>, string, RegExp, boolean]> = [
       [401, { code: "unauthenticated", message: "bad key" }, "AUTH_FAILED", /`tapdance login`/, false],
