@@ -27,6 +27,13 @@ iOS is not offered. For iPhones, use a Mac of your own (`local`, or `self-hosted
    In CI, set `TAPDANCE_API_KEY` instead, or pipe the key in with `tapdance login --key-stdin`. Never
    pass the key as an argument. `login` checks the key with the service and prints the account and
    its balance.
+
+   A CI runner that starts each job with an empty `~/.tapdance` makes a new guard token on every
+   lease. An account can hold 5 guard tokens from the last 7 days. After that the next lease is
+   refused, with the service's own message and hint. To reuse one token, keep
+   `~/.tapdance/credentials.json` between jobs, for example in your CI's cache (the file holds
+   secrets, so keep that cache private). Deleting the machine in your Tapdance Cloud account removes
+   its guard tokens.
 3. Choose Tapdance Cloud for your user:
 
    ```bash
@@ -130,7 +137,7 @@ Every error has a code, a message and a hint. `--json` shows them as `error.code
 | `NOT_SUPPORTED` "Tapdance Cloud runs Android devices only for now" | You asked for an iOS device. Tapdance refuses it before it calls the service. | Lease `--platform android`, or use a Mac of your own for iOS. |
 | `CONFIG_INVALID` "… sets provider "cloud", but only ~/.tapdance/config.json or TAPDANCE_PROVIDER can choose it" | A project `tapdance.config.json` asks for Tapdance Cloud. | Run `tapdance config set --global provider cloud` if you want it, or remove `provider` from that file. |
 | `CONFIG_INVALID` "Tapdance Cloud named … for its machine, and this computer already keeps another token for that address" | A token for another host is saved at the address the service gave. Tapdance never overwrites it. | If that address is no longer one of your hosts, remove it with `tapdance disconnect`, then lease again. |
-| `USAGE` "Tapdance Cloud refused the request: …" | This version of Tapdance sent something the service does not accept. | Update Tapdance. If it still fails, report the message. |
+| `USAGE` "Tapdance Cloud refused the request: …" | The service does not accept the request: the account already has 5 guard tokens from the last 7 days (see [Set it up](#set-it-up), step 2), or this version of Tapdance sent something the service does not know. | Follow the hint. When the service gives none, update Tapdance; if it still fails, report the message. |
 | `PROVIDER_UNREACHABLE` "Could not reach Tapdance Cloud at …" | No network path to the API. | Check this computer's network connection and try again. |
 | `USAGE` "Refusing to send the Tapdance Cloud key to http://…" | `TAPDANCE_CLOUD_URL` is plain HTTP to a public host. | Unset `TAPDANCE_CLOUD_URL`, or use an `https://` URL. |
 
