@@ -89,11 +89,13 @@ export function toTapdanceError(error: unknown): TapdanceError {
   return new TapdanceError("INTERNAL", message, { cause: error });
 }
 
-// Simlock secrets start with `slk_`, worker-guard tokens with `tdg_`, GitHub's with `gh?_`/`github_pat_`; bearer headers, JWTs, the
+// Simlock secrets start with `slk_`, worker-guard tokens with `tdg_`, Tapdance Cloud API keys contain `tdc_`, GitHub's with `gh?_`/`github_pat_`; bearer headers, JWTs, the
 // viewer's `#k=` key, private keys and token-ish `key=value` pairs are covered too.
 const SECRET_PATTERNS: RegExp[] = [
   /slk_[A-Za-z0-9_-]{8,}/g,
   /tdg_[A-Za-z0-9_-]{16,}/g,
+  // Tapdance Cloud API keys (`tapdance login`): `<id>|tdc_…`, the id included.
+  /(?:\b\d+\|)?tdc_[A-Za-z0-9_-]{4,}/g,
   // Tailscale auth, API and OAuth client keys (`machine create --tailscale-key`): tskey-auth-…, tskey-api-…, tskey-client-….
   /\btskey-[A-Za-z0-9_-]{10,}/g,
   // GitHub tokens (`host gh-login` puts one on the host): classic, OAuth, app and fine-grained.

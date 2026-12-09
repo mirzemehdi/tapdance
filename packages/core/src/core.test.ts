@@ -38,6 +38,8 @@ describe("errors and redaction", () => {
     expect(redactSecrets(`key ${tsKey}`)).toBe("key [REDACTED]");
     expect(redactSecrets("That is not a Tailscale auth key (tskey-...)")).toBe("That is not a Tailscale auth key (tskey-...)");
     expect(redactSecrets("Authorization: Bearer abcdefghijklmnop")).toBe("Authorization: Bearer [REDACTED]");
+    // A Tapdance Cloud API key (`tapdance login`), its numeric id included; built from parts.
+    expect(redactSecrets(`key ${["12|tdc", "AbCdEf0123456789xyz"].join("_")} refused`)).toBe("key [REDACTED] refused");
     // GitHub tokens, as a host with `host gh-login` holds one (fake values).
     expect(redactSecrets("fatal: https://x:ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@github.com")).not.toContain("ghp_aaaa");
     expect(redactSecrets("github_pat_11AAAAAAA0aaaaaaaaaaaa_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")).toBe("[REDACTED]");

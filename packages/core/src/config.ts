@@ -116,6 +116,8 @@ export interface Credentials {
   operatorEndpoint?: string;
   /** Agent tokens of `tapdance connect` targets, keyed by URL origin: each goes only to its origin. */
   tokens?: Record<string, string>;
+  /** Tapdance Cloud API key (`tapdance login`) and the API base URL it was checked against. */
+  cloud?: { apiKey: string; url: string };
 }
 
 /** A configured connect target, resolved: its token is looked up by `origin`. */
@@ -198,6 +200,13 @@ export function userConfigPath(env: NodeJS.ProcessEnv = process.env): string {
 
 export function credentialsPath(env: NodeJS.ProcessEnv = process.env): string {
   return join(tapdanceHome(env), "credentials.json");
+}
+
+export const DEFAULT_CLOUD_URL = "https://kappmaker.com/api/tapdance/v1";
+
+/** The Tapdance Cloud API base URL: TAPDANCE_CLOUD_URL, else the default; no trailing slash. */
+export function cloudUrl(env: NodeJS.ProcessEnv = process.env): string {
+  return (env["TAPDANCE_CLOUD_URL"] || DEFAULT_CLOUD_URL).replace(/\/+$/, "");
 }
 
 /** Walks up from `cwd` to the nearest tapdance.config.json, like git does for .git. */
@@ -336,7 +345,15 @@ export async function loadCredentials(
         if (origin && typeof value === "string" && value) (credentials.tokens ??= {})[origin] = value;
       }
     }
+    const cloud = data["cloud"] as Record<string, unknown> | null | undefined;
+    if (cloud && typeof cloud === "object" && typeof cloud["apiKey"] === "string" && cloud["apiKey"] && typeof cloud["url"] === "string") {
+      credentials.cloud = { apiKey: cloud["apiKey"], url: cloud["url"] };
+    }
     sources.push(file);
+  }
+  if (env["TAPDANCE_API_KEY"]?.trim()) {
+    credentials.cloud = { apiKey: env["TAPDANCE_API_KEY"].trim(), url: cloudUrl(env) };
+    sources.push("TAPDANCE_API_KEY");
   }
   // A token from the environment is bound to no origin.
   if (env["TAPDANCE_TOKEN"]) {

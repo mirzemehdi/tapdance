@@ -169,6 +169,7 @@ refused, and `tapdance config set` refuses keys containing "token" or "secret".
 | Agent token | `self-hosted` mode: every device call to the gateway or worker | `~/.tapdance/credentials.json` `"token"` (bound to `"endpoint"`), then `TAPDANCE_TOKEN` |
 | Connect target tokens | `self-hosted` mode with `targets`: calls to each target | `~/.tapdance/credentials.json` `"tokens"`, a map from origin to token written by `tapdance connect`; each goes only to its origin. `TAPDANCE_TOKEN` is not used for targets. |
 | Operator token | `tapdance workers list` and the workers check in `doctor` through a gateway | `~/.tapdance/credentials.json` `"operatorToken"` (bound to `"operatorEndpoint"`), then `TAPDANCE_OPERATOR_TOKEN` |
+| Tapdance Cloud API key | Tapdance Cloud, saved by `tapdance login` | `~/.tapdance/credentials.json` `"cloud"` (the key and the API URL it was checked against), then `TAPDANCE_API_KEY` |
 
 Connect target tokens are stored by `tapdance connect` (it reads the host's pairing token file on
 stdin). For gateway mode, store the agent and operator tokens with:
@@ -236,6 +237,7 @@ What the tokens can do, plainly:
 | `TAPDANCE_SETTLE_SECONDS` | `session.settleSeconds` | Must be an integer, 0–300. |
 | `TAPDANCE_VIEWER_PORT` | `viewer.port` | Must be an integer. |
 | `TAPDANCE_SIMLOCK_PROFILE` | `simlock.profilePath` | |
+| `TAPDANCE_CLOUD_URL` | `https://kappmaker.com/api/tapdance/v1` | The Tapdance Cloud API URL (`tapdance login`). Plain `http://` only to a private address. |
 
 ### Secrets
 
@@ -245,6 +247,7 @@ What the tokens can do, plainly:
 | `TAPDANCE_OPERATOR_TOKEN` | Operator token for fleet views. |
 | `TAPDANCE_MCP_TOKEN` | Bearer token for `tapdance mcp --http`. Without it, one is generated and printed once. |
 | `TAPDANCE_WORKER_TOKEN` | Join token for `tapdance worker login`; otherwise read from stdin or a prompt. |
+| `TAPDANCE_API_KEY` | Tapdance Cloud API key; wins over the one `tapdance login` saved. |
 
 ### Behaviour
 

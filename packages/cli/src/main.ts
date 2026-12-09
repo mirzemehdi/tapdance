@@ -13,6 +13,7 @@ import { registerToolCommands } from "./commands-tools.js";
 import { registerRunCommand } from "./commands-run.js";
 import { registerHostCommands } from "./commands-host.js";
 import { defaultMachineIo, machineAutoOption, registerMachineCommands, runHousekeeping } from "./commands-machine.js";
+import { registerCloudCommands } from "./commands-cloud.js";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 
@@ -38,6 +39,7 @@ export function buildProgram(): Command {
   registerWorkerCommands(program, globals);
   registerHostCommands(program, globals);
   registerMachineCommands(program, globals);
+  registerCloudCommands(program, globals);
   registerViewerCommand(program, globals);
   registerReportCommand(program, globals);
   registerToolCommands(program, globals);
