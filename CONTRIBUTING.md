@@ -126,15 +126,14 @@ change to commands, tool names or SDK method signatures.
 2. Implement `DeviceProvider`. Every device method receives the `LeaseHandle` your `lease` returned.
    Refuse handles you did not issue, and act only on the device that lease names. Map backend errors
    to `TapdanceError` codes from `packages/core/src/errors.ts`; mark transient ones `retryable`.
-3. Add the provider kind to `PROVIDER_KINDS` in `packages/core/src/config.ts` (the `cloud` value is
-   already reserved for a future hosted provider) and map it in
+3. Add the provider kind to `PROVIDER_KINDS` in `packages/core/src/config.ts` and map it in
    `packages/sdk/src/provider-factory.ts`. That file is the only place config chooses a provider.
 4. Add the package to the TypeScript references of the packages that use it and to the alias list in
    `vitest.config.ts`.
 5. Write unit tests with mocked transports, labelled as mocked. Then run the real flow and add
    evidence before marking anything ✅.
 6. Never ship a fake implementation behind a real-looking name. If the backend does not exist yet,
-   fail with `NOT_SUPPORTED` and a hint, as `provider: "cloud"` does today.
+   fail with `NOT_SUPPORTED` and a hint, as `provider: "cloud"` does for iOS today.
 
 ## Adding an external tool
 

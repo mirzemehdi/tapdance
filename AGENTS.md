@@ -78,8 +78,8 @@ generated index is stale, or when any doc or hint names a `tapdance` command tha
    `tapdance machine` (`packages/cli/src/machine/`) runs the user's own logged-in `gcloud` and `scw` as
    external commands with argument arrays; it never reads, stores or prints their credentials, and nothing
    outside that folder depends on it.
-7. **No fake implementations.** A missing backend fails with `NOT_SUPPORTED` and a hint, like
-   `provider: "cloud"` does.
+7. **No fake implementations.** A missing backend fails with `NOT_SUPPORTED` and a hint, like iOS
+   with `provider: "cloud"` does.
 8. **Errors are `TapdanceError`s** with a stable code from `errors.ts`, a message a person can act on,
    and a `hint` with the fix. Only name `tapdance` commands that exist: `cli.test.ts` checks this.
 9. **CLI output:** results on stdout, progress on stderr, `--json` for machines, exit codes from

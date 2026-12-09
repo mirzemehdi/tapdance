@@ -71,7 +71,7 @@ ignored value never takes effect. In addition, a `tools.paths.<name>` entry must
 
 | Key | Default | Values | Meaning |
 | --- | --- | --- | --- |
-| `provider` | `"local"` | `local`, `self-hosted`, `cloud` | `local`: the Simlock worker on this machine. `self-hosted`: remote hosts, as connect targets (`targets`) or one `endpoint`. `cloud`: reserved for a future hosted provider; refused today with `NOT_SUPPORTED`. |
+| `provider` | `"local"` | `local`, `self-hosted`, `cloud` | `local`: the Simlock worker on this machine. `self-hosted`: remote hosts, as connect targets (`targets`) or one `endpoint`. `cloud`: Android devices on a Tapdance Cloud machine; needs `tapdance login` (see [below](#tapdance-cloud)). |
 | `endpoint` | none | `http://` or `https://` URL | One host for `self-hosted`: the base URL of a guard, gateway or worker, e.g. `https://gateway.example.com`. Connect targets are the usual way to reach a host; a single `endpoint` is mainly for [gateway mode](deployment/gateway-mode.md). Plain `http://` is refused unless the host is private (loopback, RFC 1918, link-local, Tailscale's 100.64.0.0/10, `*.ts.net`), because the token would travel unencrypted. |
 | `targets` | none | list of `{name, endpoint, platforms?}` | Several self-hosted hosts at once ([connect targets](glossary.md#device-only-mode)), written by [`tapdance connect`](cli-reference.md#connect). `platforms` (`["android"]`, `["ios"]`) limits what is routed to that host. User config only; see [connect targets](#connect-targets) below. |
 | `platforms.android.enabled` | `true` | boolean | `false` refuses Android leases and skips Android host checks in `doctor`. |
@@ -170,6 +170,7 @@ refused, and `tapdance config set` refuses keys containing "token" or "secret".
 | Connect target tokens | `self-hosted` mode with `targets`: calls to each target | `~/.tapdance/credentials.json` `"tokens"`, a map from origin to token written by `tapdance connect`; each goes only to its origin. `TAPDANCE_TOKEN` is not used for targets. |
 | Operator token | `tapdance workers list` and the workers check in `doctor` through a gateway | `~/.tapdance/credentials.json` `"operatorToken"` (bound to `"operatorEndpoint"`), then `TAPDANCE_OPERATOR_TOKEN` |
 | Tapdance Cloud API key | Tapdance Cloud, saved by `tapdance login` | `~/.tapdance/credentials.json` `"cloud"` (the key and the API URL it was checked against), then `TAPDANCE_API_KEY` |
+| Tapdance Cloud guard token | `cloud` mode: device calls to the worker guard on the Tapdance Cloud machine | Made on this computer at the first lease; `~/.tapdance/credentials.json` `"tokens"` under the machine's origin, with its endpoint and age in `"cloudMachines"` |
 
 Connect target tokens are stored by `tapdance connect` (it reads the host's pairing token file on
 stdin). For gateway mode, store the agent and operator tokens with:
@@ -181,6 +182,21 @@ printf '%s' "$OPERATOR_TOKEN" | tapdance config set-token --operator --endpoint 
 
 The credentials file is written with mode 600 in a directory with mode 700. `tapdance gateway setup`
 fills it for the gateway machine unless you pass `--no-configure-here`.
+
+### Tapdance Cloud
+
+With `provider: "cloud"` (`tapdance init --mode cloud`, then `tapdance login`), each Android lease
+first asks the Tapdance Cloud API (`TAPDANCE_CLOUD_URL`) to make this account's machine ready: it
+creates or starts the machine, and a lease reports the progress as a retryable `PROVIDER_UNAVAILABLE`
+while the machine is not ready after about two minutes. Then the lease goes to the worker guard on that
+machine, like any self-hosted host. iOS is refused before any API call.
+
+- The API key goes only to the API URL it was saved for (or, from `TAPDANCE_API_KEY`, to
+  `TAPDANCE_CLOUD_URL`), never through a redirect and never over plain HTTP to a public host.
+- The guard token (`tdg_…`) is made on this computer and kept in `credentials.json`; the API gets
+  only its SHA-256 and a label (this computer's host name). A new token replaces it a day before its
+  7 days run out, or when the machine still refuses it 90 seconds after the API said ready.
+- This is unit-tested against a mock API only; it has not run against the service.
 
 ### Token binding
 

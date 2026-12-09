@@ -114,3 +114,58 @@ describe("tapdance login / logout (mock API)", () => {
     for (const cmd of ["login", "logout"]) expect((await tapdance([cmd, "--help"], { TAPDANCE_HOME: dir })).code).toBe(0);
   });
 });
+
+// provider "cloud" through the built CLI, against a MOCKED API (local HTTP server): the error a person
+// sees, and that only the guard token's hash leaves this computer. No device is leased.
+describe("tapdance device lease with provider cloud (mock API)", () => {
+  async function ensureApi(status: number, body: unknown): Promise<{ url: string; bodies: string[]; auth: string[] }> {
+    const bodies: string[] = [];
+    const auth: string[] = [];
+    server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      let data = "";
+      req.on("data", (d: Buffer) => (data += d.toString()));
+      req.on("end", () => {
+        bodies.push(`${req.method} ${req.url} ${data}`);
+        auth.push(req.headers.authorization ?? "");
+        res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+      });
+    });
+    await new Promise<void>((done) => server!.listen(0, "127.0.0.1", done));
+    return { url: `http://127.0.0.1:${(server!.address() as AddressInfo).port}/api/tapdance/v1`, bodies, auth };
+  }
+
+  it("says to top up when the balance is too low, and sends only the guard token's hash", async () => {
+    const api = await ensureApi(402, { error: { code: "insufficient_credit", message: "Your balance is below the minimum", top_up_url: "https://example.com/top-up" } });
+    const dir = home();
+    writeFileSync(join(dir, "credentials.json"), JSON.stringify({ cloud: { apiKey: KEY, url: api.url } }), { mode: 0o600 });
+    const env = { TAPDANCE_HOME: dir, TAPDANCE_CLOUD_URL: api.url, TAPDANCE_PROVIDER: "cloud" };
+    const r = await tapdance(["--json", "device", "lease", "--platform", "android"], env);
+    expect(r.code).toBe(5);
+    expect(JSON.parse(r.stdout).error).toMatchObject({ code: "FORBIDDEN", hint: "Top up at https://example.com/top-up, then lease again." });
+    const text = await tapdance(["device", "lease", "--platform", "android"], env);
+    expect(text.stderr).toContain("https://example.com/top-up");
+    const secret = (JSON.parse(readFileSync(join(dir, "credentials.json"), "utf8")) as { cloudMachines: { android: { token: string } } }).cloudMachines.android.token;
+    expect(secret).toMatch(/^tdg_/);
+    expect(api.bodies).toHaveLength(2);
+    for (const b of api.bodies) {
+      expect(b).toMatch(/^POST \/api\/tapdance\/v1\/machines\/ensure \{/);
+      expect(b).toMatch(/"guard_token_hash":"[0-9a-f]{64}"/);
+      expect(b).not.toContain("tdg_");
+    }
+    expect(api.auth).toEqual([`Bearer ${KEY}`, `Bearer ${KEY}`]);
+    for (const out of [r, text]) {
+      expect(`${out.stdout}${out.stderr}`).not.toContain(secret);
+      expect(`${out.stdout}${out.stderr}`).not.toContain("tdc_");
+    }
+  });
+
+  it("refuses iOS before calling the API", async () => {
+    const api = await ensureApi(500, {});
+    const dir = home();
+    writeFileSync(join(dir, "credentials.json"), JSON.stringify({ cloud: { apiKey: KEY, url: api.url } }), { mode: 0o600 });
+    const r = await tapdance(["--json", "device", "lease", "--platform", "ios"], { TAPDANCE_HOME: dir, TAPDANCE_CLOUD_URL: api.url, TAPDANCE_PROVIDER: "cloud" });
+    expect(r.code).toBe(8);
+    expect(JSON.parse(r.stdout).error.message).toContain("Android devices only");
+    expect(api.bodies).toHaveLength(0);
+  });
+});

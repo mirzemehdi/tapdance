@@ -98,8 +98,9 @@ and agent-device (automation, upload/download), and adds what neither has:
 1. **One stable contract** (`DeviceProvider` in `@tapdance/core`) so the CLI, MCP server and SDK never
    name Simlock. The first implementation, `@tapdance/provider-simlock`, serves both mode A (local
    worker) and mode B (remote worker or gateway) — they differ only in endpoint and token. A future
-   `tapdance-cloud` provider implements the same interface; config `provider: "cloud"` is reserved and
-   currently fails with a clear "not available" error. No fake cloud provider exists.
+   `tapdance-cloud` provider implements the same interface; config `provider: "cloud"` now serves
+   Android through the same Simlock provider, aimed at the worker guard on a Tapdance Cloud machine
+   (M-08, unit-tested against a mock API only). No fake cloud provider exists.
 2. **Session-scoped safety.** Every device command resolves the *active lease of the current session*
    from a session record; there is no command or tool that takes an arbitrary device id. Release only
    ever targets the session's own lease, and Simlock/agent-device enforce token ownership underneath.

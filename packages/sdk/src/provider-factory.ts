@@ -48,10 +48,24 @@ export async function createProvider(
         { iosBackend: config.ios.uiBackend, ...(config.ios.axePath ? { axePath: config.ios.axePath } : {}) },
       );
     }
-    case "cloud":
-      throw new TapdanceError("NOT_SUPPORTED", "Tapdance Cloud is not available yet", {
-        hint: "Use provider \"local\" or \"self-hosted\". The cloud provider will implement the same contract, so commands and MCP tools stay the same.",
-      });
+    case "cloud": {
+      // The worker guard on the Tapdance Cloud machine, at the endpoint the API last said was ready,
+      // with this computer's guard token for it (packages/sdk/src/cloud/).
+      if (!credentials.cloud) {
+        throw new TapdanceError("AUTH_FAILED", "provider is cloud but you are not logged in to Tapdance Cloud", {
+          hint: "Run `tapdance login` with an API key from your Tapdance Cloud account (or set TAPDANCE_API_KEY).",
+        });
+      }
+      const endpoint = credentials.cloudMachines?.android?.endpoint;
+      const origin = endpoint ? urlOrigin(endpoint) : undefined;
+      const token = origin ? targetToken(credentials, origin) : undefined;
+      if (!endpoint || !token) {
+        throw new TapdanceError("PROVIDER_UNAVAILABLE", "No Tapdance Cloud machine is ready for this computer yet", {
+          hint: "Lease a device with `tapdance device lease --platform android`: that creates or starts the machine.",
+        });
+      }
+      return new SimlockProvider(remoteConnection({ endpoint, token, sessionId }), { iosBackend: config.ios.uiBackend, ...(config.ios.axePath ? { axePath: config.ios.axePath } : {}) });
+    }
   }
 }
 

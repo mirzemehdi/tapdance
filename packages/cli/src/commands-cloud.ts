@@ -1,17 +1,8 @@
 import type { Command } from "commander";
-import { cloudUrl, credentialsPath, loadCredentials, saveCredentials, TapdanceError } from "@tapdance/sdk";
+import { CloudApi, cloudUrl, credentialsPath, loadCredentials, saveCredentials, TapdanceError } from "@tapdance/sdk";
 import { readSecret, tokenOrigin } from "./commands-setup.js";
 import { output, type GlobalOptions } from "./context.js";
 import { bold, green } from "./output.js";
-
-/** What `GET /me` answers (API contract v1); only the fields `login` shows. */
-interface Me {
-  account: { id?: string; email?: string };
-  balance_cents: number;
-  currency: string;
-  low_balance?: boolean;
-  top_up_url?: string;
-}
 
 /** The API base URL, refused when a key sent there would cross the internet in clear. */
 function checkedCloudUrl(): string {
@@ -24,43 +15,6 @@ function checkedCloudUrl(): string {
     });
   }
   return url;
-}
-
-/** Checks the key with `GET /me` and returns the account, or a TapdanceError a person can act on. */
-async function fetchMe(url: string, apiKey: string): Promise<Me> {
-  let res: Response;
-  try {
-    res = await fetch(`${url}/me`, { headers: { authorization: `Bearer ${apiKey}`, accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(20_000) });
-  } catch (error) {
-    throw new TapdanceError("PROVIDER_UNREACHABLE", `Could not reach Tapdance Cloud at ${url}: ${(error as Error).message}`, {
-      hint: "Check this computer's network connection and try again.",
-    });
-  }
-  const body = (await res.json().catch(() => undefined)) as { error?: { code?: unknown; message?: unknown; retry_after_s?: unknown } } & Partial<Me> | undefined;
-  if (res.ok) {
-    if (body && typeof body.account === "object" && body.account !== null && Number.isInteger(body.balance_cents) && typeof body.currency === "string") return body as Me;
-    throw new TapdanceError("PROVIDER_UNAVAILABLE", `Tapdance Cloud answered GET /me with something unexpected (HTTP ${res.status})`, { hint: "Try again in a minute." });
-  }
-  const code = typeof body?.error?.code === "string" ? body.error.code : undefined;
-  const message = typeof body?.error?.message === "string" ? body.error.message : `HTTP ${res.status}`;
-  if (res.status === 401) {
-    throw new TapdanceError("AUTH_FAILED", "Tapdance Cloud did not accept this API key: it is wrong or was revoked", {
-      hint: "Copy the key again from your Tapdance Cloud account, or make a new one there, then run `tapdance login`.",
-    });
-  }
-  if (code === "cloud_disabled") throw new TapdanceError("NOT_SUPPORTED", "Tapdance Cloud is not open yet", { hint: "Run phones on your own machines meanwhile: `tapdance machine create`." });
-  if (code === "account_suspended") throw new TapdanceError("FORBIDDEN", `Tapdance Cloud: ${message}`, { hint: "Contact Tapdance Cloud support." });
-  const retryAfter = typeof body?.error?.retry_after_s === "number" ? body.error.retry_after_s : undefined;
-  throw new TapdanceError("PROVIDER_UNAVAILABLE", `Tapdance Cloud answered HTTP ${res.status}: ${message}`, {
-    hint:
-      retryAfter !== undefined
-        ? `Wait ${retryAfter} s and run \`tapdance login\` again.`
-        : res.status === 429 || res.status >= 500
-          ? "Try again in a minute."
-          : "Check that TAPDANCE_CLOUD_URL, if set, points at the Tapdance Cloud API.",
-    retryable: res.status === 429 || res.status >= 500,
-    ...(retryAfter !== undefined ? { retryAfterMs: retryAfter * 1000 } : {}),
-  });
 }
 
 export function registerCloudCommands(program: Command, globals: () => GlobalOptions): void {
@@ -84,7 +38,7 @@ export function registerCloudCommands(program: Command, globals: () => GlobalOpt
         if (!apiKey) throw new TapdanceError("USAGE", "No API key given", { hint: "Copy the key from your Tapdance Cloud account and run `tapdance login` again." });
         if (!/^[\x21-\x7e]+$/.test(apiKey)) throw new TapdanceError("USAGE", "That does not look like a Tapdance Cloud API key", { hint: "Copy the whole key from your Tapdance Cloud account, with nothing around it." });
         out.progress(`Checking the key with ${url}`);
-        const me = await fetchMe(url, apiKey);
+        const me = await new CloudApi(url, apiKey, "run `tapdance login` again").me();
         const file = await saveCredentials({ cloud: { apiKey, url } });
         const who = me.account.email ?? me.account.id ?? "your account";
         const balance = `${(me.balance_cents / 100).toFixed(2)} ${me.currency}`;

@@ -75,7 +75,8 @@ platform and answers; a host that is down is skipped fast; `--target` picks one.
 | `FORBIDDEN` (lease outside this tenant) | The token is scoped to another tenant or lease (Simlock `LEASE_SCOPE_MISMATCH`). | Use a token for this gateway's tenant. |
 | A `tools.*`, `ios.axePath` or `simlock.profilePath` value in `tapdance.config.json` has no effect ("Ignored … security settings are read only from ~/.tapdance/config.json") | These keys are user-only. | Set it with `tapdance config set --global <key> <value>`. See [configuration.md](configuration.md#security-settings-are-user-only). |
 | `doctor`: "Token accepted … role operator" (warning) | An operator token is stored as the agent token. | Agents should use an agent token. |
-| `NOT_SUPPORTED` "Tapdance Cloud is not available yet" | `provider: "cloud"` is reserved. | Use `local` or `self-hosted`. |
+| `AUTH_FAILED` "provider is cloud but you are not logged in to Tapdance Cloud" (or "Not logged in to Tapdance Cloud") | `provider: "cloud"` with no API key saved and no `TAPDANCE_API_KEY`. | Run `tapdance login`. |
+| `NOT_SUPPORTED` "Tapdance Cloud runs Android devices only for now" | `provider: "cloud"` and an iOS lease. | Lease `--platform android`, or use a Mac of your own for iOS (`local` or `self-hosted`). |
 
 ### Sessions and leases
 

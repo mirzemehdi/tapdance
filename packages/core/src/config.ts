@@ -118,6 +118,24 @@ export interface Credentials {
   tokens?: Record<string, string>;
   /** Tapdance Cloud API key (`tapdance login`) and the API base URL it was checked against. */
   cloud?: { apiKey: string; url: string };
+  /** The Tapdance Cloud machine this computer leases from (`provider: "cloud"`); Android only. */
+  cloudMachines?: { android?: CloudMachineRecord };
+}
+
+/**
+ * This computer's guard token for a Tapdance Cloud machine. Once the API has said the machine is
+ * ready, the token is kept in `tokens` under `endpoint`'s origin, like a pairing token; before that it
+ * waits in `token`. Only its SHA-256 ever goes to the API.
+ */
+export interface CloudMachineRecord {
+  /** The machine's guard URL, from the API's last `ready` answer. */
+  endpoint?: string;
+  /** A token whose hash was sent while the machine had no endpoint yet. */
+  token?: string;
+  /** When the current token was made (ISO 8601). */
+  issuedAt: string;
+  /** The label sent with its hash. */
+  label: string;
 }
 
 /** A configured connect target, resolved: its token is looked up by `origin`. */
@@ -348,6 +366,17 @@ export async function loadCredentials(
     const cloud = data["cloud"] as Record<string, unknown> | null | undefined;
     if (cloud && typeof cloud === "object" && typeof cloud["apiKey"] === "string" && cloud["apiKey"] && typeof cloud["url"] === "string") {
       credentials.cloud = { apiKey: cloud["apiKey"], url: cloud["url"] };
+    }
+    const android = (data["cloudMachines"] as Record<string, unknown> | null | undefined)?.["android"] as Record<string, unknown> | null | undefined;
+    if (android && typeof android === "object" && typeof android["issuedAt"] === "string" && typeof android["label"] === "string") {
+      credentials.cloudMachines = {
+        android: {
+          issuedAt: android["issuedAt"],
+          label: android["label"],
+          ...(typeof android["endpoint"] === "string" && urlOrigin(android["endpoint"]) ? { endpoint: android["endpoint"] } : {}),
+          ...(typeof android["token"] === "string" && android["token"] ? { token: android["token"] } : {}),
+        },
+      };
     }
     sources.push(file);
   }
