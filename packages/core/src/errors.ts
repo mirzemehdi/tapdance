@@ -95,7 +95,7 @@ const SECRET_PATTERNS: RegExp[] = [
   /slk_[A-Za-z0-9_-]{8,}/g,
   /tdg_[A-Za-z0-9_-]{16,}/g,
   // Tapdance Cloud API keys (`tapdance login`): `<id>|tdc_…`, the id included.
-  /(?:\b\d+\|)?tdc_[A-Za-z0-9_-]{4,}/g,
+  /(?:\b\d+\|)?tdc_[A-Za-z0-9_-]{16,}/g,
   // Tailscale auth, API and OAuth client keys (`machine create --tailscale-key`): tskey-auth-…, tskey-api-…, tskey-client-….
   /\btskey-[A-Za-z0-9_-]{10,}/g,
   // GitHub tokens (`host gh-login` puts one on the host): classic, OAuth, app and fine-grained.
