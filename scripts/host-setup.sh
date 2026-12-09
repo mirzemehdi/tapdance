@@ -86,6 +86,20 @@
 #                        version
 #   --tailscale-hostname NAME
 #                        the machine's name in the tailnet (`tailscale up --hostname`), e.g. tapdance-android
+#   --public-https HOSTNAME
+#                        Linux: serve the guard at https://HOSTNAME with Caddy instead of Tailscale, which
+#                        is skipped entirely. Installs Caddy from its signed apt repository
+#                        (caddyserver.com/docs/install; like Tailscale, no checksum to check), writes
+#                        /etc/caddy/Caddyfile (proxy to the guard on 127.0.0.1:4720, admin API off; an
+#                        existing Caddyfile it did not write is refused), runs `host up --no-tailscale`,
+#                        and on a Google Compute Engine VM installs tapdance-guard-hashes.service, a system
+#                        unit that runs as the guard's user, reads the instance metadata key
+#                        tapdance-guard-hashes (a JSON array of at
+#                        most 5 {"hash", "label", "days"}) and runs `tapdance worker guard trust` for each
+#                        valid entry. Hashes that leave the list are not revoked. Run as root (a VM's
+#                        startup script, with --yes), it creates or uses the standard account `tapdance`,
+#                        does the root steps itself and runs the rest of the setup as that account.
+#                        Not yet run on a real machine
 #
 # Settings: TAPDANCE_REPO (git URL; an SSH URL works for a private repository), TAPDANCE_REF (main),
 # TAPDANCE_SOURCE_DIR (~/tapdance), ANDROID_API (34), ANDROID_TAG (google_apis; --play-store sets
@@ -111,7 +125,7 @@ die() { printf 'host-setup: %s\n' "$*" >&2; exit 1; }
 say() { printf 'host-setup: %s\n' "$*" >&2; }
 
 YES=0; CHECK=0; SKIP_PREREQ=0; ONLY_PREREQ=0; NO_IMAGE=0; WITH_GH=0; IOS_ONLY=0; BUILD_SDK=0; EXTRA_SDK=(); PASS=()
-TS_KEY_STDIN=0; TS_KEY=""; TS_HOSTNAME=""; TD_VERSION=""
+TS_KEY_STDIN=0; TS_KEY=""; TS_HOSTNAME=""; TD_VERSION=""; PUBLIC_HTTPS=""; ORIG_ARGS=("$@")
 add_sdk_packages() {
   local p; local IFS=', '
   for p in $1; do
@@ -135,6 +149,7 @@ while (( $# )); do
     --tailscale-auth-key-stdin) TS_KEY_STDIN=1 ;;
     --tailscale-hostname) [[ $# -ge 2 ]] || die "--tailscale-hostname needs a name"; TS_HOSTNAME="$2"; shift ;;
     --tapdance-version) [[ $# -ge 2 ]] || die "--tapdance-version needs a version, e.g. 0.2.1"; TD_VERSION="$2"; shift ;;
+    --public-https) [[ $# -ge 2 ]] || die "--public-https needs a host name, e.g. abc.example.com"; PUBLIC_HTTPS="$2"; shift ;;
     --sdk-packages=*) add_sdk_packages "${1#--sdk-packages=}" ;;
     --sdk-packages) [[ $# -ge 2 ]] || die "--sdk-packages needs a list, e.g. --sdk-packages \"cmake;3.31.6\""; add_sdk_packages "$2"; shift ;;
     *) PASS+=("$1") ;;
@@ -147,7 +162,14 @@ case "$OS" in
   Darwin|Linux) ;;
   *) die "this script runs on macOS or Linux. On Windows run scripts/host-setup.ps1 for your options." ;;
 esac
-[[ ${EUID:-$(id -u)} -ne 0 ]] || die "run it as the user that will own the worker, not as root."
+if [[ -n "$PUBLIC_HTTPS" ]]; then
+  [[ "$OS" == Linux ]] || die "--public-https is for Linux hosts"
+  [[ ${#PUBLIC_HTTPS} -le 253 && "$PUBLIC_HTTPS" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || die "--public-https: \"$PUBLIC_HTTPS\" is not a lower-case host name like abc.example.com"
+  (( ! TS_KEY_STDIN )) && [[ -z "$TS_HOSTNAME" && " ${PASS[*]-} " != *" --tailscale-ssh "* ]] || die "--public-https serves the guard with Caddy instead of Tailscale: leave out the --tailscale options"
+  PASS+=("--no-tailscale")
+fi
+# Root only with --public-https, which hands everything but the root steps to a standard account.
+[[ ${EUID:-$(id -u)} -ne 0 || -n "$PUBLIC_HTTPS" ]] || die "run it as the user that will own the worker, not as root."
 [[ -z "$TD_VERSION" || "$TD_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]] || die "--tapdance-version: \"$TD_VERSION\" is not a version like 0.2.1"
 [[ -z "$TS_HOSTNAME" || "$TS_HOSTNAME" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] || die "--tailscale-hostname: \"$TS_HOSTNAME\" is not a host name (letters, digits and -)"
 # The auth key is read first, before anything else uses standard input, and kept only in memory.
@@ -323,7 +345,7 @@ check_all() {
       else NOTES+=("no iOS simulator runtime is installed, so this Mac cannot host iOS yet: run this script with --ios-only, or \`xcodebuild -downloadPlatform iOS\` (about 8 GB)"); fi
     fi
   fi
-  tailscale_bin >/dev/null || { MISSING+=("tailscale"); SUDO_STEPS+=("tailscale"); }
+  [[ -n "$PUBLIC_HTTPS" ]] || tailscale_bin >/dev/null || { MISSING+=("tailscale"); SUDO_STEPS+=("tailscale"); }
   if ! command -v gh >/dev/null 2>&1; then
     if (( WITH_GH )); then MISSING+=("gh"); { [[ "$OS" == Linux ]] || ! command -v brew >/dev/null 2>&1; } && SUDO_STEPS+=("gh")
     else NOTES+=("gh (GitHub CLI) is not installed: installs from CI (tapdance host artifacts) and builds with --git-auth gh need it. Run this script again with --with-gh, or install it yourself"); fi
@@ -566,7 +588,7 @@ install_tailscale() {
 # guard (`tapdance host up --idle-stop`) can stop an idle VM. Written under a name sudo ignores (it has
 # a dot), checked with visudo, then moved into place: a bad file never reaches sudo's include dir.
 install_poweroff_rule() {
-  local rule; rule="$(id -un) ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff"
+  local rule; rule="${1:-$(id -un)} ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff"
   local staged=/etc/sudoers.d/tapdance-poweroff.new
   printf '%s\n' "$rule" > "$TMP/tapdance-poweroff"
   if sudo install -m 440 -o root -g root "$TMP/tapdance-poweroff" "$staged" && sudo visudo -cf "$staged" >/dev/null; then
@@ -582,6 +604,7 @@ install_poweroff_rule() {
 # the tailscaled daemon; the Tailscale app logs in in its own window.
 tailscale_login() {
   [[ "$OS" == Linux || "$OS" == Darwin ]] || return 0
+  [[ -z "$PUBLIC_HTTPS" ]] || return 0
   local ts; ts="$(tailscale_bin)" || return 0
   if tailscale_is_app; then
     "$ts" status >/dev/null 2>&1 || say "note: Tailscale: open the Tailscale app and log in, then run this script again to expose the guard"
@@ -661,6 +684,199 @@ write_env_file() {
   done
   . "$ENV_FILE"
 }
+
+# ---------------------------------------------------------------- --public-https (Linux)
+
+# Caddy serves https://$PUBLIC_HTTPS and proxies to the guard on loopback; tapdance-guard-hashes.service
+# copies guard token hashes from instance metadata into `tapdance worker guard trust`. As root (the
+# startup-script path) or with sudo after asking. Unchanged files are left alone, so a second run, and
+# the run as the guard's account after the root steps, needs no sudo.
+GUARD_SYNC=/usr/local/lib/tapdance/guard-hashes-sync.sh
+GUARD_SYNC_UNIT=/etc/systemd/system/tapdance-guard-hashes.service
+CADDY_MARK="# Written by Tapdance's host-setup.sh --public-https"
+as_root() { if [[ ${EUID:-$(id -u)} -eq 0 ]]; then "$@"; else sudo "$@"; fi; }
+
+# The sync script, written to $GUARD_SYNC. cli.test.ts runs its --apply mode against a fake tapdance.
+guard_hashes_sync_script() {
+  cat <<'TAPDANCE_SYNC'
+#!/usr/bin/env bash
+# Written by Tapdance's host-setup.sh --public-https (rewritten when it runs again). Run by
+# tapdance-guard-hashes.service as the guard's account: reads the Google Cloud instance metadata key
+# tapdance-guard-hashes, a JSON array of at most 5 {"hash", "label", "days"} entries, and runs
+# `tapdance worker guard trust` for each valid one, the hash on standard input. The value is data:
+# JSON.parse and a check of every field; nothing in it is ever run. Entries past the fifth are ignored.
+# A missing key, an answer without Google's Metadata-Flavor header or an error: ask again after a
+# pause. Tokens whose hash leaves the list are not revoked here.
+# `guard-hashes-sync.sh --apply` trusts the entries of one value read from standard input, once.
+set -uo pipefail
+# The metadata server's link-local address (no DNS lookup to spoof), never through a proxy.
+URL="http://169.254.169.254/computeMetadata/v1/instance/attributes/tapdance-guard-hashes"
+log() { printf 'tapdance-guard-hashes: %s\n' "$*" >&2; }
+found() { command -v node >/dev/null 2>&1 && command -v tapdance >/dev/null 2>&1; }
+# env.sh (PATH to node and tapdance) is written during the setup; sourced only until they are found.
+tools() { found && return 0; [[ -f "$HOME/.tapdance/env.sh" ]] && . "$HOME/.tapdance/env.sh"; found; }
+
+# One "hash label days" line per valid entry; nothing when the value is not such an array.
+entries() {
+  node -e '
+    let v;
+    try { v = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch { process.exit(0); }
+    if (!Array.isArray(v)) process.exit(0);
+    for (const e of v.slice(0, 5)) {
+      if (e === null || typeof e !== "object" || Array.isArray(e)) continue;
+      const { hash, label, days } = e;
+      if (typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash)) continue;
+      if (typeof label !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(label)) continue;
+      if (!Number.isInteger(days) || days < 1 || days > 90) continue;
+      console.log(hash + " " + label + " " + days);
+    }'
+}
+
+# Trusting a hash that is already trusted changes nothing, so every answer is applied in full.
+apply() {
+  local hash label days out added=0 refused=0
+  while read -r hash label days; do
+    [[ "$hash" =~ ^[0-9a-f]{64}$ && "$label" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ && "$days" =~ ^[1-9][0-9]?$ ]] || continue
+    if out="$(printf '%s\n' "$hash" | tapdance --json worker guard trust --hash-stdin --label "$label" --days "$days")"; then
+      [[ "$out" == *'"added": true'* ]] && added=$((added + 1))
+    else
+      refused=$((refused + 1))
+    fi
+  done < <(printf '%s' "$1" | entries)
+  (( added + refused == 0 )) || log "trusted $added new token hash(es), $refused refused"
+}
+
+if [[ "${1:-}" == --apply ]]; then
+  tools || { log "node or tapdance is not on PATH"; exit 1; }
+  apply "$(cat)"
+  exit 0
+fi
+
+hdr="$(mktemp)"; trap 'rm -f "$hdr"' EXIT
+etag=""; missing=0; waiting=0
+while :; do
+  # Long-poll once a value is known: the metadata server answers when it changes, or after 5 minutes.
+  query=""
+  [[ -n "$etag" ]] && query="?wait_for_change=true&timeout_sec=300&last_etag=$etag"
+  # Only an answer that carries Google's Metadata-Flavor header counts.
+  if ! value="$(curl -fsS --noproxy '*' --max-time 330 -H "Metadata-Flavor: Google" -D "$hdr" "$URL$query" 2>/dev/null)" \
+    || ! grep -qiE '^Metadata-Flavor: *Google[[:space:]]*$' "$hdr"; then
+    (( missing )) || log "no tapdance-guard-hashes metadata (none set yet, or not a Google Cloud VM); asking again every 10 s"
+    missing=1; etag=""; sleep 10; continue
+  fi
+  missing=0
+  if ! tools; then
+    (( waiting )) || log "waiting for node and tapdance (host-setup.sh installs them)"
+    waiting=1; etag=""; sleep 10; continue
+  fi
+  waiting=0
+  apply "$value"
+  etag="$(tr -d '\r' < "$hdr" | sed -n 's/^[Ee][Tt][Aa][Gg]: *\([0-9A-Za-z]\{1,64\}\) *$/\1/p' | tail -n 1)"
+  [[ -n "$etag" ]] || sleep 10
+done
+TAPDANCE_SYNC
+}
+
+install_caddy() {
+  command -v caddy >/dev/null 2>&1 && return 0
+  command -v apt-get >/dev/null 2>&1 || die "--public-https installs Caddy with apt (Debian, Ubuntu): install Caddy yourself (https://caddyserver.com/docs/install), then run this again"
+  say "installing Caddy from its signed apt repository (https://caddyserver.com/docs/install)"
+  as_root apt-get update -qq
+  as_root apt-get install -y debian-keyring debian-archive-keyring apt-transport-https curl gnupg
+  fetch https://dl.cloudsmith.io/public/caddy/stable/gpg.key "$TMP/caddy.gpg.key"
+  fetch https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt "$TMP/caddy-stable.list"
+  as_root gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg "$TMP/caddy.gpg.key"
+  as_root chmod 644 /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  as_root install -m 644 "$TMP/caddy-stable.list" /etc/apt/sources.list.d/caddy-stable.list
+  as_root apt-get update -qq
+  as_root apt-get install -y caddy
+}
+
+# Google Compute Engine, from DMI: only there is the metadata key read (nobody else can answer for it).
+gce_vm() { [[ "$(cat /sys/class/dmi/id/product_name 2>/dev/null || true)" == "Google Compute Engine" ]]; }
+
+# $1: the account the guard runs as (the unit runs the sync as it, so trust writes its tokens.json).
+public_https_system() {
+  local user="$1" sync=1
+  gce_vm || sync=0
+  # Caddy's admin API is off: on loopback it would let any local process (or an app in an emulator,
+  # through 10.0.2.2) rewrite the TLS front end. Config changes therefore restart Caddy.
+  printf '%s\n{\n\tadmin off\n}\n\n%s {\n\treverse_proxy 127.0.0.1:4720\n}\n' "$CADDY_MARK" "$PUBLIC_HTTPS" > "$TMP/Caddyfile"
+  guard_hashes_sync_script > "$TMP/guard-hashes-sync.sh"
+  printf '[Unit]\nDescription=Tapdance: trust guard token hashes from instance metadata (tapdance-guard-hashes)\nWants=network-online.target\nAfter=network-online.target\n\n[Service]\nUser=%s\nExecStart=%s\nRestart=always\nRestartSec=10\nNoNewPrivileges=yes\n\n[Install]\nWantedBy=multi-user.target\n' "$user" "$GUARD_SYNC" > "$TMP/tapdance-guard-hashes.service"
+  if command -v caddy >/dev/null 2>&1 && cmp -s "$TMP/Caddyfile" /etc/caddy/Caddyfile && { (( ! sync )) || { cmp -s "$TMP/guard-hashes-sync.sh" "$GUARD_SYNC" \
+    && cmp -s "$TMP/tapdance-guard-hashes.service" "$GUARD_SYNC_UNIT" && systemctl is-enabled --quiet tapdance-guard-hashes.service 2>/dev/null; }; }; then
+    return 0
+  fi
+  # Never replace a Caddy setup someone else wrote (the package's default is replaced only right after
+  # this script installed Caddy, below).
+  if [[ -f /etc/caddy/Caddyfile ]] && [[ "$(head -n 1 /etc/caddy/Caddyfile)" != "$CADDY_MARK" ]]; then
+    die "/etc/caddy/Caddyfile was not written by this script; add a site for $PUBLIC_HTTPS with \`reverse_proxy 127.0.0.1:4720\` to it yourself, or move it away, then run this again"
+  fi
+  ask "Serve the guard at https://$PUBLIC_HTTPS with Caddy and install tapdance-guard-hashes.service (sudo)?" || die "not installed; --public-https needs them"
+  install_caddy
+  as_root install -m 644 "$TMP/Caddyfile" /etc/caddy/Caddyfile
+  as_root systemctl enable caddy
+  as_root systemctl restart caddy
+  if (( ! sync )); then
+    say "note: not a Google Compute Engine VM, so tapdance-guard-hashes.service is not installed: trust tokens with tapdance worker guard trust --hash-stdin"
+    say "Caddy serves https://$PUBLIC_HTTPS (its certificate comes once DNS points here and ports 80 and 443 are open)"
+    return 0
+  fi
+  as_root mkdir -p "$(dirname "$GUARD_SYNC")"
+  as_root install -m 755 "$TMP/guard-hashes-sync.sh" "$GUARD_SYNC"
+  as_root install -m 644 "$TMP/tapdance-guard-hashes.service" "$GUARD_SYNC_UNIT"
+  as_root systemctl daemon-reload
+  as_root systemctl enable tapdance-guard-hashes.service
+  as_root systemctl restart tapdance-guard-hashes.service
+  say "Caddy serves https://$PUBLIC_HTTPS (its certificate comes once DNS points here and ports 80 and 443 are open); tapdance-guard-hashes.service trusts token hashes from instance metadata"
+}
+
+# --public-https as root (a cloud VM's startup script: no terminal, no sudo prompt). The root steps
+# happen here; the rest of this script runs as the standard account `tapdance`, as it would without the
+# flag. Never returns.
+public_https_as_root() {
+  local user=tapdance self="${BASH_SOURCE[0]:-}" home groups copy v rc=0 envs=()
+  (( YES )) || die "--public-https as root runs unattended: add --yes"
+  (( ! CHECK )) || die "--check changes nothing: run it as the guard's account, not as root"
+  [[ -n "$self" && -f "$self" ]] || die "--public-https as root needs this script as a file: download it, then run bash host-setup.sh --public-https <hostname> --yes ..."
+  command -v runuser >/dev/null 2>&1 || die "runuser (util-linux) is needed to run the setup as $user"
+  command -v sudo >/dev/null 2>&1 || die "sudo is needed (the setup's package steps call it)"
+  if ! id "$user" >/dev/null 2>&1; then
+    say "creating the standard account $user, which runs the worker and guard"
+    useradd --create-home --shell /bin/bash "$user"
+  fi
+  groups=" $(id -nG "$user") "
+  local g
+  [[ "$(id -u "$user")" != 0 ]] || die "the account $user is root: the guard runs from a standard account"
+  for g in sudo wheel admin google-sudoers docker lxd incus libvirt; do
+    [[ "$groups" != *" $g "* ]] || die "the account $user is in the $g group, which amounts to root: the guard runs from a standard account"
+  done
+  home="$(getent passwd "$user" | cut -d: -f6)"
+  [[ -d "$home" ]] || die "the account $user has no home folder ($home)"
+  if (( ! SKIP_PREREQ )); then
+    local pkgs=()
+    command -v git >/dev/null 2>&1 || pkgs+=(git)
+    command -v unzip >/dev/null 2>&1 || pkgs+=(unzip)
+    [[ ! -e /dev/kvm || -z "$(missing_emulator_libs)" ]] || pkgs+=(emulator-libs)
+    install_system_packages "${pkgs[@]+"${pkgs[@]}"}"
+    # The account has no sudo, so the steps that need it are done here.
+    (( ! WITH_GH )) || command -v gh >/dev/null 2>&1 || install_gh
+  fi
+  if [[ -e /dev/kvm ]]; then
+    getent group kvm >/dev/null 2>&1 && usermod -aG kvm "$user"
+    cloud_vm && install_poweroff_rule "$user"
+    loginctl enable-linger "$user" || say "note: could not turn on linger for $user: the worker and guard may not start at boot"
+    public_https_system "$user"
+  fi
+  copy="$home/tapdance-host-setup.sh"
+  install -o "$user" -g "$(id -gn "$user")" -m 600 "$self" "$copy"
+  for v in TAPDANCE_REPO TAPDANCE_REF TAPDANCE_SOURCE_DIR ANDROID_API ANDROID_TAG; do [[ -z "${!v:-}" ]] || envs+=("$v=${!v}"); done
+  say "running the rest of the setup as $user"
+  runuser -l "$user" -s /bin/bash -c "$(printf '%q ' env "${envs[@]+"${envs[@]}"}" bash "$copy" "${ORIG_ARGS[@]}")" || rc=$?
+  exit "$rc"
+}
+if [[ ${EUID:-$(id -u)} -eq 0 ]]; then public_https_as_root; fi
 
 # ---------------------------------------------------------------- prerequisites
 
@@ -842,6 +1058,8 @@ linux_user_manager() {
   sudo systemctl daemon-reload && sudo systemctl enable --now tapdance-user-manager.service
 }
 linux_user_manager
+# --public-https: Caddy and the metadata unit (nothing to do when the root steps already put them there).
+[[ -z "$PUBLIC_HTTPS" ]] || public_https_system "$(id -un)"
 
 # exec replaces this shell, so the EXIT trap never runs: remove the scratch folder first.
 rm -rf "$TMP"; trap - EXIT

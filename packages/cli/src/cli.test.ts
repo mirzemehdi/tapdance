@@ -107,6 +107,24 @@ describe("tapdance CLI (built)", () => {
     expect(JSON.parse(r.stdout).error).toMatchObject({ code: "USAGE", hint: expect.stringContaining("tapdance worker guard tokens") });
   });
 
+  it("worker guard trust reads the hash from stdin, caps its lifetime, repeats safely and refuses a bad hash", () => {
+    const env = { TAPDANCE_HOME: mkdtempSync(join(tmpdir(), "td-trust-")) };
+    const hash = "ab".repeat(32);
+    const trust = (input: string, extra: string[] = ["--hash-stdin"]) => tapdance(["--json", "worker", "guard", "trust", ...extra, "--label", "cloud", "--days", "30"], env, input);
+    const first = trust(`${hash}\n`);
+    expect(first.code).toBe(0);
+    const r = JSON.parse(first.stdout) as { id: string; expiresAt: string; added: boolean };
+    expect(r).toMatchObject({ label: "cloud", added: true });
+    expect(Date.parse(r.expiresAt) - Date.now()).toBeLessThanOrEqual(7 * 86_400_000);
+    expect(first.stdout + first.stderr).not.toContain(hash);
+    expect(JSON.parse(trust(hash).stdout)).toMatchObject({ id: r.id, added: false });
+    for (const [input, extra] of [["not-a-hash", undefined], [hash, []]] as const) {
+      const bad = trust(input, extra as string[] | undefined);
+      expect(bad.code).toBe(2);
+      expect(JSON.parse(bad.stdout).error).toMatchObject({ code: "USAGE" });
+    }
+  });
+
   // Review: under `curl | bash` a cut-off download must run nothing, so the body is one { … } block.
   it("host-setup.sh is one block that bash parses before it runs anything", () => {
     const script = readFileSync(join(root, "scripts/host-setup.sh"), "utf8");
@@ -116,6 +134,46 @@ describe("tapdance CLI (built)", () => {
     // Parse only (`-n`): the whole script parses, and a download cut off half-way does not.
     expect(spawnSync("bash", ["-n"], { input: script }).status).toBe(0);
     expect(spawnSync("bash", ["-n"], { input: script.slice(0, Math.floor(script.length / 2)) }).status).not.toBe(0);
+  });
+
+  // T2: the metadata value is data. Only the sync script's --apply mode runs, against a fake tapdance
+  // (MOCKED: no metadata server, no root, nothing installed).
+  it("host-setup.sh --public-https: the guard-hashes sync trusts only valid entries, the hash on stdin", () => {
+    const setup = readFileSync(join(root, "scripts/host-setup.sh"), "utf8");
+    const sync = /cat <<'TAPDANCE_SYNC'\n([\s\S]*?)\nTAPDANCE_SYNC\n/.exec(setup)![1]!;
+    const dir = mkdtempSync(join(tmpdir(), "td-sync-"));
+    writeFileSync(join(dir, "sync.sh"), sync);
+    mkdirSync(join(dir, "bin"));
+    // The fake refuses the f… hash, as the guard refuses a revoked one.
+    writeFileSync(join(dir, "bin", "tapdance"), `#!/bin/sh\nh=$(cat)\nprintf '%s stdin=%s\\n' "$*" "$h" >> "${dir}/calls"\ncase $h in f*) exit 5 ;; esac\necho '{"added": true}'\n`);
+    chmodSync(join(dir, "bin", "tapdance"), 0o755);
+    const h = (c: string) => c.repeat(64);
+    const value = JSON.stringify([
+      { hash: h("a"), label: "laptop", days: 7 },
+      { hash: h("A"), label: "upper", days: 7 },
+      { hash: h("b"), label: "$(touch pwned)", days: 7 },
+      { hash: `${h("d")}\n${h("e")}`, label: "two", days: 7 },
+      { hash: h("f"), label: "ci-runner.2", days: 3 },
+      { hash: h("1"), label: "sixth", days: 7 },
+    ]);
+    const run = (input: string) =>
+      spawnSync("bash", [join(dir, "sync.sh"), "--apply"], { cwd: dir, input, encoding: "utf8", env: { PATH: `${join(dir, "bin")}:${process.env["PATH"] ?? ""}`, HOME: dir } });
+    const first = run(value);
+    expect(first.status).toBe(0);
+    expect(first.stderr).toContain("trusted 1 new token hash(es), 1 refused");
+    expect(readFileSync(join(dir, "calls"), "utf8").trim().split("\n")).toEqual([
+      `--json worker guard trust --hash-stdin --label laptop --days 7 stdin=${h("a")}`,
+      `--json worker guard trust --hash-stdin --label ci-runner.2 --days 3 stdin=${h("f")}`,
+    ]);
+    expect(existsSync(join(dir, "pwned"))).toBe(false);
+    for (const junk of ["", "{}", '{"hash":"x"}', "not json", JSON.stringify([{ hash: h("9"), label: "ci", days: "7" }, { hash: h("9"), label: "x", days: 0 }])]) {
+      expect(run(junk).status).toBe(0);
+    }
+    expect(readFileSync(join(dir, "calls"), "utf8").trim().split("\n")).toHaveLength(2);
+    // A bad host name stops the script before it does anything.
+    const bad = spawnSync("bash", [join(root, "scripts/host-setup.sh"), "--public-https", "Not_A_Host"], { cwd: dir, encoding: "utf8", env: { PATH: process.env["PATH"] ?? "", HOME: dir } });
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toContain("--public-https");
   });
 
   // #131: `ui inspect` prints refs like @e3~s1, and agents pass one as the argument.
