@@ -1,5 +1,6 @@
 import { TapdanceError, targetToken, urlOrigin, type DeviceProvider, type EndpointSource, type ResolvedConfig, type ResolvedTarget } from "@tapdance/core";
 import { SimlockProvider, defaultProfilePath, readLocalProfile, remoteConnection } from "@tapdance/provider-simlock";
+import { cloudGuardProvider } from "./cloud/machine.js";
 import { RoutingProvider, type RouteTarget } from "./routing-provider.js";
 
 /**
@@ -64,7 +65,7 @@ export async function createProvider(
           hint: "Lease a device with `tapdance device lease --platform android`: that creates or starts the machine.",
         });
       }
-      return new SimlockProvider(remoteConnection({ endpoint, token, sessionId }), { iosBackend: config.ios.uiBackend, ...(config.ios.axePath ? { axePath: config.ios.axePath } : {}) });
+      return cloudGuardProvider(new SimlockProvider(remoteConnection({ endpoint, token, sessionId }), { iosBackend: config.ios.uiBackend, ...(config.ios.axePath ? { axePath: config.ios.axePath } : {}) }), endpoint);
     }
   }
 }

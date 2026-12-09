@@ -1,8 +1,8 @@
 import type { Command } from "commander";
-import { CloudApi, cloudUrl, credentialsPath, loadCredentials, saveCredentials, SessionStore, tapdanceHome, TapdanceError, urlOrigin } from "@tapdance/sdk";
+import { CloudApi, cloudUrl, credentialsPath, loadCredentials, PROFILE_PROVIDER, saveCredentials, SessionStore, tapdanceHome, TapdanceError, urlOrigin } from "@tapdance/sdk";
 import { readSecret, tokenOrigin } from "./commands-setup.js";
-import { output, type GlobalOptions } from "./context.js";
-import { bold, green } from "./output.js";
+import { open, output, type GlobalOptions } from "./context.js";
+import { bold, green, type Output } from "./output.js";
 
 /** The API base URL, refused when a key sent there would cross the internet in clear. */
 function checkedCloudUrl(): string {
@@ -15,6 +15,32 @@ function checkedCloudUrl(): string {
     });
   }
   return url;
+}
+
+/**
+ * Before `logout` removes the guard token: releases this session's lease on the Tapdance Cloud machine
+ * (which also stops its background keepalive), or forgets it here when the machine cannot be reached.
+ * Says what happened, or undefined when the session holds no lease there.
+ */
+async function releaseCloudLease(opts: GlobalOptions, out: Output): Promise<string | undefined> {
+  // A configuration that cannot be loaded leaves the lease alone: logout still removes the key.
+  const t = await open(opts, out, { auto: false }).catch(() => undefined);
+  if (!t) return undefined;
+  try {
+    const record = await t.current();
+    if (t.resolved.config.provider !== "cloud" || !record || record.handle.provider === PROFILE_PROVIDER) return undefined;
+    const { model, leaseId, expiresAt } = record.handle;
+    const r: { released: boolean; unreachable?: boolean; message?: string } = await t.release().catch(() => ({ released: false, unreachable: true }));
+    if (r.released) return `Released this session's lease on ${model} on the Tapdance Cloud machine.`;
+    if (r.message) return r.message;
+    if (r.unreachable) {
+      await t.store.delete(t.sessionId, leaseId);
+      return `Could not reach the Tapdance Cloud machine, so this computer forgot this session's lease on ${model}; it ends on its own at ${expiresAt}.`;
+    }
+    return `This session's lease on ${model} had already ended.`;
+  } finally {
+    await t.close().catch(() => undefined);
+  }
 }
 
 export function registerCloudCommands(program: Command, globals: () => GlobalOptions): void {
@@ -54,10 +80,12 @@ export function registerCloudCommands(program: Command, globals: () => GlobalOpt
 
   program
     .command("logout")
-    .description("Remove the saved Tapdance Cloud API key, and this computer's guard token for the Tapdance Cloud machine")
+    .description("Release this session's lease on the Tapdance Cloud machine, then remove the saved Tapdance Cloud API key and this computer's guard token for that machine")
     .action(async () => {
       const out = output(globals());
       try {
+        // Released with the guard token, so before it is removed: the lease would otherwise hold the device until it expires.
+        const lease = await releaseCloudLease(globals(), out);
         // Under the cloud lease's lock, so a lease running meanwhile does not write the record back.
         const { removed, guardTokenRemoved } = await new SessionStore(tapdanceHome()).withLock("tapdance-cloud-android", async () => {
           // Only the saved key counts here: TAPDANCE_API_KEY is the environment's, not ours to remove.
@@ -73,8 +101,9 @@ export function registerCloudCommands(program: Command, globals: () => GlobalOpt
           return { removed: credentials.cloud !== undefined, guardTokenRemoved: token || rec?.token !== undefined };
         });
         if (process.env["TAPDANCE_API_KEY"]) out.warn("TAPDANCE_API_KEY is still set: commands keep using it until you unset it.");
-        out.result({ removed, guardTokenRemoved, credentials: credentialsPath() }, () =>
+        out.result({ removed, guardTokenRemoved, credentials: credentialsPath(), ...(lease ? { lease } : {}) }, () =>
           [
+            ...(lease ? [lease] : []),
             removed
               ? "Removed the Tapdance Cloud API key from this computer. The key itself still works until you revoke it in your Tapdance Cloud account."
               : "No Tapdance Cloud API key is saved on this computer.",

@@ -422,8 +422,8 @@ export function registerDeviceCommands(program: Command, globals: () => GlobalOp
           process.exitCode = 4;
           return;
         }
-        if (r.orphaned && r.message) {
-          // The lease's connect target was removed: forgotten here, still held on that host (review).
+        if (r.message) {
+          // The lease's connect target was removed, or no guard token for the Tapdance Cloud machine is left: forgotten here, still held on that host (review).
           out.result(r, () => yellow(r.message!));
           return;
         }

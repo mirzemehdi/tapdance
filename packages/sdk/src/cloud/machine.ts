@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { SessionStore, TapdanceError, loadCredentials, saveCredentials, tapdanceHome, targetToken, urlOrigin, type CloudMachineRecord, type Credentials, type DoctorCheck } from "@tapdance/core";
+import { SessionStore, TapdanceError, loadCredentials, saveCredentials, tapdanceHome, targetToken, urlOrigin, type CloudMachineRecord, type Credentials, type DeviceProvider, type DoctorCheck, type WorkerInfo } from "@tapdance/core";
 import { SimlockProvider, remoteConnection } from "@tapdance/provider-simlock";
 import type { MachineAutoHook, MachineAutoInput } from "../tapdance.js";
 import { cloudApiFor, type CloudApi, type CloudMachine } from "./api.js";
@@ -227,6 +227,13 @@ function connected(credentials: Credentials, m: CloudMachine): boolean {
   return origin !== undefined && saved !== undefined && urlOrigin(saved) === origin && targetToken(credentials, origin) !== undefined;
 }
 
+/** True when this computer keeps no guard token for the Tapdance Cloud machine (`tapdance logout` removes it), so no lease there can be reached from here. */
+export function cloudGuardTokenGone(credentials: Credentials): boolean {
+  const endpoint = credentials.cloudMachines?.android?.endpoint;
+  const origin = endpoint ? urlOrigin(endpoint) : undefined;
+  return origin === undefined || targetToken(credentials, origin) === undefined;
+}
+
 /** The Android machine as `GET /machines/current` describes it, and what the next lease does about it. */
 function machineSentence(m: CloudMachine | null, credentials: Credentials): string {
   if (!m) return "No machine yet. The first Android lease creates one, which takes a few minutes.";
@@ -258,7 +265,7 @@ function failedCheck(check: { id: string; title: string }, error: unknown): Doct
  * `tapdance doctor` with `provider: "cloud"`: the login, the balance and the Android machine. Only
  * GET calls (`/me`, `/machines/current`): nothing is created, started or billed.
  */
-export async function cloudDoctor(env: NodeJS.ProcessEnv): Promise<DoctorCheck[]> {
+export async function cloudDoctor(env: NodeJS.ProcessEnv, onMachine?: (machine: CloudMachine | null) => void): Promise<DoctorCheck[]> {
   const login = { id: "cloud.login", title: "Tapdance Cloud login" };
   const { credentials } = await loadCredentials(env);
   if (!credentials.cloud) {
@@ -285,6 +292,7 @@ export async function cloudDoctor(env: NodeJS.ProcessEnv): Promise<DoctorCheck[]
   const machine = { id: "cloud.machine", title: "Tapdance Cloud machine (Android)" };
   try {
     const { machine: m } = await api.current("android");
+    onMachine?.(m);
     checks.push({ ...machine, status: m?.state === "error" ? "warn" : "pass", detail: machineSentence(m, credentials) });
   } catch (error) {
     checks.push(failedCheck(machine, error));
@@ -319,6 +327,67 @@ export async function cloudMachineDown(env: NodeJS.ProcessEnv): Promise<string |
   } catch {
     return undefined;
   }
+}
+
+/** A guard call that got no answer at all: nothing listens at the machine's address. */
+const NO_ANSWER = /^Cannot reach Simlock at |ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ETIMEDOUT|fetch failed|socket hang up/;
+
+/** A guard error told the Tapdance Cloud way (the self-hosted hints name commands a cloud customer has no use for). */
+function cloudGuardError(error: unknown, endpoint: string): unknown {
+  if (!(error instanceof TapdanceError)) return error;
+  let message = error.message;
+  let hint: string;
+  if (error.code === "PROVIDER_UNREACHABLE" && NO_ANSWER.test(error.message)) {
+    message = `The Tapdance Cloud machine at ${endpoint} is not reachable, so it is probably stopped (it stops when idle and when the balance runs out)`;
+    hint = "`tapdance doctor` shows the machine and your balance; `tapdance device lease --platform android` starts it again.";
+  } else if (error.code === "AUTH_FAILED") {
+    hint = "Run `tapdance device lease --platform android` (if this session still holds a lease, `tapdance device release` first): the lease sends this computer's guard token to the Tapdance Cloud machine again, and makes a new one if the machine still refuses it after 90 s.";
+  } else if (error.code === "NO_CAPACITY" && /session\(s\) at a time/.test(error.message)) {
+    message = "The Tapdance Cloud machine runs one lease at a time, and another lease is still running on it";
+    hint = "Release it in the session that holds it with `tapdance device release`, or wait until it ends, then lease again.";
+  } else return error;
+  return new TapdanceError(error.code, message, {
+    hint,
+    ...(error.details ? { details: error.details } : {}),
+    retryable: error.retryable,
+    ...(error.retryAfterMs !== undefined ? { retryAfterMs: error.retryAfterMs } : {}),
+    cause: error,
+  });
+}
+
+/**
+ * The Simlock provider aimed at the Tapdance Cloud machine's guard, as `provider: "cloud"` serves it:
+ * its errors in Tapdance Cloud's words, and `workers` as the one machine, from the guard's status
+ * (a customer has no operator token).
+ */
+export function cloudGuardProvider(provider: SimlockProvider, endpoint: string): DeviceProvider {
+  const workers = async (): Promise<WorkerInfo[]> => {
+    const status = await provider.http.status();
+    return [
+      {
+        id: new URL(endpoint).host,
+        connection: "connected",
+        platforms: (["android", "ios"] as const).map((p) => ({ platform: p, running: status.capacity?.[p]?.running ?? 0, limit: status.capacity?.[p]?.limit ?? 0 })),
+        leases: status.leases.length,
+        ...(status.host?.os ? { host: `${status.host.os} ${status.host.osVersion ?? ""} ${status.host.arch ?? ""}`.trim() } : {}),
+        capabilities: Object.fromEntries((status.capabilities ?? []).map((c) => [c.name, c.state])),
+      },
+    ];
+  };
+  return new Proxy(provider, {
+    get(target, key) {
+      const value: unknown = key === "workers" ? workers : Reflect.get(target, key, target);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        try {
+          const result: unknown = value.apply(target, args);
+          return result instanceof Promise ? result.catch((error: unknown) => Promise.reject(cloudGuardError(error, endpoint))) : result;
+        } catch (error) {
+          throw cloudGuardError(error, endpoint);
+        }
+      };
+    },
+  });
 }
 
 /** The lease hook for `provider: "cloud"`, shaped like `tapdance machine auto`'s. */

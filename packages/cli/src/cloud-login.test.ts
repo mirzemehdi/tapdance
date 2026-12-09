@@ -5,7 +5,11 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { Command } from "commander";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SessionStore } from "@tapdance/core";
+import { SimlockProvider } from "@tapdance/provider-simlock";
+import { registerCloudCommands } from "./commands-cloud.js";
 
 // `tapdance login` / `logout` against a mock Tapdance Cloud API (a local HTTP server, no network).
 const cli = fileURLToPath(new URL("../dist/main.js", import.meta.url));
@@ -285,5 +289,89 @@ describe("provider cloud before the first lease (mock API)", () => {
     const r = await tapdance(["--json", "devices"], { TAPDANCE_HOME: home(), TAPDANCE_CONFIG: join(project, "tapdance.config.json") });
     expect(r.code).toBe(2);
     expect(JSON.parse(r.stdout).error).toMatchObject({ code: "CONFIG_INVALID", hint: expect.stringContaining("tapdance config set --global provider cloud") });
+  });
+});
+
+// `tapdance logout` while this session holds a lease on the Tapdance Cloud machine: run in this process
+// against a MOCKED API (local HTTP server) with a MOCKED agent-device client on the guard side, so the
+// release the provider sends can be seen. No device is leased.
+describe("tapdance logout with a lease on the Tapdance Cloud machine (mock API, mocked agent-device client)", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const TOKEN = ["tdg", "GuardGuardGuardGuardGuardGuard00"].join("_");
+  const GUARD = "http://127.0.0.1:9";
+  const handle = { provider: "simlock", leaseId: "l1", sessionId: "logout-test", platform: "android", model: "Pixel 8", osVersion: "15", physical: false, deviceId: "emulator-5554", location: { endpoint: GUARD }, ttlMs: 3_600_000, createdAt: "2026-12-09T10:00:00Z", expiresAt: "2026-12-09T11:00:00Z", providerData: { agentDeviceSession: "td-x", deviceKey: "android:mobile:emulator-5554", tenant: "t", runId: "r", clientId: "c" } };
+
+  async function setup(apiUrl: string) {
+    const dir = home();
+    writeFileSync(join(dir, "credentials.json"), JSON.stringify({ cloud: { apiKey: KEY, url: apiUrl }, tokens: { [GUARD]: TOKEN }, cloudMachines: { android: { endpoint: GUARD, issuedAt: "2026-12-09T10:00:00Z", label: "x" } } }), { mode: 0o600 });
+    await new SessionStore(dir).put({ sessionId: "logout-test", handle, updatedAt: "2026-12-09T10:00:00Z" } as never);
+    return dir;
+  }
+
+  /** The agent-device client the provider releases through, faked; records which token the provider held. */
+  function fakeClient(answer: () => Promise<unknown>) {
+    const calls: Array<{ call: string; token: unknown }> = [];
+    vi.spyOn(SimlockProvider.prototype as never, "agentClient").mockImplementation(function (this: { connection: { token?: string } }) {
+      const token = this.connection.token;
+      return { sessions: { close: async () => (calls.push({ call: "close", token }), answer()) }, leases: { release: async () => (calls.push({ call: "release", token }), answer()) } } as never;
+    });
+    return calls;
+  }
+
+  /** Runs `tapdance --json logout` in this process with these environment variables. */
+  async function logout(env: Record<string, string>): Promise<{ code: number | undefined; json: Record<string, unknown> }> {
+    const before = { ...process.env };
+    Object.assign(process.env, { TAPDANCE_SESSION_ID: "logout-test", TAPDANCE_PROVIDER: "cloud", ...env });
+    delete process.env["TAPDANCE_API_KEY"];
+    const out: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => (out.push(String(chunk)), true));
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const program = new Command();
+      registerCloudCommands(program, () => ({ json: true }));
+      await program.parseAsync(["logout"], { from: "user" });
+    } finally {
+      for (const k of Object.keys(process.env)) if (!(k in before)) delete process.env[k];
+      Object.assign(process.env, before);
+    }
+    const code = process.exitCode === undefined ? undefined : Number(process.exitCode);
+    process.exitCode = undefined;
+    return { code, json: JSON.parse(out.join("")) as Record<string, unknown> };
+  }
+
+  it("releases the lease on the machine with the guard token before removing it, and leaves no session lease", async () => {
+    const api = await mockApi();
+    const dir = await setup(api.url);
+    const calls = fakeClient(async () => ({ released: true }));
+    const r = await logout({ TAPDANCE_HOME: dir, TAPDANCE_CLOUD_URL: api.url });
+    expect(r.code).toBeUndefined();
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((c) => c.token === TOKEN)).toBe(true);
+    expect(r.json).toMatchObject({ removed: true, guardTokenRemoved: true, lease: "Released this session's lease on Pixel 8 on the Tapdance Cloud machine." });
+    expect(await new SessionStore(dir).get("logout-test")).toBeUndefined();
+    expect(JSON.parse(readFileSync(join(dir, "credentials.json"), "utf8"))).toEqual({});
+    expect(JSON.stringify(r.json)).not.toContain(TOKEN);
+  });
+
+  it("forgets the lease on this computer when the machine cannot be reached, and says it ends on its own", async () => {
+    const api = await mockApi();
+    // The machine is ready at the same address, so the release only failed to get through.
+    server!.removeAllListeners("request");
+    server!.on("request", (req: IncomingMessage, res: ServerResponse) => {
+      const ok = req.url === "/api/tapdance/v1/machines/current?platform=android";
+      res.writeHead(ok ? 200 : 404, { "content-type": "application/json" }).end(JSON.stringify(ok ? { machine: { id: "mch_1", platform: "android", state: "ready", endpoint: GUARD } } : {}));
+    });
+    const dir = await setup(api.url);
+    const calls = fakeClient(async () => Promise.reject(new Error("fetch failed")));
+    const r = await logout({ TAPDANCE_HOME: dir, TAPDANCE_CLOUD_URL: api.url });
+    expect(r.code).toBeUndefined();
+    expect(calls.map((c) => c.call)).toEqual(["close", "release"]);
+    expect(r.json).toMatchObject({
+      removed: true,
+      guardTokenRemoved: true,
+      lease: "Could not reach the Tapdance Cloud machine, so this computer forgot this session's lease on Pixel 8; it ends on its own at 2026-12-09T11:00:00Z.",
+    });
+    expect(await new SessionStore(dir).get("logout-test")).toBeUndefined();
+    expect(JSON.parse(readFileSync(join(dir, "credentials.json"), "utf8"))).toEqual({});
   });
 });

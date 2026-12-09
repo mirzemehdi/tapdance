@@ -91,7 +91,8 @@ user config or `TAPDANCE_PROVIDER` already chooses `cloud`. Connect targets and 
 Later leases send the same token hash and use the machine as it is. `tapdance doctor`,
 `tapdance devices` and `tapdance workers` only read the machine's state (GET calls): they never
 create or start it. Before the machine is ready, `devices` and `workers`
-say that the first Android lease starts it.
+say that the first Android lease starts it. Once it is ready, `workers` lists it as the one worker,
+from its guard's status (no operator token is needed).
 
 ## What this computer stores
 
@@ -108,8 +109,10 @@ service cannot use it. The token itself goes only to the worker guard on your ma
 the key for device calls. The token lasts 7 days. A new one replaces it a day before it expires, or when the machine
 still refuses it 90 seconds after the service said the machine was ready.
 
-`tapdance logout` removes the API key, the guard token and the `cloudMachines` record from this
-computer. Tokens for your other hosts stay. The API key still works until you revoke it in your
+`tapdance logout` first releases this session's lease on the machine, if it holds one, and stops its
+background keepalive. When the machine cannot be reached, the lease is forgotten on this computer and
+ends on its own at its time limit. Then `logout` removes the API key, the guard token and the
+`cloudMachines` record from this computer. Tokens for your other hosts stay. The API key still works until you revoke it in your
 Tapdance Cloud account, and `TAPDANCE_API_KEY`, when set, is not touched.
 
 All `tdc_` API keys and `tdg_` guard tokens are redacted from output, logs and errors.
@@ -126,9 +129,11 @@ Every error has a code, a message and a hint. `--json` shows them as `error.code
 | `AUTH_FAILED` "Your Tapdance Cloud key was saved for …, but TAPDANCE_CLOUD_URL points at …" | The key is sent only to the URL it was checked against. | Unset `TAPDANCE_CLOUD_URL`, or run `tapdance login` again with it set if you trust that URL. |
 | `FORBIDDEN` with the hint "Top up at …, then lease again." | Your balance is below what a lease needs. | Top up at the address shown, then lease again. |
 | `LEASE_LOST` "The lease on … ended: the Tapdance Cloud machine is not running (stopped)" | The machine stopped during your session, for example because the balance ran out. Its device went with it. | Lease again. If the lease is refused, the error says why; `tapdance doctor` shows the balance and the machine. |
+| `LEASE_LOST` "This session's lease on … is on the Tapdance Cloud machine, and this computer has no guard token for that machine any more" | The session still records a lease, but the guard token is gone from this computer (for example `tapdance logout` from another session, or from an older Tapdance). Nothing here can reach that lease. | Lease again after the old lease has ended: it ends on its own at its time limit, and a new lease is refused until then (`NO_CAPACITY`, below). `tapdance device lease --platform android` then makes a new token and a new lease. `tapdance device release` forgets it and exits 0. |
 | `PROVIDER_UNAVAILABLE` "Tapdance Cloud: the Android machine is still creating (…)" or "… still starting (…)" | The machine is on its way. A new one takes a few minutes. | Lease again in a minute. Retryable. |
 | `PROVIDER_UNAVAILABLE` "The Tapdance Cloud machine did not accept this computer's guard token within 90 s, so a new one was sent" | The machine refused this computer's token, for example because it was deleted and made again since your last lease. Tapdance has sent the hash of a new token. | Lease again in a minute. Retryable. If it keeps happening, contact Tapdance Cloud support. |
-| `NO_CAPACITY` "Tapdance Cloud has no free machine right now" | The service cannot make more machines at the moment. | Wait the time the hint says, then lease again. Retryable. |
+| `NO_CAPACITY` "Tapdance Cloud: …" with the service's reason, for example "No machine is free right now." | The service cannot make more machines at the moment. | Wait the time the hint says, then lease again. Retryable. |
+| `NO_CAPACITY` "The Tapdance Cloud machine runs one lease at a time, and another lease is still running on it" | Another session holds a lease on your machine, or a lease this computer can no longer release has not ended yet. | Run `tapdance device release` in the session that holds it, or wait until that lease ends, then lease again. Retryable. |
 | `PROVIDER_UNAVAILABLE` "Tapdance Cloud answered HTTP 429: …" | Too many requests with this key. | Wait the time the hint says, then try again. Retryable. |
 | `PROVIDER_UNAVAILABLE` "Tapdance Cloud: …" with a hint to wait | The machine is being stopped or deleted. | Wait the time the hint says, then lease again. Retryable. |
 | `PROVIDER_UNAVAILABLE` "Tapdance Cloud could not create or start the machine" or "… could not get the Android machine ready" | Creating or starting the machine failed on the service's side. | Lease again in a minute. If it keeps failing, contact Tapdance Cloud support. |
@@ -139,6 +144,8 @@ Every error has a code, a message and a hint. `--json` shows them as `error.code
 | `CONFIG_INVALID` "Tapdance Cloud named … for its machine, and this computer already keeps another token for that address" | A token for another host is saved at the address the service gave. Tapdance never overwrites it. | If that address is no longer one of your hosts, remove it with `tapdance disconnect`, then lease again. |
 | `USAGE` "Tapdance Cloud refused the request: …" | The service does not accept the request: the account already has 5 guard tokens from the last 7 days (see [Set it up](#set-it-up), step 2), or this version of Tapdance sent something the service does not know. | Follow the hint. When the service gives none, update Tapdance; if it still fails, report the message. |
 | `PROVIDER_UNREACHABLE` "Could not reach Tapdance Cloud at …" | No network path to the API. | Check this computer's network connection and try again. |
+| `PROVIDER_UNREACHABLE` "The Tapdance Cloud machine at … is not reachable, so it is probably stopped (it stops when idle and when the balance runs out)" | Nothing answers at the machine's address, usually because the service stopped it. | `tapdance doctor` shows the machine and your balance; `tapdance device lease --platform android` starts it again. Retryable. |
+| `AUTH_FAILED` from the machine on `devices`, `device status` or a device call, with the hint "Run `tapdance device lease --platform android` …" | The machine's guard refused this computer's guard token. | Lease again (if this session still holds a lease, run `tapdance device release` first). The lease sends the token to the machine again, and makes a new one if the machine still refuses it after 90 seconds. |
 | `USAGE` "Refusing to send the Tapdance Cloud key to http://…" | `TAPDANCE_CLOUD_URL` is plain HTTP to a public host. | Unset `TAPDANCE_CLOUD_URL`, or use an `https://` URL. |
 
 ## What is verified
