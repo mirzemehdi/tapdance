@@ -230,6 +230,24 @@ describe("Tapdance Cloud ensure hook (mocked API, fake guard)", () => {
     expect(guardHash(s.saved().tokens![guard.url]!)).toBe(ensureBodies(api.seen)[0]!.guard_token_hash);
   });
 
+  it("refuses a private plain-HTTP address for the machine when the API itself is https (fake fetch)", async () => {
+    const apiUrl = "https://cloud.example.com/api/tapdance/v1";
+    const s = setup(apiUrl);
+    const asked: string[] = [];
+    const hook = cloudMachineHook({
+      env: { TAPDANCE_HOME: s.home, TAPDANCE_CLOUD_URL: apiUrl },
+      sessionId: "s1",
+      sleep: async () => undefined,
+      // The API's answer for the API URL; any other address answers like a guard that takes the token.
+      fetch: (async (url: string) => {
+        asked.push(url);
+        return new Response(JSON.stringify(url.startsWith(apiUrl) ? ready("http://10.0.0.5:4720").body : { principal: "cloud-x", role: "agent" }), { headers: { "content-type": "application/json" } });
+      }) as typeof fetch,
+    });
+    await expect(hook.ensure(input, () => undefined)).rejects.toMatchObject({ code: "PROVIDER_UNAVAILABLE", message: expect.stringContaining("unexpected") });
+    expect(asked).toEqual([`${apiUrl}/machines/ensure`]);
+  });
+
   it("never overwrites a token another host keeps at the address the API names, and refuses a public plain-HTTP address", async () => {
     const guard = await fakeGuard();
     const pairing = ["tdg", "PairingPairingPairingPairing0000"].join("_");
