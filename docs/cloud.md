@@ -84,7 +84,8 @@ user config or `TAPDANCE_PROVIDER` already chooses `cloud`. Connect targets and 
 Later leases send the same token hash and use the machine as it is. `tapdance doctor`,
 `tapdance devices` and `tapdance workers` only read the machine's state (GET calls): they never
 create or start it. Before the machine is ready, `devices` and `workers`
-say that the first Android lease starts it.
+say that the first Android lease starts it. Once it is ready, `workers` lists it as the one worker,
+from its guard's status (no operator token is needed).
 
 ## What this computer stores
 
@@ -132,6 +133,8 @@ Every error has a code, a message and a hint. `--json` shows them as `error.code
 | `CONFIG_INVALID` "Tapdance Cloud named … for its machine, and this computer already keeps another token for that address" | A token for another host is saved at the address the service gave. Tapdance never overwrites it. | If that address is no longer one of your hosts, remove it with `tapdance disconnect`, then lease again. |
 | `USAGE` "Tapdance Cloud refused the request: …" | This version of Tapdance sent something the service does not accept. | Update Tapdance. If it still fails, report the message. |
 | `PROVIDER_UNREACHABLE` "Could not reach Tapdance Cloud at …" | No network path to the API. | Check this computer's network connection and try again. |
+| `PROVIDER_UNREACHABLE` "The Tapdance Cloud machine at … is not reachable, so it is probably stopped (it stops when idle and when the balance runs out)" | Nothing answers at the machine's address, usually because the service stopped it. | `tapdance doctor` shows the machine and your balance; `tapdance device lease --platform android` starts it again. Retryable. |
+| `AUTH_FAILED` from the machine on `devices`, `device status` or a device call, with the hint "Run `tapdance device lease --platform android` …" | The machine's guard refused this computer's guard token. | Lease again (if this session still holds a lease, run `tapdance device release` first). The lease sends the token to the machine again, and makes a new one if the machine still refuses it after 90 seconds. |
 | `USAGE` "Refusing to send the Tapdance Cloud key to http://…" | `TAPDANCE_CLOUD_URL` is plain HTTP to a public host. | Unset `TAPDANCE_CLOUD_URL`, or use an `https://` URL. |
 
 ## What is verified

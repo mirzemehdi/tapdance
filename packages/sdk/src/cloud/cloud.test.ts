@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { TapdanceError } from "@tapdance/core";
 import { CLOUD_WAIT_MS, GUARD_ACCEPT_MS, cloudMachineHook, guardHash, guardLabel } from "./machine.js";
-import type { MachineAutoInput } from "../tapdance.js";
+import { Tapdance, type MachineAutoInput } from "../tapdance.js";
 
 // The cloud provider's ensure hook against a MOCKED Tapdance Cloud API and a FAKE worker guard (both
 // local HTTP servers on 127.0.0.1), with an injected clock: no network, no device, no real waiting.
@@ -274,5 +274,66 @@ describe("Tapdance Cloud ensure hook (mocked API, fake guard)", () => {
     expect(guardLabel("-_ci_runner")).toBe("ci_runner");
     expect(guardLabel("x".repeat(80))).toHaveLength(64);
     expect(guardLabel("éé")).toBe("tapdance");
+  });
+});
+
+// `devices`, `workers` and `device status` with provider "cloud" once the machine is ready: the SDK
+// talks to the FAKE guard with this computer's token (no operator token), after a GET to the MOCKED API.
+describe("Tapdance Cloud guard calls outside the lease (mocked API, fake guard)", () => {
+  const TOKEN = ["tdg", "GuardGuardGuardGuardGuardGuard00"].join("_");
+  async function readyMachine(guardUrl: string) {
+    const api = await mockApi([ready(guardUrl)]);
+    const home = mkdtempSync(join(tmpdir(), "td-cloud-"));
+    const credentials = { cloud: { apiKey: KEY, url: api.url }, tokens: { [guardUrl]: TOKEN }, cloudMachines: { android: { endpoint: guardUrl, issuedAt: "2026-12-09T10:00:00Z", label: "x" } } };
+    writeFileSync(join(home, "credentials.json"), JSON.stringify(credentials), { mode: 0o600 });
+    const env = { TAPDANCE_HOME: home, TAPDANCE_PROVIDER: "cloud", TAPDANCE_CLOUD_URL: api.url };
+    const t = await Tapdance.create({ cwd: mkdtempSync(join(tmpdir(), "td-proj-")), env, session: { id: "s1", source: "test" }, fleet: true });
+    return { t, api };
+  }
+
+  it("lists a ready machine as the one worker, from its guard's status with this computer's token", async () => {
+    const guardUrl = await listen((req, _body, res) => {
+      if (req.url !== "/v1/status" || req.headers.authorization !== `Bearer ${TOKEN}`) return res.writeHead(401, { "content-type": "application/json" }).end("{}");
+      const status = { devices: [], leases: [{ id: "l1" }], capacity: { android: { running: 1, limit: 2 } }, capabilities: [{ name: "agent-device", state: "ready" }], host: { os: "linux", osVersion: "6.8", arch: "x64" } };
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(status));
+    });
+    const { t, api } = await readyMachine(guardUrl);
+    expect(await t.workers()).toEqual([
+      {
+        id: new URL(guardUrl).host,
+        connection: "connected",
+        platforms: [
+          { platform: "android", running: 1, limit: 2 },
+          { platform: "ios", running: 0, limit: 0 },
+        ],
+        leases: 1,
+        host: "linux 6.8 x64",
+        capabilities: { "agent-device": "ready" },
+      },
+    ]);
+    expect(api.seen.map((s) => `${s.method} ${s.url}`)).toEqual(["GET /api/tapdance/v1/machines/current?platform=android"]);
+  });
+
+  it("says a machine nothing answers at is probably stopped, and how to start it again", async () => {
+    const guardUrl = await listen(() => undefined);
+    await new Promise<void>((done) => servers.pop()!.close(() => done()));
+    const { t } = await readyMachine(guardUrl);
+    const e = (await t.devices().catch((x: unknown) => x)) as TapdanceError;
+    expect({ code: e.code, retryable: e.retryable, message: e.message, hint: e.hint }).toEqual({
+      code: "PROVIDER_UNREACHABLE",
+      retryable: true,
+      message: `The Tapdance Cloud machine at ${guardUrl} is not reachable, so it is probably stopped (it stops when idle and when the balance runs out)`,
+      hint: "`tapdance doctor` shows the machine and your balance; `tapdance device lease --platform android` starts it again.",
+    });
+  });
+
+  it("points a refused guard token at the lease, which sends it again and makes a new one", async () => {
+    const guard = await fakeGuard(Number.POSITIVE_INFINITY);
+    const { t } = await readyMachine(guard.url);
+    const e = (await t.devices().catch((x: unknown) => x)) as TapdanceError;
+    expect(e).toMatchObject({ code: "AUTH_FAILED" });
+    expect(e.hint).toBe(
+      "Run `tapdance device lease --platform android` (if this session still holds a lease, `tapdance device release` first): the lease sends this computer's guard token to the Tapdance Cloud machine again, and makes a new one if the machine still refuses it after 90 s.",
+    );
   });
 });

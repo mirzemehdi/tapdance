@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { SessionStore, TapdanceError, loadCredentials, saveCredentials, tapdanceHome, targetToken, urlOrigin, type CloudMachineRecord, type Credentials, type DoctorCheck } from "@tapdance/core";
+import { SessionStore, TapdanceError, loadCredentials, saveCredentials, tapdanceHome, targetToken, urlOrigin, type CloudMachineRecord, type Credentials, type DeviceProvider, type DoctorCheck, type WorkerInfo } from "@tapdance/core";
 import { SimlockProvider, remoteConnection } from "@tapdance/provider-simlock";
 import type { MachineAutoHook, MachineAutoInput } from "../tapdance.js";
 import { cloudApiFor, type CloudApi, type CloudMachine } from "./api.js";
@@ -319,6 +319,64 @@ export async function cloudMachineDown(env: NodeJS.ProcessEnv): Promise<string |
   } catch {
     return undefined;
   }
+}
+
+/** A guard call that got no answer at all: nothing listens at the machine's address. */
+const NO_ANSWER = /^Cannot reach Simlock at |ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ETIMEDOUT|fetch failed|socket hang up/;
+
+/** A guard error told the Tapdance Cloud way (the self-hosted hints name commands a cloud customer has no use for). */
+function cloudGuardError(error: unknown, endpoint: string): unknown {
+  if (!(error instanceof TapdanceError)) return error;
+  let message = error.message;
+  let hint: string;
+  if (error.code === "PROVIDER_UNREACHABLE" && NO_ANSWER.test(error.message)) {
+    message = `The Tapdance Cloud machine at ${endpoint} is not reachable, so it is probably stopped (it stops when idle and when the balance runs out)`;
+    hint = "`tapdance doctor` shows the machine and your balance; `tapdance device lease --platform android` starts it again.";
+  } else if (error.code === "AUTH_FAILED") {
+    hint = "Run `tapdance device lease --platform android` (if this session still holds a lease, `tapdance device release` first): the lease sends this computer's guard token to the Tapdance Cloud machine again, and makes a new one if the machine still refuses it after 90 s.";
+  } else return error;
+  return new TapdanceError(error.code, message, {
+    hint,
+    ...(error.details ? { details: error.details } : {}),
+    retryable: error.retryable,
+    ...(error.retryAfterMs !== undefined ? { retryAfterMs: error.retryAfterMs } : {}),
+    cause: error,
+  });
+}
+
+/**
+ * The Simlock provider aimed at the Tapdance Cloud machine's guard, as `provider: "cloud"` serves it:
+ * its errors in Tapdance Cloud's words, and `workers` as the one machine, from the guard's status
+ * (a customer has no operator token).
+ */
+export function cloudGuardProvider(provider: SimlockProvider, endpoint: string): DeviceProvider {
+  const workers = async (): Promise<WorkerInfo[]> => {
+    const status = await provider.http.status();
+    return [
+      {
+        id: new URL(endpoint).host,
+        connection: "connected",
+        platforms: (["android", "ios"] as const).map((p) => ({ platform: p, running: status.capacity?.[p]?.running ?? 0, limit: status.capacity?.[p]?.limit ?? 0 })),
+        leases: status.leases.length,
+        ...(status.host?.os ? { host: `${status.host.os} ${status.host.osVersion ?? ""} ${status.host.arch ?? ""}`.trim() } : {}),
+        capabilities: Object.fromEntries((status.capabilities ?? []).map((c) => [c.name, c.state])),
+      },
+    ];
+  };
+  return new Proxy(provider, {
+    get(target, key) {
+      const value: unknown = key === "workers" ? workers : Reflect.get(target, key, target);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        try {
+          const result: unknown = value.apply(target, args);
+          return result instanceof Promise ? result.catch((error: unknown) => Promise.reject(cloudGuardError(error, endpoint))) : result;
+        } catch (error) {
+          throw cloudGuardError(error, endpoint);
+        }
+      };
+    },
+  });
 }
 
 /** The lease hook for `provider: "cloud"`, shaped like `tapdance machine auto`'s. */

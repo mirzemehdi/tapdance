@@ -192,7 +192,8 @@ Lists the machines that run devices: id or label, connection (`connected`, `disc
 agent-device and streaming are available. In local mode it shows this machine. Through a gateway it
 needs an operator token (`tapdance config set-token --operator`), otherwise it fails with `FORBIDDEN`.
 With `provider: "cloud"`, before the machine is ready for this computer, it lists none and says that
-the first Android lease starts it (`--json`: `{"workers": []}`).
+the first Android lease starts it (`--json`: `{"workers": []}`); once it is ready, it lists that machine
+as the one worker, from its guard's status, without an operator token.
 
 ## Lease
 
