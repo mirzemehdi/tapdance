@@ -342,6 +342,9 @@ function cloudGuardError(error: unknown, endpoint: string): unknown {
     hint = "`tapdance doctor` shows the machine and your balance; `tapdance device lease --platform android` starts it again.";
   } else if (error.code === "AUTH_FAILED") {
     hint = "Run `tapdance device lease --platform android` (if this session still holds a lease, `tapdance device release` first): the lease sends this computer's guard token to the Tapdance Cloud machine again, and makes a new one if the machine still refuses it after 90 s.";
+  } else if (error.code === "NO_CAPACITY" && /session\(s\) at a time/.test(error.message)) {
+    message = "The Tapdance Cloud machine runs one lease at a time, and another lease is still running on it";
+    hint = "Release it in the session that holds it with `tapdance device release`, or wait until it ends, then lease again.";
   } else return error;
   return new TapdanceError(error.code, message, {
     hint,

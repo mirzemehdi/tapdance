@@ -431,13 +431,34 @@ describe("a session lease this computer has no guard token for any more (mocked 
     expect((await t.current())?.handle.leaseId).toBe("new");
   });
 
+  it("says a refused lease the Tapdance Cloud way when another lease still runs on the machine, and leaves other full-machine answers alone", async () => {
+    const guard = await fakeGuard();
+    const { t } = await stuck([ready(guard.url)]);
+    const lease = vi.spyOn(SimlockProvider.prototype, "lease");
+    lease.mockRejectedValueOnce(
+      new TapdanceError("NO_CAPACITY", "lease failed: This worker allows 1 session(s) at a time; another lease is running (release it first, or the host owner raises limits.maxSessions in ~/.tapdance/worker/policy.json and restarts the guard)", { retryAfterMs: 30_000 }),
+    );
+    const e = (await t.lease({ platform: "android", waitSeconds: 0, settleSeconds: 0 }).catch((x: unknown) => x)) as TapdanceError;
+    expect({ code: e.code, message: e.message, hint: e.hint, retryable: e.retryable, retryAfterMs: e.retryAfterMs }).toEqual({
+      code: "NO_CAPACITY",
+      message: "The Tapdance Cloud machine runs one lease at a time, and another lease is still running on it",
+      hint: "Release it in the session that holds it with `tapdance device release`, or wait until it ends, then lease again.",
+      retryable: true,
+      retryAfterMs: 30_000,
+    });
+    expect(JSON.stringify(e)).not.toContain("policy.json");
+    const other = new TapdanceError("NO_CAPACITY", "lease failed: no capacity", { hint: "Wait and lease again." });
+    lease.mockRejectedValueOnce(other);
+    await expect(t.lease({ platform: "android", waitSeconds: 0, settleSeconds: 0 })).rejects.toBe(other);
+  });
+
   it("release forgets the lease and says it ends on its own; status says so with a lease hint that works", async () => {
     const { t, api } = await stuck([machine("creating")]);
     const status = (await t.status().catch((x: unknown) => x)) as TapdanceError;
     expect({ code: status.code, message: status.message, hint: status.hint }).toEqual({
       code: "LEASE_LOST",
       message: "This session's lease on Pixel 8 is on the Tapdance Cloud machine, and this computer has no guard token for that machine any more (`tapdance logout` removes it)",
-      hint: "Lease a new device with `tapdance device lease --platform android`. The old lease ends on its own at 2026-12-09T11:00:00Z.",
+      hint: "Lease a new device with `tapdance device lease --platform android` after the old lease has ended: it ends on its own at 2026-12-09T11:00:00Z, and a new lease is refused until then.",
     });
     const r = await t.release();
     expect(r).toMatchObject({
@@ -456,7 +477,7 @@ describe("a session lease this computer has no guard token for any more (mocked 
       title: "Device lease",
       status: "warn",
       detail: "this session's lease on Pixel 8 (android) is on the Tapdance Cloud machine, and this computer has no guard token for that machine any more",
-      fix: "The next `tapdance device lease --platform android` gives a new lease; the old one ends on its own at 2026-12-09T11:00:00Z.",
+      fix: "`tapdance device lease --platform android` gives a new lease after the old one has ended: it ends on its own at 2026-12-09T11:00:00Z, and a new lease is refused until then.",
     });
   });
 });

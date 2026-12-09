@@ -410,7 +410,7 @@ export class Tapdance {
             title: "Device lease",
             status: "warn",
             detail: `this session's lease on ${record.handle.model} (${record.handle.platform}) is on the Tapdance Cloud machine, and this computer has no guard token for that machine any more`,
-            fix: `The next \`tapdance device lease --platform android\` gives a new lease; the old one ends on its own at ${record.handle.expiresAt}.`,
+            fix: `\`tapdance device lease --platform android\` gives a new lease after the old one has ended: it ends on its own at ${record.handle.expiresAt}, and a new lease is refused until then.`,
           }
         : record && cloudStopped && record.handle.provider !== PROFILE_PROVIDER
         ? {
@@ -480,7 +480,7 @@ export class Tapdance {
     }
     if (this.cloudForgotten(record.handle)) {
       throw new TapdanceError("LEASE_LOST", `This session's lease on ${record.handle.model} is on the Tapdance Cloud machine, and this computer has no guard token for that machine any more (\`tapdance logout\` removes it)`, {
-        hint: `Lease a new device with \`tapdance device lease --platform android\`. The old lease ends on its own at ${record.handle.expiresAt}.`,
+        hint: `Lease a new device with \`tapdance device lease --platform android\` after the old lease has ended: it ends on its own at ${record.handle.expiresAt}, and a new lease is refused until then.`,
         details: { sessionId: this.session.id, leaseId: record.handle.leaseId, expiresAt: record.handle.expiresAt },
       });
     }
