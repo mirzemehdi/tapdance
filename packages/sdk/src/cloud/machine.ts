@@ -258,7 +258,7 @@ function failedCheck(check: { id: string; title: string }, error: unknown): Doct
  * `tapdance doctor` with `provider: "cloud"`: the login, the balance and the Android machine. Only
  * GET calls (`/me`, `/machines/current`): nothing is created, started or billed.
  */
-export async function cloudDoctor(env: NodeJS.ProcessEnv): Promise<DoctorCheck[]> {
+export async function cloudDoctor(env: NodeJS.ProcessEnv, onMachine?: (machine: CloudMachine | null) => void): Promise<DoctorCheck[]> {
   const login = { id: "cloud.login", title: "Tapdance Cloud login" };
   const { credentials } = await loadCredentials(env);
   if (!credentials.cloud) {
@@ -285,6 +285,7 @@ export async function cloudDoctor(env: NodeJS.ProcessEnv): Promise<DoctorCheck[]
   const machine = { id: "cloud.machine", title: "Tapdance Cloud machine (Android)" };
   try {
     const { machine: m } = await api.current("android");
+    onMachine?.(m);
     checks.push({ ...machine, status: m?.state === "error" ? "warn" : "pass", detail: machineSentence(m, credentials) });
   } catch (error) {
     checks.push(failedCheck(machine, error));

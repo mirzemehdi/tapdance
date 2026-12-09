@@ -387,21 +387,33 @@ export class Tapdance {
     if (runHost) {
       checks.push(...(await hostChecks({ platforms: { android: config.platforms.android.enabled, ios: config.platforms.ios.enabled }, ...(this.options.env ? { env: this.options.env } : {}) })));
     }
+    // Tapdance Cloud: a machine that is not running took the session's lease with it.
+    let cloudStopped = false;
     try {
       // Tapdance Cloud: the login, balance and machine, from GET calls only (nothing is started).
-      if (config.provider === "cloud") checks.push(...(await cloudDoctor(this.options.env ?? process.env)));
+      if (config.provider === "cloud") checks.push(...(await cloudDoctor(this.options.env ?? process.env, (m) => (cloudStopped = m?.state !== "ready"))));
       else checks.push(...(await (await this.provider()).doctor()));
     } catch (error) {
       const e = error instanceof TapdanceError ? error : new TapdanceError("INTERNAL", String(error));
       checks.push({ id: "provider", title: "Device provider", status: "fail", detail: e.message, ...(e.hint ? { fix: e.hint } : {}) });
     }
     const record = await this.store.get(this.session.id);
-    checks.push({
-      id: "lease",
-      title: "Device lease",
-      status: "pass",
-      detail: record ? `holding ${record.handle.model} (${record.handle.platform}) lease ${record.handle.leaseId}` : "none held by this session",
-    });
+    checks.push(
+      record && cloudStopped && record.handle.provider !== PROFILE_PROVIDER
+        ? {
+            id: "lease",
+            title: "Device lease",
+            status: "warn",
+            detail: `this session's lease on ${record.handle.model} (${record.handle.platform}) was on the Tapdance Cloud machine, which is not running`,
+            fix: "The next `tapdance device lease --platform android` starts the machine and gives a new lease.",
+          }
+        : {
+            id: "lease",
+            title: "Device lease",
+            status: "pass",
+            detail: record ? `holding ${record.handle.model} (${record.handle.platform}) lease ${record.handle.leaseId}` : "none held by this session",
+          },
+    );
     return checks;
   }
 

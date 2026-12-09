@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { TapdanceError } from "@tapdance/core";
+import { SessionStore, TapdanceError } from "@tapdance/core";
 import { CLOUD_WAIT_MS, GUARD_ACCEPT_MS, cloudMachineHook, guardHash, guardLabel } from "./machine.js";
 import { Tapdance, type MachineAutoInput } from "../tapdance.js";
 
@@ -188,6 +188,17 @@ describe("Tapdance Cloud ensure hook (mocked API, fake guard)", () => {
     }
   });
 
+  it("says no capacity once, in the server's words, or in its own when the server gives none", async () => {
+    for (const [error, message] of [
+      [{ code: "capacity", message: "No machine is free right now.", retry_after_s: 30 }, "Tapdance Cloud: No machine is free right now."],
+      [{ code: "capacity", retry_after_s: 30 }, "Tapdance Cloud has no free machine right now"],
+    ] as const) {
+      const api = await mockApi([{ status: 503, body: { error } }]);
+      const e = (await setup(api.url).ensure().catch((x: unknown) => x)) as TapdanceError;
+      expect({ code: e.code, message: e.message, hint: e.hint, retryable: e.retryable, retryAfterMs: e.retryAfterMs }).toEqual({ code: "NO_CAPACITY", message, hint: "Wait 30 s and lease again.", retryable: true, retryAfterMs: 30_000 });
+    }
+  });
+
   it("refuses iOS before any API call", async () => {
     const api = await mockApi([machine("creating")]);
     await expect(setup(api.url).ensure({ ...input, platform: "ios" })).rejects.toMatchObject({ code: "NOT_SUPPORTED", message: expect.stringContaining("Android devices only") });
@@ -325,6 +336,34 @@ describe("Tapdance Cloud guard calls outside the lease (mocked API, fake guard)"
       message: `The Tapdance Cloud machine at ${guardUrl} is not reachable, so it is probably stopped (it stops when idle and when the balance runs out)`,
       hint: "`tapdance doctor` shows the machine and your balance; `tapdance device lease --platform android` starts it again.",
     });
+  });
+
+  it("doctor: a lease held on a machine that is not running is a warning, not a lease this session holds", async () => {
+    const me = { body: { account: { email: "dev@example.com" }, balance_cents: 1000, currency: "USD" } };
+    const doctorLease = async (current: { body: unknown }, endpoint: string) => {
+      const api = await mockApi([me, current]);
+      const home = mkdtempSync(join(tmpdir(), "td-cloud-"));
+      const credentials = { cloud: { apiKey: KEY, url: api.url }, tokens: { [endpoint]: TOKEN }, cloudMachines: { android: { endpoint, issuedAt: "2026-12-09T10:00:00Z", label: "x" } } };
+      writeFileSync(join(home, "credentials.json"), JSON.stringify(credentials), { mode: 0o600 });
+      const handle = { provider: "simlock", leaseId: "l1", sessionId: "s1", platform: "android", model: "Pixel 8", osVersion: "15", physical: false, deviceId: "emulator-5554", location: {}, ttlMs: 60_000, createdAt: "2026-12-09T10:00:00Z", expiresAt: "2026-12-09T11:00:00Z", providerData: {} };
+      await new SessionStore(home).put({ sessionId: "s1", handle, updatedAt: "2026-12-09T10:00:00Z" } as never);
+      const env = { TAPDANCE_HOME: home, TAPDANCE_PROVIDER: "cloud", TAPDANCE_CLOUD_URL: api.url };
+      const t = await Tapdance.create({ cwd: mkdtempSync(join(tmpdir(), "td-proj-")), env, session: { id: "s1", source: "test" }, fleet: true });
+      const checks = await t.doctor({ host: false });
+      expect(api.seen.map((s) => `${s.method} ${s.url}`)).toEqual(["GET /api/tapdance/v1/me", "GET /api/tapdance/v1/machines/current?platform=android"]);
+      return checks.find((c) => c.id === "lease");
+    };
+    const endpoint = "https://m1.example.com";
+    for (const current of [machine("stopped"), { body: { machine: null } }]) {
+      expect(await doctorLease(current, endpoint)).toEqual({
+        id: "lease",
+        title: "Device lease",
+        status: "warn",
+        detail: "this session's lease on Pixel 8 (android) was on the Tapdance Cloud machine, which is not running",
+        fix: "The next `tapdance device lease --platform android` starts the machine and gives a new lease.",
+      });
+    }
+    expect(await doctorLease(ready(endpoint), endpoint)).toEqual({ id: "lease", title: "Device lease", status: "pass", detail: "holding Pixel 8 (android) lease l1" });
   });
 
   it("points a refused guard token at the lease, which sends it again and makes a new one", async () => {
