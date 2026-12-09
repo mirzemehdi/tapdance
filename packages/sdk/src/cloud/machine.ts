@@ -227,6 +227,13 @@ function connected(credentials: Credentials, m: CloudMachine): boolean {
   return origin !== undefined && saved !== undefined && urlOrigin(saved) === origin && targetToken(credentials, origin) !== undefined;
 }
 
+/** True when this computer keeps no guard token for the Tapdance Cloud machine (`tapdance logout` removes it), so no lease there can be reached from here. */
+export function cloudGuardTokenGone(credentials: Credentials): boolean {
+  const endpoint = credentials.cloudMachines?.android?.endpoint;
+  const origin = endpoint ? urlOrigin(endpoint) : undefined;
+  return origin === undefined || targetToken(credentials, origin) === undefined;
+}
+
 /** The Android machine as `GET /machines/current` describes it, and what the next lease does about it. */
 function machineSentence(m: CloudMachine | null, credentials: Credentials): string {
   if (!m) return "No machine yet. The first Android lease creates one, which takes a few minutes.";

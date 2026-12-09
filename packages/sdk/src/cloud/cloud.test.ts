@@ -4,8 +4,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SessionStore, TapdanceError } from "@tapdance/core";
+import { SimlockProvider } from "@tapdance/provider-simlock";
 import { CLOUD_WAIT_MS, GUARD_ACCEPT_MS, cloudMachineHook, guardHash, guardLabel } from "./machine.js";
 import { Tapdance, type MachineAutoInput } from "../tapdance.js";
 
@@ -374,5 +375,62 @@ describe("Tapdance Cloud guard calls outside the lease (mocked API, fake guard)"
     expect(e.hint).toBe(
       "Run `tapdance device lease --platform android` (if this session still holds a lease, `tapdance device release` first): the lease sends this computer's guard token to the Tapdance Cloud machine again, and makes a new one if the machine still refuses it after 90 s.",
     );
+  });
+});
+
+// The state `tapdance logout` then `tapdance login` left behind: the session still records a lease on
+// the Tapdance Cloud machine, but this computer has no machine record or guard token for it any more.
+// MOCKED API and FAKE guard (local HTTP servers); the device lease itself is a MOCKED SimlockProvider.lease.
+describe("a session lease this computer has no guard token for any more (mocked API, fake guard, mocked lease)", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const handle = (leaseId: string, endpoint = "https://old.td.example.com") => ({ provider: "simlock", leaseId, sessionId: "s1", platform: "android", model: "Pixel 8", osVersion: "15", physical: false, deviceId: "emulator-5554", location: { endpoint }, ttlMs: 3_600_000, createdAt: "2026-12-09T10:00:00Z", expiresAt: "2026-12-09T11:00:00Z", providerData: {} });
+  async function stuck(answers: Array<{ status?: number; body: unknown }>) {
+    const api = await mockApi(answers);
+    const home = mkdtempSync(join(tmpdir(), "td-cloud-"));
+    writeFileSync(join(home, "credentials.json"), JSON.stringify({ cloud: { apiKey: KEY, url: api.url } }), { mode: 0o600 });
+    await new SessionStore(home).put({ sessionId: "s1", handle: handle("old"), updatedAt: "2026-12-09T10:00:00Z" } as never);
+    const env = { TAPDANCE_HOME: home, TAPDANCE_PROVIDER: "cloud", TAPDANCE_CLOUD_URL: api.url };
+    const t = await Tapdance.create({ cwd: mkdtempSync(join(tmpdir(), "td-proj-")), env, session: { id: "s1", source: "test" } });
+    return { t, api };
+  }
+
+  it("lease asks the API for the machine and leases a new device", async () => {
+    const guard = await fakeGuard();
+    const { t, api } = await stuck([ready(guard.url)]);
+    const lease = vi.spyOn(SimlockProvider.prototype, "lease").mockImplementation(async () => handle("new", guard.url) as never);
+    const r = await t.lease({ platform: "android", waitSeconds: 0, settleSeconds: 0 });
+    expect(r.record.handle.leaseId).toBe("new");
+    expect(lease).toHaveBeenCalledTimes(1);
+    expect(ensureBodies(api.seen)).toHaveLength(1);
+    expect((await t.current())?.handle.leaseId).toBe("new");
+  });
+
+  it("release forgets the lease and says it ends on its own; status says so with a lease hint that works", async () => {
+    const { t, api } = await stuck([machine("creating")]);
+    const status = (await t.status().catch((x: unknown) => x)) as TapdanceError;
+    expect({ code: status.code, message: status.message, hint: status.hint }).toEqual({
+      code: "LEASE_LOST",
+      message: "This session's lease on Pixel 8 is on the Tapdance Cloud machine, and this computer has no guard token for that machine any more (`tapdance logout` removes it)",
+      hint: "Lease a new device with `tapdance device lease --platform android`. The old lease ends on its own at 2026-12-09T11:00:00Z.",
+    });
+    const r = await t.release();
+    expect(r).toMatchObject({
+      released: false,
+      message: "This computer has no guard token for the Tapdance Cloud machine any more, so the lease on Pixel 8 was not released there: this session forgot it, and it ends on its own at 2026-12-09T11:00:00Z.",
+    });
+    expect(r.unreachable).toBeUndefined();
+    expect(await t.current()).toBeUndefined();
+    expect(api.seen).toEqual([]);
+  });
+
+  it("doctor warns about the lease instead of saying this session holds it", async () => {
+    const { t } = await stuck([{ body: { account: { email: "dev@example.com" }, balance_cents: 1000, currency: "USD" } }, ready("https://m1.example.com")]);
+    expect((await t.doctor({ host: false })).find((c) => c.id === "lease")).toEqual({
+      id: "lease",
+      title: "Device lease",
+      status: "warn",
+      detail: "this session's lease on Pixel 8 (android) is on the Tapdance Cloud machine, and this computer has no guard token for that machine any more",
+      fix: "The next `tapdance device lease --platform android` gives a new lease; the old one ends on its own at 2026-12-09T11:00:00Z.",
+    });
   });
 });

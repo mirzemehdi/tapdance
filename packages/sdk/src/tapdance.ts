@@ -48,7 +48,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 import { readFileSync } from "node:fs";
 import { createProvider } from "./provider-factory.js";
-import { cloudDoctor, cloudMachineDown, cloudMachineHook, cloudNotReady } from "./cloud/machine.js";
+import { cloudDoctor, cloudGuardTokenGone, cloudMachineDown, cloudMachineHook, cloudNotReady } from "./cloud/machine.js";
 import { RoutingProvider, removedTargetOf } from "./routing-provider.js";
 
 export interface TapdanceOptions {
@@ -343,6 +343,11 @@ export class Tapdance {
     return this.resolvedConfig.config.provider === "cloud" && handle.provider !== PROFILE_PROVIDER ? cloudMachineDown(this.options.env ?? process.env) : undefined;
   }
 
+  /** `provider: "cloud"`: a lease on its machine that this computer has no guard token for any more (after `tapdance logout`), so nothing here can reach it. */
+  private cloudForgotten(handle: LeaseHandle): boolean {
+    return this.resolvedConfig.config.provider === "cloud" && handle.provider !== PROFILE_PROVIDER && cloudGuardTokenGone(this.resolvedConfig.credentials);
+  }
+
   /** `provider: "cloud"`: what to say while its machine cannot be asked yet (GET only), else undefined. */
   private async cloudPending(): Promise<string | undefined> {
     return this.resolvedConfig.config.provider === "cloud" ? cloudNotReady(this.options.env ?? process.env) : undefined;
@@ -399,7 +404,15 @@ export class Tapdance {
     }
     const record = await this.store.get(this.session.id);
     checks.push(
-      record && cloudStopped && record.handle.provider !== PROFILE_PROVIDER
+      record && this.cloudForgotten(record.handle)
+        ? {
+            id: "lease",
+            title: "Device lease",
+            status: "warn",
+            detail: `this session's lease on ${record.handle.model} (${record.handle.platform}) is on the Tapdance Cloud machine, and this computer has no guard token for that machine any more`,
+            fix: `The next \`tapdance device lease --platform android\` gives a new lease; the old one ends on its own at ${record.handle.expiresAt}.`,
+          }
+        : record && cloudStopped && record.handle.provider !== PROFILE_PROVIDER
         ? {
             id: "lease",
             title: "Device lease",
@@ -463,6 +476,12 @@ export class Tapdance {
       throw new TapdanceError("NO_ACTIVE_LEASE", "This session holds no device", {
         hint: `Lease one first: \`${leaseCommand(this.resolved.config)}\` (MCP: lease_device).`,
         details: { sessionId: this.session.id },
+      });
+    }
+    if (this.cloudForgotten(record.handle)) {
+      throw new TapdanceError("LEASE_LOST", `This session's lease on ${record.handle.model} is on the Tapdance Cloud machine, and this computer has no guard token for that machine any more (\`tapdance logout\` removes it)`, {
+        hint: `Lease a new device with \`tapdance device lease --platform android\`. The old lease ends on its own at ${record.handle.expiresAt}.`,
+        details: { sessionId: this.session.id, leaseId: record.handle.leaseId, expiresAt: record.handle.expiresAt },
       });
     }
     return { record, provider: await this.providerFor(record.handle) };
@@ -583,7 +602,10 @@ export class Tapdance {
       !options.profile && hook?.handles(options.platform) && (options.target === undefined || hook.ownsTarget?.(options.platform, options.target) !== false) ? hook : undefined;
     const autoNotices: string[] = [];
     // Tapdance Cloud: a session that holds a lease is checked first; the API is asked only for a new lease.
-    const holds = this.resolvedConfig.config.provider === "cloud" && (await this.store.get(this.session.id)) !== undefined;
+    const held = this.resolvedConfig.config.provider === "cloud" ? await this.store.get(this.session.id) : undefined;
+    // A lease this computer has no guard token for any more is gone for it: a new one is made.
+    const forgotten = held !== undefined && this.cloudForgotten(held.handle) ? held.handle.leaseId : undefined;
+    const holds = held !== undefined && forgotten === undefined;
     if (auto && options.target === undefined && !holds && !this.targetServes(options.platform)) {
       const r = await auto.ensure(this.autoInput(options.platform, "no-target"), (m) => this.progress(m));
       if (r.notice) autoNotices.push(r.notice);
@@ -601,7 +623,7 @@ export class Tapdance {
       const existing = await this.store.get(this.session.id);
       if (existing !== undefined) {
         let removedTarget: string | undefined;
-        const status = await (await this.providerFor(existing.handle)).status(existing.handle).catch((error: unknown) => {
+        const status = existing.handle.leaseId === forgotten ? undefined : await (await this.providerFor(existing.handle)).status(existing.handle).catch((error: unknown) => {
           removedTarget = removedTargetOf(error);
           return undefined;
         });
@@ -614,7 +636,7 @@ export class Tapdance {
           });
         }
         // Tapdance Cloud: a lease on a machine that is no longer running is gone, so a new one may be made.
-        if (status?.state === "active" || status?.state === "unknown" || (status === undefined && !(await this.cloudDown(existing.handle)))) {
+        if (existing.handle.leaseId !== forgotten && (status?.state === "active" || status?.state === "unknown" || (status === undefined && !(await this.cloudDown(existing.handle))))) {
           // A lease from another target than the one asked for is not "the same device" (review).
           const sameTarget = !options.target || options.target === existing.handle.location.target || options.target === existing.handle.location.endpoint;
           if (options.reuse && sameTarget && existing.handle.platform === options.platform && (!options.device || options.device === existing.handle.model)) {
@@ -734,10 +756,12 @@ export class Tapdance {
     if (options.onlyOwnedBy && (record.owner?.kind !== options.onlyOwnedBy.kind || record.owner.pid !== options.onlyOwnedBy.pid)) {
       return { released: false, skipped: `lease belongs to ${record.owner?.kind ?? "another process"}` };
     }
-    const provider = await this.providerFor(record.handle);
+    // Tapdance Cloud: with no guard token for its machine any more, nothing here can release the lease there.
+    const forgotten = this.cloudForgotten(record.handle);
+    const provider = forgotten ? undefined : await this.providerFor(record.handle);
     // A recording still running is evidence: stop it and keep the video before the device goes away.
     const artifacts: ArtifactRef[] = [];
-    if (record.recording) {
+    if (record.recording && provider) {
       try {
         const stopped = await provider.stopRecording(record.handle, record.recording.token);
         const base = { kind: "recording" as const, sessionId: this.session.id, leaseId: record.handle.leaseId, note: "stopped at release" };
@@ -748,7 +772,7 @@ export class Tapdance {
       }
     }
     let orphaned: string | undefined;
-    const result: { released: boolean; unreachable?: boolean } = await provider.release(record.handle).catch((error: unknown) => {
+    const result: { released: boolean; unreachable?: boolean } = !provider ? { released: false } : await provider.release(record.handle).catch((error: unknown) => {
       orphaned = removedTargetOf(error);
       return { released: false };
     });
@@ -775,6 +799,9 @@ export class Tapdance {
             orphaned,
             message: `${orphaned} is not a connect target any more, so the lease was not released there: this session forgot it, and that host keeps ${record.handle.model} until the lease's time limit (${record.handle.expiresAt}).`,
           }
+        : {}),
+      ...(forgotten
+        ? { message: `This computer has no guard token for the Tapdance Cloud machine any more, so the lease on ${record.handle.model} was not released there: this session forgot it, and it ends on its own at ${record.handle.expiresAt}.` }
         : {}),
       device: summarize(record, { state: "ended", handle: record.handle }),
       ...(artifacts.length > 0 ? { artifacts } : {}),

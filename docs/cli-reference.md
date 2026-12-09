@@ -142,7 +142,7 @@ against the real service.
 | Command | Meaning |
 | --- | --- |
 | `tapdance login [--key-stdin]` | Check a Tapdance Cloud API key with the service (`GET /me`) and save it in `~/.tapdance/credentials.json` under `"cloud"`, mode 600, with the API URL it was checked against. Prints the account and its balance. The key comes from stdin with `--key-stdin`, else from `TAPDANCE_API_KEY` when set, else from a prompt with hidden input. With none of these and no terminal it fails with `USAGE` instead of waiting. A refused key fails with `AUTH_FAILED` (exit 5) and saves nothing. Never pass the key as an argument. |
-| `tapdance logout` | Remove the saved key from `credentials.json`, and the guard token and `cloudMachines` record that Tapdance Cloud leases made on this computer; tokens of other hosts stay. The key still works until you revoke it in your Tapdance Cloud account. `TAPDANCE_API_KEY`, when set, is not affected (a warning says so). |
+| `tapdance logout` | First release this session's lease on the Tapdance Cloud machine, if it holds one (and stop its background keepalive); when the machine cannot be reached, the lease is forgotten on this computer and ends on its own at its time limit. Then remove the saved key from `credentials.json`, and the guard token and `cloudMachines` record that Tapdance Cloud leases made on this computer; tokens of other hosts stay. The key still works until you revoke it in your Tapdance Cloud account. `TAPDANCE_API_KEY`, when set, is not affected (a warning says so). |
 
 The API URL is `https://kappmaker.com/api/tapdance/v1` unless `TAPDANCE_CLOUD_URL` is set; plain
 `http://` is refused except to a private address. The key is redacted from all output, logs and errors.
@@ -3192,8 +3192,8 @@ Options:
 ```text
 Usage: tapdance logout [options]
 
-Remove the saved Tapdance Cloud API key, and this computer's guard token for the
-Tapdance Cloud machine
+Release this session's lease on the Tapdance Cloud machine, then remove the
+saved Tapdance Cloud API key and this computer's guard token for that machine
 
 Options:
   -h, --help  display help for command
