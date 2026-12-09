@@ -165,6 +165,14 @@ describe("Tapdance Cloud ensure hook (mocked API, fake guard)", () => {
     expect(hashes.size).toBe(1);
   });
 
+  it("passes on the server's hint for a refused request (the guard-token limit), and keeps its own when the server gives none", async () => {
+    const error = { code: "invalid_request", message: "This account already has 5 guard tokens from the last 7 days.", hint: "Delete the machine (its guard tokens go with it)\nor wait until one expires." };
+    const api = await mockApi([{ status: 422, body: { error } }, { status: 422, body: { error: { ...error, hint: "" } } }]);
+    const s = setup(api.url);
+    await expect(s.ensure()).rejects.toMatchObject({ code: "USAGE", message: expect.stringContaining(error.message), hint: "Delete the machine (its guard tokens go with it) or wait until one expires." });
+    await expect(s.ensure()).rejects.toMatchObject({ code: "USAGE", hint: expect.stringContaining("Update Tapdance") });
+  });
+
   it("maps every error code of the API contract to a Tapdance error with a next step", async () => {
     const cases: Array<[number, Record<string, unknown>, string, RegExp, boolean]> = [
       [401, { code: "unauthenticated", message: "bad key" }, "AUTH_FAILED", /`tapdance login`/, false],
@@ -232,6 +240,24 @@ describe("Tapdance Cloud ensure hook (mocked API, fake guard)", () => {
     await Promise.all([s.ensure(), other.ensure(input, () => undefined)]);
     expect(new Set(ensureBodies(api.seen).map((b) => b.guard_token_hash)).size).toBe(1);
     expect(guardHash(s.saved().tokens![guard.url]!)).toBe(ensureBodies(api.seen)[0]!.guard_token_hash);
+  });
+
+  it("refuses a private plain-HTTP address for the machine when the API itself is https (fake fetch)", async () => {
+    const apiUrl = "https://cloud.example.com/api/tapdance/v1";
+    const s = setup(apiUrl);
+    const asked: string[] = [];
+    const hook = cloudMachineHook({
+      env: { TAPDANCE_HOME: s.home, TAPDANCE_CLOUD_URL: apiUrl },
+      sessionId: "s1",
+      sleep: async () => undefined,
+      // The API's answer for the API URL; any other address answers like a guard that takes the token.
+      fetch: (async (url: string) => {
+        asked.push(url);
+        return new Response(JSON.stringify(url.startsWith(apiUrl) ? ready("http://10.0.0.5:4720").body : { principal: "cloud-x", role: "agent" }), { headers: { "content-type": "application/json" } });
+      }) as typeof fetch,
+    });
+    await expect(hook.ensure(input, () => undefined)).rejects.toMatchObject({ code: "PROVIDER_UNAVAILABLE", message: expect.stringContaining("unexpected") });
+    expect(asked).toEqual([`${apiUrl}/machines/ensure`]);
   });
 
   it("never overwrites a token another host keeps at the address the API names, and refuses a public plain-HTTP address", async () => {

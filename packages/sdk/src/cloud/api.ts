@@ -38,7 +38,7 @@ export interface CloudEnsureRequest {
 export type AgainPhrase = string;
 
 interface ErrorBody {
-  error?: { code?: unknown; message?: unknown; top_up_url?: unknown; retry_after_s?: unknown };
+  error?: { code?: unknown; message?: unknown; hint?: unknown; top_up_url?: unknown; retry_after_s?: unknown };
 }
 
 export class CloudApi {
@@ -60,7 +60,7 @@ export class CloudApi {
   /** Asks the service to make the platform's machine ready; safe to repeat. */
   async ensure(request: CloudEnsureRequest): Promise<{ machine: CloudMachine; balance_cents?: number; low_balance?: boolean }> {
     const { res, body } = await this.call("POST", "/machines/ensure", request);
-    const machine = machineOf(body);
+    const machine = machineOf(body, this.url);
     if (!machine) throw unexpected("POST /machines/ensure", res.status);
     return body as { machine: CloudMachine };
   }
@@ -70,7 +70,7 @@ export class CloudApi {
     const { res, body } = await this.call("GET", `/machines/current?platform=${platform}`);
     const machine = (body as { machine?: unknown } | undefined)?.machine;
     if (machine === null) return { machine: null };
-    const parsed = machineOf(body);
+    const parsed = machineOf(body, this.url);
     if (!parsed) throw unexpected("GET /machines/current", res.status);
     return { machine: parsed };
   }
@@ -106,19 +106,19 @@ export class CloudApi {
   }
 }
 
-function machineOf(body: unknown): CloudMachine | undefined {
+function machineOf(body: unknown, apiUrl: string): CloudMachine | undefined {
   const m = (body as { machine?: unknown } | undefined)?.machine as Partial<CloudMachine> | undefined;
   if (!m || typeof m !== "object" || !CLOUD_MACHINE_STATES.includes(m.state as CloudMachineState)) return undefined;
-  if (m.state === "ready" && !guardEndpoint(m.endpoint)) return undefined;
+  if (m.state === "ready" && !guardEndpoint(m.endpoint, apiUrl)) return undefined;
   return m as CloudMachine;
 }
 
-/** An endpoint the guard token may go to: https, or plain http only to a private address. */
-function guardEndpoint(endpoint: unknown): boolean {
+/** An endpoint the guard token may go to: https, or plain http only to a private address and only when the API itself is plain http. */
+function guardEndpoint(endpoint: unknown, apiUrl: string): boolean {
   if (typeof endpoint !== "string") return false;
   try {
     const u = new URL(endpoint);
-    return u.protocol === "https:" || (u.protocol === "http:" && isPrivateHost(u.hostname));
+    return u.protocol === "https:" || (apiUrl.startsWith("http:") && u.protocol === "http:" && isPrivateHost(u.hostname));
   } catch {
     return false;
   }
@@ -161,7 +161,7 @@ export function cloudError(status: number, body: ErrorBody | undefined, again: A
       });
     case "invalid_request":
       return new TapdanceError("USAGE", `Tapdance Cloud refused the request: ${message}`, {
-        hint: "Update Tapdance to the latest version and try again; if it still fails, report this message.",
+        hint: typeof body?.error?.hint === "string" && body.error.hint ? body.error.hint.replace(/[\x00-\x1f\x7f]/g, " ") : "Update Tapdance to the latest version and try again; if it still fails, report this message.",
       });
     case "capacity":
       return new TapdanceError("NO_CAPACITY", typeof body?.error?.message === "string" ? `Tapdance Cloud: ${message}` : "Tapdance Cloud has no free machine right now", { hint: wait(`Wait a few minutes and ${again}.`), retryable: true, ...retry });
