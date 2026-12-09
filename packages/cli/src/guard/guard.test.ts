@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
@@ -1473,3 +1474,62 @@ describe("cost guard (fake Simlock, fake clock, fake stop runner)", () => {
   });
 });
 
+
+describe("worker guard: tokens trusted by hash (`worker guard trust`)", () => {
+  // Built from parts, like every token in these tests: the secret exists only on the client.
+  const secret = ["tdg", "trusted".padEnd(32, "x")].join("_");
+  const digest = createHash("sha256").update(secret).digest("hex");
+
+  it("a trusted hash lets the matching secret in and nothing else, and uses issue's hash format", async () => {
+    const t = await setup();
+    expect(t.alice.token.hash).toBe(createHash("sha256").update(t.alice.secret).digest("hex"));
+    const { token, added } = await t.tokens.trust(digest, "cloud-laptop", 7);
+    expect(added).toBe(true);
+    expect(token).toMatchObject({ label: "cloud-laptop", hash: digest });
+    expect((await t.tokens.verify(secret))?.id).toBe(token.id);
+    expect((await t.call(secret, "GET", "/v1/status")).status).toBe(200);
+    expect((await t.call(`${secret}y`, "GET", "/v1/status")).status).toBe(401);
+    expect((await t.call(digest, "GET", "/v1/status")).status).toBe(401);
+  });
+
+  it("trusting the same hash again changes nothing; a malformed hash is refused", async () => {
+    const t = await setup();
+    const first = await t.tokens.trust(digest, "cloud-laptop", 7);
+    const again = await t.tokens.trust(digest.toUpperCase(), "cloud-laptop", 7);
+    expect(again).toMatchObject({ added: false, token: { id: first.token.id } });
+    expect((await t.tokens.all()).filter((x) => x.hash === digest)).toHaveLength(1);
+    for (const bad of ["", digest.slice(1), `${digest}0`, `${digest.slice(1)}g`, ` ${digest}`, secret]) {
+      await expect(t.tokens.trust(bad, "x", 7)).rejects.toMatchObject({ code: "USAGE" });
+    }
+    await expect(t.tokens.trust(digest, "bad label\n", 7)).rejects.toMatchObject({ code: "USAGE" });
+    expect(await t.tokens.all()).toHaveLength(3);
+  });
+
+  it("trust, issue and revoke running at once all land (one writer at a time)", async () => {
+    const t = await setup();
+    const other = createHash("sha256").update(`${secret}2`).digest("hex");
+    const [, issued, revoked] = await Promise.all([t.tokens.trust(digest, "a", 7), t.tokens.issue("b", 7), t.tokens.revoke(t.alice.token.id), t.tokens.trust(other, "c", 7)]);
+    expect(revoked).toBe(1);
+    const all = await t.tokens.all();
+    expect(all.map((x) => x.hash)).toEqual(expect.arrayContaining([digest, other, issued.token.hash]));
+    expect(all.find((x) => x.id === t.alice.token.id)?.revokedAt).toBeDefined();
+    expect(existsSync(`${t.tokens.path}.lock`)).toBe(false);
+  });
+
+  it("a revoked or expired trusted hash is refused, and trusting it again does not bring it back", async () => {
+    const t = await setup();
+    const revoked = await t.tokens.trust(digest, "cloud-laptop", 7);
+    await t.tokens.revoke(revoked.token.id);
+    expect(await t.tokens.verify(secret)).toBeUndefined();
+    expect((await t.call(secret, "GET", "/v1/status")).status).toBe(401);
+    await expect(t.tokens.trust(digest, "cloud-laptop", 7)).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    const other = ["tdg", "expiring".padEnd(32, "z")].join("_");
+    const otherDigest = createHash("sha256").update(other).digest("hex");
+    await t.tokens.trust(otherDigest, "ci", 7);
+    const all = await t.tokens.all();
+    await writeFile(t.tokens.path, JSON.stringify(all.map((x) => (x.hash === otherDigest ? { ...x, expiresAt: new Date(Date.now() - 1000).toISOString() } : x))));
+    expect(await t.tokens.verify(other)).toBeUndefined();
+    await expect(t.tokens.trust(otherDigest, "ci", 7)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+});

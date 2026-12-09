@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { Command } from "commander";
 import { TapdanceError, defaultProfilePath, findAndroidSdk, isPrivateHost, readLocalProfile } from "@tapdance/sdk";
 import { releaseStaleDeviceClaims } from "@tapdance/provider-simlock";
+import { readSecret } from "./commands-setup.js";
 import { CLI_ENTRY, output, type GlobalOptions } from "./context.js";
 import { bold, dim, red, table, yellow } from "./output.js";
 import { GuardTokens, guardDir, loadPolicy, scopeNames, type GuardToken } from "./guard/policy.js";
@@ -229,6 +230,28 @@ export function registerGuardCommands(worker: Command, globals: () => GlobalOpti
             dim("On the control machine: tapdance init --mode self-hosted --endpoint https://<this-mac>.<tailnet>.ts.net:4720 && tapdance config set-token"),
             dim(`Revoke any time: tapdance worker guard revoke ${token.id}`),
           ].join("\n"),
+        );
+      } catch (error) {
+        process.exitCode = out.error(error);
+      }
+    });
+
+  guard
+    .command("trust")
+    .description("Trust a token made on another machine by its SHA-256, read from standard input (this machine never sees the secret)")
+    .option("--hash-stdin", "read the hash from standard input: the SHA-256 of the whole secret, tdg_ prefix included, as 64 hex characters")
+    .requiredOption("--label <name>", "who it is for, e.g. my-laptop")
+    .option("--days <n>", "lifetime in days (policy maximum applies)")
+    .action(async (o: { hashStdin?: boolean; label: string; days?: string }) => {
+      const out = output(globals());
+      try {
+        if (!o.hashStdin) throw new TapdanceError("USAGE", "worker guard trust needs --hash-stdin", { hint: "Pipe the hash in: printf '%s' <hash> | tapdance worker guard trust --hash-stdin --label <name>." });
+        if (o.days !== undefined && !/^[1-9]\d{0,3}$/.test(o.days)) throw new TapdanceError("USAGE", `--days must be a whole number of days, not "${o.days}"`);
+        const { policy } = await loadPolicy();
+        const days = Math.min(Number(o.days ?? policy.limits.tokenDays), policy.limits.tokenDays);
+        const { token, added } = await new GuardTokens().trust(await readSecret("Token hash (SHA-256, 64 hex characters):"), o.label, days);
+        out.result({ id: token.id, label: token.label, expiresAt: token.expiresAt, added }, () =>
+          added ? `Trusted "${token.label}" (${token.id}), expires ${token.expiresAt}` : `Already trusted as "${token.label}" (${token.id}), expires ${token.expiresAt}; nothing changed`,
         );
       } catch (error) {
         process.exitCode = out.error(error);

@@ -550,8 +550,41 @@ for the pairing question. With no terminal at all (for example `gcloud compute s
 pairing up front, but also skips the install question.
 
 Its own options: `--yes`, `--check`, `--skip-prerequisites`, `--prerequisites-only`,
-`--no-system-image`, `--play-store`, `--with-gh`, `--sdk-packages <list>`, `--ios-only` and
-`--android-build-sdk`.
+`--no-system-image`, `--play-store`, `--with-gh`, `--sdk-packages <list>`, `--ios-only`,
+`--android-build-sdk` and `--public-https <hostname>`.
+
+### Public HTTPS instead of Tailscale
+
+**Not yet run on a real machine.** Only its argument checks and the metadata parsing are tested.
+
+`--public-https <hostname>` (Linux) serves the guard at `https://<hostname>` with
+[Caddy](https://caddyserver.com) instead of Tailscale, for a machine whose name already points at it
+in DNS and that has ports 80 and 443 open. Without the flag nothing changes.
+
+- Every Tailscale step is skipped, and `host up` runs with `--no-tailscale`, so the guard stays on
+  `127.0.0.1:4720`. The `--tailscale-*` options are refused with it.
+- Caddy comes from its signed apt repository (Debian, Ubuntu; elsewhere install it yourself first) and
+  gets its certificate itself. `/etc/caddy/Caddyfile` proxies the host name to the guard and turns
+  Caddy's admin API off, so no local process can change it. A Caddyfile the script did not write is
+  never replaced: it stops and says what to add.
+- On a Google Compute Engine VM (told by its DMI product name; elsewhere it is not installed),
+  `tapdance-guard-hashes.service`, a system unit that runs as the guard's account, reads the instance
+  metadata key `tapdance-guard-hashes` from `169.254.169.254` (no DNS, no proxy, and only answers that
+  carry Google's `Metadata-Flavor` header): a JSON array of at most 5 entries like
+  `{"hash": "<64 lower-case hex>", "label": "my-laptop", "days": 7}`, where the hash is the SHA-256 of
+  the whole guard token, `tdg_` prefix included. For each valid entry it runs
+  `tapdance worker guard trust --hash-stdin`; a malformed entry is skipped, entries past the fifth are
+  ignored, and nothing in the value is ever run. It waits for changes, and while the key is missing it
+  asks again every 10 seconds; the setup does not fail. A hash that leaves the list is not revoked
+  yet: use `tapdance worker guard revoke <id>`. Anyone who may set this VM's metadata can grant access
+  to its guard.
+- From a root startup script (no terminal, no sudo prompt), run the downloaded script as
+  `bash host-setup.sh --public-https <hostname> --yes …`. It creates the standard account `tapdance`
+  (or uses it, refusing it if it is in `sudo`, `wheel`, `admin`, `google-sudoers`, `docker`, `lxd`,
+  `incus` or `libvirt`), installs the system packages (and `gh` with `--with-gh`), the kvm group,
+  linger and, on a cloud VM, the poweroff rule for it, sets up Caddy and
+  the unit, and runs the rest of the script as `tapdance` (`runuser`). Run as anyone else, the script
+  still refuses root.
 
 ### macOS specifics
 

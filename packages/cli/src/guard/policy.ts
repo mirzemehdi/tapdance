@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, renameSync, statSync } from "node:fs";
-import { appendFile, chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { TapdanceError, redactSecrets, tapdanceHome } from "@tapdance/sdk";
@@ -208,6 +208,36 @@ export class GuardTokens {
     await chmod(this.path, 0o600);
   }
 
+  /**
+   * One read-modify-write at a time, across processes: `trust` runs from a background unit
+   * (host-setup.sh --public-https) while `host up` or the owner issue and revoke tokens. A lock older
+   * than 30 s is taken as left behind by a process that died.
+   */
+  private async locked<T>(update: () => Promise<T>): Promise<T> {
+    const lock = `${this.path}.lock`;
+    await mkdir(join(this.path, ".."), { recursive: true, mode: 0o700 });
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await writeFile(lock, `${process.pid}\n`, { flag: "wx", mode: 0o600 });
+        break;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        try {
+          if (Date.now() - statSync(lock).mtimeMs > 30_000) await rm(lock, { force: true });
+        } catch {
+          // Released meanwhile.
+        }
+        if (attempt >= 400) throw new TapdanceError("TIMEOUT", `${lock} stayed locked for 10 s`, { hint: `If nothing else is changing guard tokens right now, delete ${lock}.` });
+        await new Promise((r) => setTimeout(r, 25));
+      }
+    }
+    try {
+      return await update();
+    } finally {
+      await rm(lock, { force: true });
+    }
+  }
+
   async issue(label: string, days: number, scopes?: string[]): Promise<{ secret: string; token: GuardToken }> {
     const secret = `tdg_${randomBytes(24).toString("base64url")}`;
     const now = Date.now();
@@ -219,21 +249,56 @@ export class GuardTokens {
       expiresAt: new Date(now + days * 86_400_000).toISOString(),
       ...(scopes ? { scopes } : {}),
     };
-    await this.save([...(await this.all()), token]);
+    await this.locked(async () => this.save([...(await this.all()), token]));
     return { secret, token };
   }
 
-  async revoke(idOrAll: string): Promise<number> {
-    let count = 0;
-    const tokens = (await this.all()).map((t) => {
-      if ((idOrAll === "all" || t.id === idOrAll) && !t.revokedAt) {
-        count++;
-        return { ...t, revokedAt: new Date().toISOString() };
+  /**
+   * Trusts a token made elsewhere by the SHA-256 of its whole secret (`worker guard trust`): the secret
+   * never reaches this machine. Trusting a hash that is already active changes nothing; a revoked or
+   * expired one stays refused (the client makes a new token).
+   */
+  async trust(digest: string, label: string, days: number): Promise<{ token: GuardToken; added: boolean }> {
+    if (!/^[0-9a-fA-F]{64}$/.test(digest)) {
+      throw new TapdanceError("USAGE", "A token hash is the SHA-256 of the whole secret (tdg_ prefix included) as 64 hex characters", { hint: "Pass it on standard input, e.g. printf '%s' <hash> | tapdance worker guard trust --hash-stdin --label <name>." });
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(label)) {
+      throw new TapdanceError("USAGE", `Label "${label.slice(0, 64)}" is not a name of letters, digits, dot, underscore and dash (at most 64)`);
+    }
+    const wanted = digest.toLowerCase();
+    return this.locked(async () => {
+      const tokens = await this.all();
+      const known = tokens.find((t) => t.hash === wanted);
+      if (known && (known.revokedAt || Date.parse(known.expiresAt) <= Date.now())) {
+        throw new TapdanceError("FORBIDDEN", `This hash belongs to a ${known.revokedAt ? "revoked" : "expired"} token (${known.id}) and stays refused`, { hint: "Make a new token on the client and trust its hash." });
       }
-      return t;
+      if (known) return { token: known, added: false };
+      const now = Date.now();
+      const token: GuardToken = {
+        id: `gt_${randomBytes(6).toString("hex")}`,
+        label,
+        hash: wanted,
+        createdAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + days * 86_400_000).toISOString(),
+      };
+      await this.save([...tokens, token]);
+      return { token, added: true };
     });
-    await this.save(tokens);
-    return count;
+  }
+
+  async revoke(idOrAll: string): Promise<number> {
+    return this.locked(async () => {
+      let count = 0;
+      const tokens = (await this.all()).map((t) => {
+        if ((idOrAll === "all" || t.id === idOrAll) && !t.revokedAt) {
+          count++;
+          return { ...t, revokedAt: new Date().toISOString() };
+        }
+        return t;
+      });
+      await this.save(tokens);
+      return count;
+    });
   }
 
   /** Read on every request, so a revocation takes effect immediately. */

@@ -604,6 +604,7 @@ machines ([gateway mode](deployment/gateway-mode.md)).
 | `worker login --accept-gateway-exec --gateway <url> [--label <name>] [--token-stdin] [--no-viewer]` | Join a gateway. `--accept-gateway-exec` is required: without it the command refuses with `FORBIDDEN`, because a joined gateway, and every agent token it issues, can run programs on this machine (Simlock's exec; `simctl spawn` starts any program). Pass it only on a machine you dedicate to being a worker. The worker dials out over an authenticated WebSocket; no inbound port is opened. The URL must be `wss://`, or `ws://` to a private address (loopback, RFC 1918, Tailscale 100.64/10 or `*.ts.net`); `http(s)://` is converted. The join token comes from `TAPDANCE_WORKER_TOKEN`, else stdin when piped (`--token-stdin` documents that), else a hidden prompt. `--no-viewer` leaves stream and input off. |
 | `worker logout` | Leave the gateway, turn the worker's own HTTP API back on, restart. Revoke the join token on the gateway afterwards. |
 | `worker guard start` / `pair [--scope <areas>]` / `tokens` / `revoke` / `policy` / `audit` | Device-only mode (verified on one Mac with a real simulator, and over Tailscale in the field runs with a Mac, a Google Cloud N2 VM and a rented Mac mini as hosts; the dedicated-account script is untested). A local server in front of the Simlock worker that the agent's machine reaches instead of the worker, enforcing a policy file on the host. `pair` must run in a terminal on the host (unless `TAPDANCE_GUARD_PAIR_NONINTERACTIVE` is set) and prints a token once. See [device-only mode](security/device-only-mode.md). |
+| `worker guard trust --hash-stdin --label <name> [--days <n>]` | Trust a token made on another machine by its hash, so the secret never reaches this one. Reads the SHA-256 of the whole secret (`tdg_` prefix included, 64 hex characters) from standard input, never from the command line. The lifetime defaults to and is capped at the policy's `limits.tokenDays`, as with `pair`. Trusting a hash that is already active changes nothing and exits 0 (`--json` prints `"added": false`); a malformed hash exits 2; a hash of a revoked or expired token stays refused (exit 5). `tokens` and `revoke` list and revoke it like a paired token. `scripts/host-setup.sh --public-https` runs it from instance metadata ([one-command host](deployment/one-command-host.md#public-https-instead-of-tailscale)). Unit-tested only. |
 | `worker guard install [--allow-admin-account] [--keep-awake]` / `worker guard uninstall` | Keep the guard running as a login service of this account: a LaunchAgent `dev.tapdance.guard` (`~/Library/LaunchAgents/dev.tapdance.guard.plist`, RunAtLoad + KeepAlive, log `~/Library/Logs/tapdance-guard.log`) on macOS, or `~/.config/systemd/user/tapdance-guard.service` (`Restart=on-failure`, log `~/.tapdance/worker/guard.log`, moved to `guard.log.1` at 5 MB when the service is installed; the user journal is not always kept on cloud VMs) on Linux. Same refusals as `guard start`, and refused while a `guard start` in a terminal holds the port; an unchanged running service is left alone. `--allow-admin-account` is passed on to `guard start`; `--keep-awake` runs it under `caffeinate -i` on macOS (no effect on Linux). Exit 4 if the guard does not answer within 20 s. `uninstall` stops it and removes the file; tokens and policy stay. Refused on Windows (`NOT_SUPPORTED`). `host up` installs the guard this way: it ran on a Google Cloud N2 VM (systemd) and a rented Mac mini (LaunchAgent), and the guard came back after a restart of each. See [device-only mode](security/device-only-mode.md#keep-the-guard-running). |
 | `worker cleanup` | Release device claims left behind by agent-device processes that have gone (a worker restart, the machine going offline mid-lease). Such a claim blocks the next lease of that emulator with "owned by session …". Only claims whose owner process is provably dead are touched; an unfinished screen recording of such a session is set aside (renamed `*.abandoned-<time>`) so its claim can go. `worker start`/`restart` and the worker guard (before each lease) do this on their own. |
 | `worker start` / `stop` / `status` / `restart` | Start, stop, show, or restart the worker daemon. `status --json` returns Simlock's JSON. `restart` ends agent-device sessions on the worker. `start` and `restart` check the worker's login service first: when it starts another Simlock than this Tapdance ships (after `git pull && pnpm install` with a new Simlock patch, pnpm puts it in a new `simlock@…_patch_hash=…` folder, and the unit or plist still names the old one) or a Node or Simlock that is gone, they install it again (Simlock's `daemon install`: rewrites `~/.config/systemd/user/com.callstack.simlock.worker.service` or `~/Library/LaunchAgents/com.callstack.simlock.worker.plist` and reloads systemd/launchd) instead of starting the old one, and say so. Simlock's config, including the warm-spare settings, is not touched, and its device records are checked with `doctor --fix`, never reset, so learned spares are kept. On Linux, before that install, they set up the user manager (linger, its bus; this works over a non-interactive `ssh … --command`) and check that `systemctl --user` answers; when it does not they stop with exit 10 and change nothing. If the install still fails, the worker is started without the service, the error says the login service is now missing and to run `tapdance worker install --service`, and the exit code is 10 (`HOST_CHECK_FAILED`); `start`, `restart` and `host status` then warn until a login service is installed again. |
@@ -2205,6 +2206,8 @@ Commands:
                      user unit (tokens and policy are kept)
   pair [options]     Approve a control machine locally: prints a revocable
                      device-only token once
+  trust [options]    Trust a token made on another machine by its SHA-256, read
+                     from standard input (this machine never sees the secret)
   tokens             List paired control machines
   revoke <id>        Revoke a paired control machine immediately (or `all`)
   policy             Show the local policy and its file
@@ -2268,6 +2271,22 @@ Options:
                    interaction,inspection,screenshots (default: everything the
                    policy allows)
   -h, --help       display help for command
+```
+
+### `tapdance worker guard trust`
+
+```text
+Usage: tapdance worker guard trust [options]
+
+Trust a token made on another machine by its SHA-256, read from standard input
+(this machine never sees the secret)
+
+Options:
+  --hash-stdin    read the hash from standard input: the SHA-256 of the whole
+                  secret, tdg_ prefix included, as 64 hex characters
+  --label <name>  who it is for, e.g. my-laptop
+  --days <n>      lifetime in days (policy maximum applies)
+  -h, --help      display help for command
 ```
 
 ### `tapdance worker guard tokens`
