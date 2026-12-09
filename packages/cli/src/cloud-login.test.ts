@@ -169,3 +169,121 @@ describe("tapdance device lease with provider cloud (mock API)", () => {
     expect(api.bodies).toHaveLength(0);
   });
 });
+
+// doctor, devices, workers, logout and init with provider "cloud", through the built CLI against a
+// MOCKED API (local HTTP server). Nothing is started: these commands may only send GET requests.
+describe("provider cloud before the first lease (mock API)", () => {
+  const me = (extra: Record<string, unknown> = {}) => ({ account: { id: "acc_1", email: "dev@example.com" }, balance_cents: 1234, currency: "USD", low_balance: false, top_up_url: "https://example.com/top-up", ...extra });
+  /** Answers by "METHOD path"; anything else is a 404. Records every request. */
+  async function routeApi(routes: Record<string, { status?: number; body: unknown }>): Promise<{ url: string; seen: string[] }> {
+    const seen: string[] = [];
+    server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      const key = `${req.method} ${(req.url ?? "").replace("/api/tapdance/v1", "")}`;
+      seen.push(key);
+      const route = routes[key];
+      res.writeHead(route ? (route.status ?? 200) : 404, { "content-type": "application/json" }).end(JSON.stringify(route ? route.body : { error: { code: "invalid_request", message: "no such route" } }));
+    });
+    await new Promise<void>((done) => server!.listen(0, "127.0.0.1", done));
+    return { url: `http://127.0.0.1:${(server!.address() as AddressInfo).port}/api/tapdance/v1`, seen };
+  }
+  const loggedIn = (url: string, extra: object = {}) => {
+    const dir = home();
+    writeFileSync(join(dir, "credentials.json"), JSON.stringify({ cloud: { apiKey: KEY, url }, ...extra }), { mode: 0o600 });
+    return { TAPDANCE_HOME: dir, TAPDANCE_CLOUD_URL: url, TAPDANCE_PROVIDER: "cloud" };
+  };
+  type Check = { id: string; status: string; detail: string; fix?: string };
+  const checks = (stdout: string) => Object.fromEntries((JSON.parse(stdout) as { checks: Check[] }).checks.map((c) => [c.id, c]));
+
+  it("doctor when logged out says how to log in and calls nothing", async () => {
+    const api = await routeApi({});
+    const r = await tapdance(["--json", "doctor"], { TAPDANCE_HOME: home(), TAPDANCE_CLOUD_URL: api.url, TAPDANCE_PROVIDER: "cloud" });
+    expect(r.code).toBe(10);
+    expect(checks(r.stdout)["cloud.login"]).toMatchObject({ status: "fail", fix: expect.stringContaining("`tapdance login`") });
+    expect(api.seen).toEqual([]);
+  });
+
+  it("doctor when logged in shows the account, the balance and that there is no machine yet, with GET calls only", async () => {
+    const api = await routeApi({ "GET /me": { body: me() }, "GET /machines/current?platform=android": { body: { machine: null } } });
+    const env = loggedIn(api.url);
+    const r = await tapdance(["--json", "doctor"], env);
+    expect(r.code, r.stdout).toBe(0);
+    const c = checks(r.stdout);
+    expect(c["cloud.login"]).toMatchObject({ status: "pass", detail: expect.stringContaining("dev@example.com") });
+    expect(c["cloud.balance"]).toMatchObject({ status: "pass", detail: expect.stringContaining("12.34 USD") });
+    expect(c["cloud.machine"]).toMatchObject({ status: "pass", detail: expect.stringContaining("first Android lease creates one") });
+    const text = await tapdance(["doctor"], env);
+    expect(text.stdout).toContain("dev@example.com");
+    for (const out of [r, text]) expect(`${out.stdout}${out.stderr}`).not.toContain("tdc_");
+    expect(api.seen.every((s) => s.startsWith("GET "))).toBe(true);
+  });
+
+  it("doctor with no credit warns and says where to top up; a stopped machine starts on the next lease", async () => {
+    const api = await routeApi({
+      "GET /me": { body: me({ balance_cents: 0, low_balance: true }) },
+      "GET /machines/current?platform=android": { body: { machine: { id: "mch_1", platform: "android", state: "stopped", endpoint: null } } },
+    });
+    const r = await tapdance(["--json", "doctor"], loggedIn(api.url));
+    expect(r.code, r.stdout).toBe(0);
+    const c = checks(r.stdout);
+    expect(c["cloud.balance"]).toMatchObject({ status: "warn", detail: expect.stringContaining("0.00 USD"), fix: expect.stringContaining("https://example.com/top-up") });
+    expect(c["cloud.machine"]).toMatchObject({ status: "pass", detail: expect.stringContaining("next Android lease starts it") });
+    expect(api.seen.every((s) => s.startsWith("GET "))).toBe(true);
+  });
+
+  it("doctor with a revoked key fails the login check with the lease's message and hint", async () => {
+    const api = await routeApi({ "GET /me": { status: 401, body: { error: { code: "unauthenticated", message: "Unknown key" } } } });
+    const r = await tapdance(["--json", "doctor"], loggedIn(api.url));
+    expect(r.code).toBe(10);
+    const c = checks(r.stdout);
+    expect(c["cloud.login"]).toMatchObject({ status: "fail", detail: expect.stringContaining("did not accept this API key"), fix: expect.stringContaining("`tapdance login`") });
+    expect(c["cloud.machine"]).toBeUndefined();
+    expect(`${r.stdout}${r.stderr}`).not.toContain("tdc_");
+  });
+
+  it("devices and workers before the machine is ready say the first lease starts it, and start nothing", async () => {
+    const api = await routeApi({ "GET /machines/current?platform=android": { body: { machine: null } } });
+    const env = loggedIn(api.url);
+    const devices = await tapdance(["--json", "devices"], env);
+    expect(devices.code, devices.stdout).toBe(0);
+    expect((JSON.parse(devices.stdout) as { notes: string[] }).notes.join(" ")).toContain("first Android lease");
+    const text = await tapdance(["devices"], env);
+    expect(text.stdout).toContain("first Android lease");
+    const workers = await tapdance(["workers"], env);
+    expect(workers.code, workers.stderr).toBe(0);
+    expect(workers.stdout).toContain("first Android lease");
+    expect(JSON.parse((await tapdance(["--json", "workers"], env)).stdout)).toEqual({ workers: [] });
+    expect(api.seen.length).toBeGreaterThan(0);
+    expect(api.seen.every((s) => s === "GET /machines/current?platform=android")).toBe(true);
+  });
+
+  it("logout also removes this computer's cloud guard token and machine record, and nothing else", async () => {
+    const guard = ["tdg", "GuardGuardGuardGuardGuardGuard00"].join("_");
+    const dir = home();
+    const file = join(dir, "credentials.json");
+    const other = { "https://gw.example.com": "slk_keepkeepkeep", "https://mac.example.com": ["tdg", "OtherHostOtherHostOtherHost0000"].join("_") };
+    writeFileSync(
+      file,
+      JSON.stringify({ tokens: { ...other, "https://abc.td.example.com": guard }, cloud: { apiKey: KEY, url: "https://example.com/v1" }, cloudMachines: { android: { endpoint: "https://abc.td.example.com", issuedAt: "2026-12-09T10:00:00Z", label: "laptop" } } }),
+      { mode: 0o600 },
+    );
+    const r = await tapdance(["--json", "logout"], { TAPDANCE_HOME: dir });
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({ removed: true, guardTokenRemoved: true });
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ tokens: other });
+    expect(`${r.stdout}${r.stderr}`).not.toContain(guard);
+  });
+
+  it("init --mode cloud writes the user config, and a project file that asks for cloud gets a clear error", async () => {
+    const dir = home();
+    const init = await tapdance(["init", "--mode", "cloud", "--yes"], { TAPDANCE_HOME: dir });
+    expect(init.code, init.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(join(dir, "config.json"), "utf8"))).toMatchObject({ provider: "cloud" });
+    expect(init.stdout).toContain(join(dir, "config.json"));
+
+    const project = mkdtempSync(join(tmpdir(), "td-proj-"));
+    writeFileSync(join(project, "tapdance.config.json"), JSON.stringify({ provider: "cloud" }));
+    const r = await tapdance(["--json", "devices"], { TAPDANCE_HOME: home(), TAPDANCE_CONFIG: join(project, "tapdance.config.json") });
+    expect(r.code).toBe(2);
+    expect(JSON.parse(r.stdout).error).toMatchObject({ code: "CONFIG_INVALID", hint: expect.stringContaining("tapdance config set --global provider cloud") });
+  });
+});

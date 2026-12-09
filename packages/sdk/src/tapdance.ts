@@ -48,7 +48,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 import { readFileSync } from "node:fs";
 import { createProvider } from "./provider-factory.js";
-import { cloudMachineHook } from "./cloud/machine.js";
+import { cloudDoctor, cloudMachineDown, cloudMachineHook, cloudNotReady } from "./cloud/machine.js";
 import { RoutingProvider, removedTargetOf } from "./routing-provider.js";
 
 export interface TapdanceOptions {
@@ -338,6 +338,16 @@ export class Tapdance {
     return this.cloudHookInstance;
   }
 
+  /** `provider: "cloud"`: why no lease on its machine can be alive any more, else undefined (GET only). A device profile's lease is this machine's own. */
+  private async cloudDown(handle: LeaseHandle): Promise<string | undefined> {
+    return this.resolvedConfig.config.provider === "cloud" && handle.provider !== PROFILE_PROVIDER ? cloudMachineDown(this.options.env ?? process.env) : undefined;
+  }
+
+  /** `provider: "cloud"`: what to say while its machine cannot be asked yet (GET only), else undefined. */
+  private async cloudPending(): Promise<string | undefined> {
+    return this.resolvedConfig.config.provider === "cloud" ? cloudNotReady(this.options.env ?? process.env) : undefined;
+  }
+
   provider(): Promise<DeviceProvider> {
     this.providerPromise ??= createProvider(this.resolved, this.session.id, this.options.env ?? process.env, { fleet: this.options.fleet ?? false });
     return this.providerPromise;
@@ -378,8 +388,9 @@ export class Tapdance {
       checks.push(...(await hostChecks({ platforms: { android: config.platforms.android.enabled, ios: config.platforms.ios.enabled }, ...(this.options.env ? { env: this.options.env } : {}) })));
     }
     try {
-      const provider = await this.provider();
-      checks.push(...(await provider.doctor()));
+      // Tapdance Cloud: the login, balance and machine, from GET calls only (nothing is started).
+      if (config.provider === "cloud") checks.push(...(await cloudDoctor(this.options.env ?? process.env)));
+      else checks.push(...(await (await this.provider()).doctor()));
     } catch (error) {
       const e = error instanceof TapdanceError ? error : new TapdanceError("INTERNAL", String(error));
       checks.push({ id: "provider", title: "Device provider", status: "fail", detail: e.message, ...(e.hint ? { fix: e.hint } : {}) });
@@ -395,7 +406,9 @@ export class Tapdance {
   }
 
   async devices(platform?: Platform): Promise<DeviceInventory> {
-    const inventory = await (await this.provider()).inventory(platform ? { platform } : {});
+    // Tapdance Cloud before its machine is ready: say what the first lease does instead of failing.
+    const pending = await this.cloudPending();
+    const inventory = pending ? { catalog: [], capacity: [], devices: [], queueDepth: 0, notes: [pending] } : await (await this.provider()).inventory(platform ? { platform } : {});
     // Device profiles on this machine are leasable too (`profile:<name>`).
     const profiles = await this.profileProvider().inventory().catch(() => undefined);
     const catalog = (profiles?.catalog ?? []).filter((c) => !platform || c.platform === platform);
@@ -404,6 +417,7 @@ export class Tapdance {
   }
 
   async workers(): Promise<WorkerInfo[]> {
+    if (await this.cloudPending()) return [];
     return (await this.provider()).workers();
   }
 
@@ -471,12 +485,14 @@ export class Tapdance {
       // by the host, worker restarted): ask the provider, and say that instead of an internal error.
       if (!(error instanceof TapdanceError) || ["INTERNAL", "DEVICE_ERROR", "PROVIDER_UNREACHABLE", "TIMEOUT"].includes(error.code)) {
         const status = await provider.status(record.handle).catch(() => undefined);
-        if (status?.state === "ended") {
-          const reason = status.endReason ?? "the lease ended on the worker";
+        // Tapdance Cloud: a machine that stopped (idle, no credit) or was deleted took its leases with it.
+        const down = status === undefined ? await this.cloudDown(record.handle) : undefined;
+        if (status?.state === "ended" || down) {
+          const reason = down ? `the Tapdance Cloud machine ${down}` : (status?.endReason ?? "the lease ended on the worker");
           await this.store.delete(this.session.id, record.handle.leaseId);
           await this.noteEnded(record.handle, reason);
           throw new TapdanceError("LEASE_LOST", `The lease on ${record.handle.model} ended: ${reason}`, {
-            hint: "Lease a new device (anything installed on the old one was wiped).",
+            hint: down ? "Lease a new device (anything installed on the old one was wiped). If the lease is refused, `tapdance doctor` shows your Tapdance Cloud balance and machine." : "Lease a new device (anything installed on the old one was wiped).",
             cause: error,
           });
         }
@@ -585,7 +601,8 @@ export class Tapdance {
             details: { orphaned: removedTarget, leaseId: existing.handle.leaseId, expiresAt: existing.handle.expiresAt },
           });
         }
-        if (status?.state === "active" || status?.state === "unknown" || status === undefined) {
+        // Tapdance Cloud: a lease on a machine that is no longer running is gone, so a new one may be made.
+        if (status?.state === "active" || status?.state === "unknown" || (status === undefined && !(await this.cloudDown(existing.handle)))) {
           // A lease from another target than the one asked for is not "the same device" (review).
           const sameTarget = !options.target || options.target === existing.handle.location.target || options.target === existing.handle.location.endpoint;
           if (options.reuse && sameTarget && existing.handle.platform === options.platform && (!options.device || options.device === existing.handle.model)) {
@@ -723,8 +740,10 @@ export class Tapdance {
       orphaned = removedTargetOf(error);
       return { released: false };
     });
-    // An unreachable worker still holds the lease: keep the record so release can be run again.
-    if (!result.unreachable) {
+    // An unreachable worker still holds the lease: keep the record so release can be run again. A Tapdance
+    // Cloud machine that is no longer running holds nothing: forget it.
+    const gone = result.unreachable ? await this.cloudDown(record.handle) : undefined;
+    if (!result.unreachable || gone) {
       await this.store.delete(this.session.id, record.handle.leaseId);
       await rm(this.endedPath(), { force: true });
     }
@@ -737,7 +756,7 @@ export class Tapdance {
     }
     return {
       released: result.released,
-      ...(result.unreachable ? { unreachable: true } : {}),
+      ...(result.unreachable && !gone ? { unreachable: true } : {}),
       // Forgotten here, but not ended: the removed target's host keeps the device until the time limit.
       ...(orphaned !== undefined
         ? {

@@ -77,6 +77,8 @@ platform and answers; a host that is down is skipped fast; `--target` picks one.
 | `doctor`: "Token accepted … role operator" (warning) | An operator token is stored as the agent token. | Agents should use an agent token. |
 | `AUTH_FAILED` "provider is cloud but you are not logged in to Tapdance Cloud" (or "Not logged in to Tapdance Cloud") | `provider: "cloud"` with no API key saved and no `TAPDANCE_API_KEY`. | Run `tapdance login`. |
 | `NOT_SUPPORTED` "Tapdance Cloud runs Android devices only for now" | `provider: "cloud"` and an iOS lease. | Lease `--platform android`, or use a Mac of your own for iOS (`local` or `self-hosted`). |
+| `CONFIG_INVALID` "… sets provider "cloud", but only ~/.tapdance/config.json or TAPDANCE_PROVIDER can choose it" | A project `tapdance.config.json` asks for Tapdance Cloud, and neither your user config nor `TAPDANCE_PROVIDER` does. | `tapdance config set --global provider cloud` if you want it; otherwise remove `provider` from that file. |
+| `LEASE_LOST` "… the Tapdance Cloud machine is not running (stopped)" (or "was deleted") | `provider: "cloud"`: the machine stopped or was deleted during the session, for example when the balance ran out. | Lease again; `tapdance doctor` shows the balance and the machine. Every Tapdance Cloud error and its fix: [Tapdance Cloud](cloud.md#errors-and-what-to-do). |
 
 ### Sessions and leases
 

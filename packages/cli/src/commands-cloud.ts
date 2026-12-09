@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import { CloudApi, cloudUrl, credentialsPath, loadCredentials, saveCredentials, TapdanceError } from "@tapdance/sdk";
+import { CloudApi, cloudUrl, credentialsPath, loadCredentials, saveCredentials, SessionStore, tapdanceHome, TapdanceError, urlOrigin } from "@tapdance/sdk";
 import { readSecret, tokenOrigin } from "./commands-setup.js";
 import { output, type GlobalOptions } from "./context.js";
 import { bold, green } from "./output.js";
@@ -54,19 +54,32 @@ export function registerCloudCommands(program: Command, globals: () => GlobalOpt
 
   program
     .command("logout")
-    .description("Remove the saved Tapdance Cloud API key from this computer")
+    .description("Remove the saved Tapdance Cloud API key, and this computer's guard token for the Tapdance Cloud machine")
     .action(async () => {
       const out = output(globals());
       try {
-        // Only the saved key counts here: TAPDANCE_API_KEY is the environment's, not ours to remove.
-        const { credentials } = await loadCredentials({ ...process.env, TAPDANCE_API_KEY: "" });
-        const removed = credentials.cloud !== undefined;
-        if (removed) await saveCredentials({ cloud: undefined });
+        // Under the cloud lease's lock, so a lease running meanwhile does not write the record back.
+        const { removed, guardTokenRemoved } = await new SessionStore(tapdanceHome()).withLock("tapdance-cloud-android", async () => {
+          // Only the saved key counts here: TAPDANCE_API_KEY is the environment's, not ours to remove.
+          const { credentials } = await loadCredentials({ ...process.env, TAPDANCE_API_KEY: "" });
+          // The guard token Tapdance Cloud leases made is kept under the machine's origin (`cloudMachines`);
+          // tokens of other hosts stay.
+          const rec = credentials.cloudMachines?.android;
+          const origin = rec?.endpoint ? urlOrigin(rec.endpoint) : undefined;
+          const token = origin !== undefined && credentials.tokens?.[origin] !== undefined;
+          if (credentials.cloud !== undefined || rec !== undefined) {
+            await saveCredentials({ cloud: undefined, cloudMachines: undefined, ...(token ? { tokens: { [origin!]: "" } } : {}) });
+          }
+          return { removed: credentials.cloud !== undefined, guardTokenRemoved: token || rec?.token !== undefined };
+        });
         if (process.env["TAPDANCE_API_KEY"]) out.warn("TAPDANCE_API_KEY is still set: commands keep using it until you unset it.");
-        out.result({ removed, credentials: credentialsPath() }, () =>
-          removed
-            ? "Removed the Tapdance Cloud API key from this computer. The key itself still works until you revoke it in your Tapdance Cloud account."
-            : "No Tapdance Cloud API key is saved on this computer.",
+        out.result({ removed, guardTokenRemoved, credentials: credentialsPath() }, () =>
+          [
+            removed
+              ? "Removed the Tapdance Cloud API key from this computer. The key itself still works until you revoke it in your Tapdance Cloud account."
+              : "No Tapdance Cloud API key is saved on this computer.",
+            ...(guardTokenRemoved ? ["Removed this computer's guard token for the Tapdance Cloud machine; the next lease after `tapdance login` makes a new one."] : []),
+          ].join("\n"),
         );
       } catch (error) {
         process.exitCode = out.error(error);

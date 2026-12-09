@@ -56,6 +56,10 @@ These keys decide which programs run as you and where Simlock is reached, so Tap
 | `simlock.profilePath` | Could redirect the local worker profile, and with it where device calls and the local token go. |
 | `viewer.host` | Could make `tapdance view` listen on every network interface. `tapdance view --host` still sets it. |
 
+`provider: "cloud"` is the user's choice too, because it uses the Tapdance Cloud account's credit. A
+project file that sets it is refused with `CONFIG_INVALID` unless the user config or
+`TAPDANCE_PROVIDER` already chooses `cloud` ([Tapdance Cloud](cloud.md#only-your-own-config-can-choose-it)).
+
 A config or credentials file that contains a `__proto__`, `constructor` or `prototype` key, at any
 depth, is refused with `CONFIG_INVALID`: such keys could otherwise smuggle user-only settings in.
 
@@ -71,7 +75,7 @@ ignored value never takes effect. In addition, a `tools.paths.<name>` entry must
 
 | Key | Default | Values | Meaning |
 | --- | --- | --- | --- |
-| `provider` | `"local"` | `local`, `self-hosted`, `cloud` | `local`: the Simlock worker on this machine. `self-hosted`: remote hosts, as connect targets (`targets`) or one `endpoint`. `cloud`: Android devices on a Tapdance Cloud machine; needs `tapdance login` (see [below](#tapdance-cloud)). |
+| `provider` | `"local"` | `local`, `self-hosted`, `cloud` | `local`: the Simlock worker on this machine. `self-hosted`: remote hosts, as connect targets (`targets`) or one `endpoint`. `cloud`: Android devices on a Tapdance Cloud machine; needs `tapdance login` (see [below](#tapdance-cloud)). `cloud` is taken only from the user config or `TAPDANCE_PROVIDER`: a project file that asks for it alone is refused ([why](cloud.md#only-your-own-config-can-choose-it)). |
 | `endpoint` | none | `http://` or `https://` URL | One host for `self-hosted`: the base URL of a guard, gateway or worker, e.g. `https://gateway.example.com`. Connect targets are the usual way to reach a host; a single `endpoint` is mainly for [gateway mode](deployment/gateway-mode.md). Plain `http://` is refused unless the host is private (loopback, RFC 1918, link-local, Tailscale's 100.64.0.0/10, `*.ts.net`), because the token would travel unencrypted. |
 | `targets` | none | list of `{name, endpoint, platforms?}` | Several self-hosted hosts at once ([connect targets](glossary.md#device-only-mode)), written by [`tapdance connect`](cli-reference.md#connect). `platforms` (`["android"]`, `["ios"]`) limits what is routed to that host. User config only; see [connect targets](#connect-targets) below. |
 | `platforms.android.enabled` | `true` | boolean | `false` refuses Android leases and skips Android host checks in `doctor`. |
@@ -196,7 +200,11 @@ machine, like any self-hosted host. iOS is refused before any API call.
 - The guard token (`tdg_…`) is made on this computer and kept in `credentials.json`; the API gets
   only its SHA-256 and a label (this computer's host name). A new token replaces it a day before its
   7 days run out, or when the machine still refuses it 90 seconds after the API said ready.
+- `tapdance doctor` shows the login, the balance and the machine's state; it, `devices` and
+  `workers` only read (GET calls) and never create or start the machine.
 - This is unit-tested against a mock API only; it has not run against the service.
+
+The whole setup, what is stored and every error: [Tapdance Cloud](cloud.md).
 
 ### Token binding
 

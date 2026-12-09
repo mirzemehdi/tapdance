@@ -411,6 +411,8 @@ export async function loadConfig(
   let ignored: Array<{ key: string; path: readonly [string, string]; value: unknown }> = [];
   let userEndpoint: string | undefined;
   let projectTargetsIgnored: string | undefined;
+  let userProvider: unknown;
+  let projectCloud: string | undefined;
 
   const userPath = userConfigPath(env);
   if (existsSync(userPath)) {
@@ -419,6 +421,7 @@ export async function loadConfig(
     const ownEndpoint = Object.hasOwn(user, "endpoint") ? user["endpoint"] : undefined;
     if (ownEndpoint !== undefined) endpointSource = "user";
     userEndpoint = typeof ownEndpoint === "string" ? ownEndpoint : undefined;
+    userProvider = user["provider"];
     sources.push(userPath);
   }
   const projectPath = options.configPath ?? env["TAPDANCE_CONFIG"] ?? findProjectConfig(cwd);
@@ -432,6 +435,7 @@ export async function loadConfig(
       delete kept["targets"];
       projectTargetsIgnored = projectPath;
     }
+    if (kept["provider"] === "cloud") projectCloud = projectPath;
     merged = deepMerge(merged, kept);
     // Repeating the user's own endpoint does not make it the project's.
     const projectEndpoint = Object.hasOwn(kept, "endpoint") ? kept["endpoint"] : undefined;
@@ -441,6 +445,12 @@ export async function loadConfig(
     sources.push(projectPath);
   }
   const overrides = envOverrides(env);
+  // Tapdance Cloud spends the logged-in account's credit, so a repository's file cannot choose it.
+  if (projectCloud !== undefined && userProvider !== "cloud" && overrides["provider"] === undefined) {
+    throw new TapdanceError("CONFIG_INVALID", `${projectCloud} sets provider "cloud", but only ~/.tapdance/config.json or TAPDANCE_PROVIDER can choose it, so a repository cannot spend your Tapdance Cloud credit`, {
+      hint: "To use Tapdance Cloud, run `tapdance config set --global provider cloud` (or set TAPDANCE_PROVIDER=cloud). Otherwise remove `provider` from that file.",
+    });
+  }
   if (overrides["endpoint"] !== undefined) endpointSource = "env";
   if (Object.keys(overrides).length > 0) {
     merged = deepMerge(merged, overrides);

@@ -1,0 +1,153 @@
+# Tapdance Cloud
+
+> **Status:** the Tapdance Cloud service is not open yet. The client side described here is built and
+> unit-tested against a mock of the service only. It has never run against the real service or a real
+> Tapdance Cloud machine. See [What is verified](#what-is-verified).
+
+With `provider: "cloud"`, your agent leases Android emulators on a machine that Tapdance Cloud runs for
+your account. You need no machine of your own. The agent uses the same CLI commands and MCP tools as
+with any other host.
+
+Your account has one Android machine. Tapdance Cloud's API only creates and starts it. Device calls
+(taps, screenshots, recordings, installs, logs) go from this computer straight to the
+[worker guard](security/device-only-mode.md) on that machine over HTTPS. They never pass through the API.
+
+iOS is not offered. For iPhones, use a Mac of your own (`local`, or `self-hosted` with
+`tapdance connect`).
+
+## Set it up
+
+1. Make an API key in your Tapdance Cloud account. It is shown once.
+2. Log in on the computer your agent runs on. The prompt hides what you type:
+
+   ```bash
+   tapdance login
+   ```
+
+   In CI, set `TAPDANCE_API_KEY` instead, or pipe the key in with `tapdance login --key-stdin`. Never
+   pass the key as an argument. `login` checks the key with the service and prints the account and
+   its balance.
+
+   A CI runner that starts each job with an empty `~/.tapdance` makes a new guard token on every
+   lease. An account can hold 5 guard tokens from the last 7 days. After that the next lease is
+   refused, with the service's own message and hint. To reuse one token, keep
+   `~/.tapdance/credentials.json` between jobs, for example in your CI's cache (the file holds
+   secrets, so keep that cache private). Deleting the machine in your Tapdance Cloud account removes
+   its guard tokens.
+3. Choose Tapdance Cloud for your user:
+
+   ```bash
+   tapdance init --mode cloud
+   ```
+
+   This writes `provider: "cloud"` to `~/.tapdance/config.json`. If that file already exists, set only
+   the provider with `tapdance config set --global provider cloud`. `TAPDANCE_PROVIDER=cloud` works
+   too, for one shell or one CI job.
+4. Check it:
+
+   ```bash
+   tapdance doctor
+   ```
+
+5. Lease a phone, or ask your agent to:
+
+   ```bash
+   tapdance device lease --platform android
+   ```
+
+### Only your own config can choose it
+
+Tapdance Cloud uses your account's credit, so a repository must not be able to switch it on. A project
+`tapdance.config.json` that sets `provider: "cloud"` is refused with `CONFIG_INVALID`, unless your
+user config or `TAPDANCE_PROVIDER` already chooses `cloud`. Connect targets and the other
+[security settings](configuration.md#security-settings-are-user-only) follow the same rule.
+
+### Settings and environment variables
+
+| Name | Where | Meaning |
+| --- | --- | --- |
+| `provider: "cloud"` | `~/.tapdance/config.json` | Lease from Tapdance Cloud. |
+| `TAPDANCE_PROVIDER` | environment | `cloud` chooses Tapdance Cloud; another value overrides the config. |
+| `TAPDANCE_API_KEY` | environment | The API key. It wins over the key `tapdance login` saved. |
+| `TAPDANCE_CLOUD_URL` | environment | The API URL, `https://kappmaker.com/api/tapdance/v1` by default. Plain `http://` is refused except to a private address. Tests point it at a local mock. |
+
+## What happens on the first lease
+
+1. Tapdance makes a guard token on this computer and saves it. It sends the API only the token's
+   SHA-256, a label (this computer's host name) and the Tapdance version, and asks for the machine
+   (`POST /machines/ensure`).
+2. When there is no machine yet, the service creates one. This takes a few minutes: the service sets up
+   a new virtual machine with the Android emulator and the worker guard, and an HTTPS certificate for
+   its address. A stopped machine is started instead, which is quicker. These times
+   have not been measured, because the service is not open yet.
+3. While the machine is on its way, the lease asks again as often as the service says, for up to about
+   two minutes. If the machine is still not ready, the lease fails with a retryable
+   `PROVIDER_UNAVAILABLE` that shows how far it got ("still creating (installing, 40%)"). Lease again a
+   minute later; your agent does this on its own.
+4. When the machine is ready, Tapdance checks that its guard accepts this computer's token. A new
+   token can take a moment to reach the machine, so a refusal is retried for up to 90 seconds. Then the
+   lease goes ahead like on any other host.
+
+Later leases send the same token hash and use the machine as it is. `tapdance doctor`,
+`tapdance devices` and `tapdance workers` only read the machine's state (GET calls): they never
+create or start it. Before the machine is ready, `devices` and `workers`
+say that the first Android lease starts it.
+
+## What this computer stores
+
+Everything lives in `~/.tapdance/credentials.json`, written with mode 600:
+
+| Entry | What it is |
+| --- | --- |
+| `cloud` | The API key and the API URL it was checked against. The key is sent only to that URL, never through a redirect and never over plain HTTP to a public host. |
+| `cloudMachines.android` | The machine's address from the last time the service said it was ready, when the current guard token was made, and the label sent with it. A new token waits here until the machine has an address. |
+| `tokens["<machine address>"]` | The guard token for the machine, kept like a [connect target's](configuration.md#credentials) token. |
+
+The guard token is made on this computer. The Tapdance Cloud API only ever gets its SHA-256, so the
+service cannot use it. The token itself goes only to the worker guard on your machine, over HTTPS, as
+the key for device calls. The token lasts 7 days. A new one replaces it a day before it expires, or when the machine
+still refuses it 90 seconds after the service said the machine was ready.
+
+`tapdance logout` removes the API key, the guard token and the `cloudMachines` record from this
+computer. Tokens for your other hosts stay. The API key still works until you revoke it in your
+Tapdance Cloud account, and `TAPDANCE_API_KEY`, when set, is not touched.
+
+All `tdc_` API keys and `tdg_` guard tokens are redacted from output, logs and errors.
+
+## Errors and what to do
+
+Every error has a code, a message and a hint. `--json` shows them as `error.code`, `error.message` and
+`error.hint`. `tapdance doctor` shows the login, the balance and the machine's state in one go.
+
+| What you see | What happened | What to do |
+| --- | --- | --- |
+| `AUTH_FAILED` "Not logged in to Tapdance Cloud" | No key is saved and `TAPDANCE_API_KEY` is not set. | Run `tapdance login`. |
+| `AUTH_FAILED` "Tapdance Cloud did not accept this API key: it is wrong or was revoked" | The key is mistyped, or it was revoked in your account. | Make a new key in your account, then run `tapdance login`. |
+| `AUTH_FAILED` "Your Tapdance Cloud key was saved for …, but TAPDANCE_CLOUD_URL points at …" | The key is sent only to the URL it was checked against. | Unset `TAPDANCE_CLOUD_URL`, or run `tapdance login` again with it set if you trust that URL. |
+| `FORBIDDEN` with the hint "Top up at …, then lease again." | Your balance is below what a lease needs. | Top up at the address shown, then lease again. |
+| `LEASE_LOST` "The lease on … ended: the Tapdance Cloud machine is not running (stopped)" | The machine stopped during your session, for example because the balance ran out. Its device went with it. | Lease again. If the lease is refused, the error says why; `tapdance doctor` shows the balance and the machine. |
+| `PROVIDER_UNAVAILABLE` "Tapdance Cloud: the Android machine is still creating (…)" or "… still starting (…)" | The machine is on its way. A new one takes a few minutes. | Lease again in a minute. Retryable. |
+| `PROVIDER_UNAVAILABLE` "The Tapdance Cloud machine did not accept this computer's guard token within 90 s, so a new one was sent" | The machine refused this computer's token, for example because it was deleted and made again since your last lease. Tapdance has sent the hash of a new token. | Lease again in a minute. Retryable. If it keeps happening, contact Tapdance Cloud support. |
+| `NO_CAPACITY` "Tapdance Cloud has no free machine right now" | The service cannot make more machines at the moment. | Wait the time the hint says, then lease again. Retryable. |
+| `PROVIDER_UNAVAILABLE` "Tapdance Cloud answered HTTP 429: …" | Too many requests with this key. | Wait the time the hint says, then try again. Retryable. |
+| `PROVIDER_UNAVAILABLE` "Tapdance Cloud: …" with a hint to wait | The machine is being stopped or deleted. | Wait the time the hint says, then lease again. Retryable. |
+| `PROVIDER_UNAVAILABLE` "Tapdance Cloud could not create or start the machine" or "… could not get the Android machine ready" | Creating or starting the machine failed on the service's side. | Lease again in a minute. If it keeps failing, contact Tapdance Cloud support. |
+| `NOT_SUPPORTED` "Tapdance Cloud is not open yet" | The service is switched off. | Until it opens, run phones on a machine of your own, for example with `tapdance machine create`. |
+| `FORBIDDEN` "Tapdance Cloud: …" with the hint "Contact Tapdance Cloud support." | The account is suspended. | Contact Tapdance Cloud support. |
+| `NOT_SUPPORTED` "Tapdance Cloud runs Android devices only for now" | You asked for an iOS device. Tapdance refuses it before it calls the service. | Lease `--platform android`, or use a Mac of your own for iOS. |
+| `CONFIG_INVALID` "… sets provider "cloud", but only ~/.tapdance/config.json or TAPDANCE_PROVIDER can choose it" | A project `tapdance.config.json` asks for Tapdance Cloud. | Run `tapdance config set --global provider cloud` if you want it, or remove `provider` from that file. |
+| `CONFIG_INVALID` "Tapdance Cloud named … for its machine, and this computer already keeps another token for that address" | A token for another host is saved at the address the service gave. Tapdance never overwrites it. | If that address is no longer one of your hosts, remove it with `tapdance disconnect`, then lease again. |
+| `USAGE` "Tapdance Cloud refused the request: …" | The service does not accept the request: the account already has 5 guard tokens from the last 7 days (see [Set it up](#set-it-up), step 2), or this version of Tapdance sent something the service does not know. | Follow the hint. When the service gives none, update Tapdance; if it still fails, report the message. |
+| `PROVIDER_UNREACHABLE` "Could not reach Tapdance Cloud at …" | No network path to the API. | Check this computer's network connection and try again. |
+| `USAGE` "Refusing to send the Tapdance Cloud key to http://…" | `TAPDANCE_CLOUD_URL` is plain HTTP to a public host. | Unset `TAPDANCE_CLOUD_URL`, or use an `https://` URL. |
+
+## What is verified
+
+- Unit tests only, against a mock of the API (a local HTTP server on `127.0.0.1`) and a fake worker
+  guard: `packages/sdk/src/cloud/cloud.test.ts`, `packages/sdk/src/tapdance.test.ts`,
+  `packages/cli/src/cloud-login.test.ts`, `packages/cli/src/cli.test.ts` and
+  `packages/core/src/core.test.ts`.
+- Never run against the real Tapdance Cloud service, and no real Tapdance Cloud machine has been leased.
+  The service is not open yet.
+- The waits above follow the service's API contract. Real create and start times are not measured.
+- [STATUS.md](../STATUS.md) rows M-08 and C-08 track this.

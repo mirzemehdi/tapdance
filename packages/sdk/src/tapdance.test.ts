@@ -771,4 +771,73 @@ describe("provider cloud lease (mocked API, fake guard, FakeProvider)", () => {
       await Promise.all(servers.map((s) => new Promise<void>((done) => s.close(() => done()))));
     }
   });
+
+  it("credit runs out mid-session: the stopped machine ends the lease plainly, and the next lease says to top up", async () => {
+    const { createServer } = await import("node:http");
+    const servers: import("node:http").Server[] = [];
+    const listen = async (handler: import("node:http").RequestListener) => {
+      const server = createServer(handler);
+      servers.push(server);
+      await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+      return `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}`;
+    };
+    try {
+      const guard = await listen((_req, res) => void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ principal: "cloud-x", role: "agent" })));
+      let credit = true;
+      const asked: string[] = [];
+      const api = `${await listen((req, res) => {
+        asked.push(`${req.method} ${req.url}`);
+        const json = (status: number, body: unknown) => void res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+        if (req.method === "GET") return json(200, { machine: { state: credit ? "ready" : "stopped", endpoint: credit ? guard : null } });
+        if (!credit) return json(402, { error: { code: "insufficient_credit", message: "Your balance is used up", top_up_url: "https://example.com/top-up" } });
+        json(200, { machine: { state: "ready", endpoint: guard, retry_after_s: 0 } });
+      })}/v1`;
+      const home = await mkdtemp(join(tmpdir(), "td-cloud-"));
+      const key = ["7|tdc", "AbCdEfGhIjKlMnOpQrStUvWx"].join("_");
+      await writeFile(join(home, "credentials.json"), JSON.stringify({ cloud: { apiKey: key, url: api } }));
+      const provider = new FakeProvider();
+      const profiles = new (class extends FakeProvider {
+        override readonly name = PROFILE_PROVIDER;
+      })();
+      const t = await Tapdance.create({ cwd: await mkdtemp(join(tmpdir(), "td-proj-")), env: { TAPDANCE_HOME: home, TAPDANCE_PROVIDER: "cloud", TAPDANCE_CLOUD_URL: api }, session: { id: "cloud", source: "test" }, provider, profileProvider: profiles });
+      await t.lease({ platform: "android" });
+      // The balance runs out and the machine stops: the device stops answering.
+      credit = false;
+      const down = () => new TapdanceError("PROVIDER_UNREACHABLE", "Cannot reach Simlock");
+      provider.failNext("tap", down());
+      provider.failNext("status", down());
+      await expect(t.tap({ kind: "text", text: "Sign in" })).rejects.toMatchObject({ code: "LEASE_LOST", message: expect.stringContaining("Tapdance Cloud machine is not running (stopped)"), hint: expect.stringContaining("`tapdance doctor`") });
+      expect(await t.current()).toBeUndefined();
+      // The next lease asks the API again, which says why.
+      await expect(t.lease({ platform: "android" })).rejects.toMatchObject({ code: "FORBIDDEN", hint: "Top up at https://example.com/top-up, then lease again." });
+
+      // A lease still held when the machine stopped is not a dead end: lease and release both see it is gone.
+      credit = true;
+      await t.lease({ platform: "android" });
+      credit = false;
+      provider.failNext("status", down());
+      const lease = provider.lease.bind(provider);
+      provider.lease = async () => {
+        provider.lease = lease;
+        throw down();
+      };
+      await expect(t.lease({ platform: "android" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+      credit = true;
+      await t.lease({ platform: "android" });
+      credit = false;
+      provider.release = async () => ({ released: false, unreachable: true });
+      const released = await t.release();
+      expect(released.unreachable).toBeUndefined();
+      expect(await t.current()).toBeUndefined();
+      // A device profile's lease runs on this computer: the stopped cloud machine has nothing to do with it.
+      await t.lease({ platform: "android", profile: "pixel" });
+      profiles.failNext("tap", down());
+      profiles.failNext("status", down());
+      await expect(t.tap({ kind: "text", text: "Sign in" })).rejects.toMatchObject({ code: "PROVIDER_UNREACHABLE" });
+      expect(await t.current()).toBeDefined();
+      expect(asked.filter((a) => !a.startsWith("GET ") && !a.startsWith("POST /v1/machines/ensure"))).toEqual([]);
+    } finally {
+      await Promise.all(servers.map((s) => new Promise<void>((done) => s.close(() => done()))));
+    }
+  });
 });

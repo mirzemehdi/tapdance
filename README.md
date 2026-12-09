@@ -161,9 +161,10 @@ account, and iPhones on a Scaleway Mac mini the owner had rented (`--server-id`)
 ([evidence](docs/testing/evidence/2026-11-09-byoc-self-run.md)). Renting the Mac with `create` itself
 has not run on a real account yet.
 
-**Coming later: Tapdance Cloud.** No machine of your own: sign up and your agent gets Android phones
-and iPhones on machines we run, one customer per machine, paid per hour or per Mac day. Not available
-yet.
+**Tapdance Cloud (not open yet).** You don't need a machine of your own: after `tapdance login` and
+`tapdance init --mode cloud`, your agent gets Android phones on a machine Tapdance Cloud runs for your
+account. The client is built and unit-tested against a mock of the service only. See
+[Tapdance Cloud](docs/cloud.md).
 
 A machine other than the one your agent runs on is reached through [Tailscale](https://tailscale.com),
 a free private network between your own machines. Your agent can run on Windows, but Windows cannot
