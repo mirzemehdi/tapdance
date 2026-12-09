@@ -234,6 +234,33 @@ describe("Tapdance Cloud ensure hook (mocked API, fake guard)", () => {
     await expect(setup(plain.url).ensure()).rejects.toMatchObject({ code: "PROVIDER_UNAVAILABLE", message: expect.stringContaining("unexpected") });
   });
 
+  it("recovers when the machine was deleted since the last lease: ensures again, sends a new token once the stale one is refused, and does not loop", async () => {
+    // The new machine's guard has never seen the old token's hash: it refuses it and takes any other.
+    const old = ["tdg", "StaleStaleStaleStaleStaleStale00"].join("_");
+    const auth: string[] = [];
+    const guardUrl = await listen((req, _body, res) => {
+      auth.push(req.headers.authorization ?? "");
+      if (req.headers.authorization === `Bearer ${old}`) return res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error: { code: "UNAUTHENTICATED", message: "unknown token" } }));
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ principal: "cloud-x", role: "agent" }));
+    });
+    const gone = "https://gone.td.example.com";
+    const api = await mockApi([machine("creating", { retry_after_s: 10 }), ready(guardUrl)]);
+    const s = setup(api.url, { cloud: { apiKey: KEY, url: api.url }, tokens: { [gone]: old }, cloudMachines: { android: { endpoint: gone, issuedAt: "2026-12-09T09:00:00Z", label: "x" } } });
+    // First lease: the stale token goes to the new machine, is refused for 90 s, and a new one is sent.
+    await expect(s.ensure()).rejects.toMatchObject({ code: "PROVIDER_UNAVAILABLE", retryable: true, hint: expect.stringContaining("Lease again") });
+    expect(s.saved().tokens?.[gone]).toBeUndefined();
+    const fresh = s.saved().cloudMachines?.android?.["token"];
+    expect(fresh).toMatch(/^tdg_/);
+    expect(fresh).not.toBe(old);
+    expect(ensureBodies(api.seen).at(-1)!.guard_token_hash).toBe(guardHash(fresh!));
+    // Second lease: the new token is taken; nothing is sent again and again.
+    const before = api.seen.length;
+    await s.ensure();
+    expect(api.seen.length - before).toBe(1);
+    expect(s.saved().tokens?.[guardUrl]).toBe(fresh);
+    expect(auth.at(-1)).toBe(`Bearer ${fresh}`);
+  });
+
   it("waits at least 2 s between polls whatever retry_after_s says", async () => {
     const guard = await fakeGuard();
     const api = await mockApi([machine("starting", { retry_after_s: "soon" }), machine("starting", { retry_after_s: 0 }), ready(guard.url)]);

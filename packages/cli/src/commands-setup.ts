@@ -96,7 +96,7 @@ export function tokenOrigin(url: string): string {
 export function registerSetupCommands(program: Command, globals: () => GlobalOptions): void {
   program
     .command("init")
-    .description("Create tapdance.config.json for this project (or ~/.tapdance/config.json with --global)")
+    .description("Create tapdance.config.json for this project (or ~/.tapdance/config.json with --global, and always for --mode cloud)")
     .option("--mode <mode>", `device infrastructure: ${PROVIDER_KINDS.join(" | ")}`)
     .option("--endpoint <url>", "self-hosted: Simlock gateway or worker URL, e.g. https://gateway.example.com")
     .option("--artifacts <dir>", "where screenshots, recordings and logs go", "./tapdance-artifacts")
@@ -107,10 +107,6 @@ export function registerSetupCommands(program: Command, globals: () => GlobalOpt
     .action(async (o: { mode?: string; endpoint?: string; artifacts: string; ttl: string; global?: boolean; force?: boolean; yes?: boolean }) => {
       const out = output(globals());
       try {
-        const target = o.global ? userConfigPath() : resolve(PROJECT_CONFIG_FILE);
-        if (existsSync(target) && !o.force) {
-          throw new TapdanceError("USAGE", `${target} already exists`, { hint: "Pass --force to overwrite, or edit it with `tapdance config set`." });
-        }
         let mode = o.mode as ProviderKind | undefined;
         const interactive = process.stdin.isTTY && !o.yes && !globals().json;
         if (mode === undefined && interactive) {
@@ -122,6 +118,13 @@ export function registerSetupCommands(program: Command, globals: () => GlobalOpt
         }
         mode ??= "local";
         if (!PROVIDER_KINDS.includes(mode)) throw new TapdanceError("USAGE", `--mode must be one of ${PROVIDER_KINDS.join(", ")}`);
+        // Tapdance Cloud is chosen in your own config only: a project file may not choose it (it spends your credit).
+        const target = o.global || mode === "cloud" ? userConfigPath() : resolve(PROJECT_CONFIG_FILE);
+        if (existsSync(target) && !o.force) {
+          throw new TapdanceError("USAGE", `${target} already exists`, {
+            hint: mode === "cloud" ? "Set only the provider with `tapdance config set --global provider cloud`, or pass --force to overwrite the file." : "Pass --force to overwrite, or edit it with `tapdance config set`.",
+          });
+        }
         let endpoint = o.endpoint;
         if (mode === "self-hosted" && !endpoint) {
           if (!interactive) throw new TapdanceError("USAGE", "--endpoint is required for self-hosted mode");
@@ -214,8 +217,8 @@ export function registerSetupCommands(program: Command, globals: () => GlobalOpt
       const out = output(globals());
       try {
         if (/token|secret/i.test(key)) throw new TapdanceError("USAGE", "Tokens never go in config files", { hint: "Use `tapdance config set-token`." });
-        const r = await loadConfig();
-        const file = o.global ? userConfigPath() : (r.sources.find((s) => s.endsWith(PROJECT_CONFIG_FILE)) ?? resolve(PROJECT_CONFIG_FILE));
+        // --global needs no project file read: one that asks for provider cloud is refused (loadConfig).
+        const file = o.global ? userConfigPath() : ((await loadConfig()).sources.find((s) => s.endsWith(PROJECT_CONFIG_FILE)) ?? resolve(PROJECT_CONFIG_FILE));
         const current: Record<string, unknown> = existsSync(file) ? JSON.parse((await import("node:fs")).readFileSync(file, "utf8")) : {};
         let parsed: unknown = value;
         try {

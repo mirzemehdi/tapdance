@@ -55,10 +55,12 @@ tapdance init [--mode <mode>] [--endpoint <url>] [--artifacts <dir>] [--ttl <min
 ```
 
 Creates `tapdance.config.json` in the current directory, or `~/.tapdance/config.json` with `--global`.
+`--mode cloud` always writes `~/.tapdance/config.json`: a project file may not choose Tapdance Cloud
+([why](cloud.md#only-your-own-config-can-choose-it)).
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--mode <mode>` | asks, else `local` | `local`, `self-hosted` or `cloud`. `cloud` writes `provider: "cloud"` and points at `tapdance login` next ([Tapdance Cloud](configuration.md#tapdance-cloud)). |
+| `--mode <mode>` | asks, else `local` | `local`, `self-hosted` or `cloud`. `cloud` writes `provider: "cloud"` to `~/.tapdance/config.json` and points at `tapdance login` next ([Tapdance Cloud](cloud.md)). When that file exists, set only the provider with `tapdance config set --global provider cloud`, or pass `--force`. |
 | `--endpoint <url>` | | Self-hosted: Simlock gateway or worker URL, e.g. `https://gateway.example.com`. Required with `--mode self-hosted` when not prompting. |
 | `--artifacts <dir>` | `./tapdance-artifacts` | Where screenshots, recordings and logs go. |
 | `--ttl <minutes>` | `30` | Default lease TTL. |
@@ -95,6 +97,13 @@ fails, 0 otherwise (warnings do not fail). `doctor` and `workers list` load the 
 is stored; no other command, and never the MCP server, loads it.
 
 KVM state of *remote* workers is not reported: Simlock does not expose it.
+
+With `provider: "cloud"`, `doctor` checks the [Tapdance Cloud](cloud.md) login instead of a worker: whether
+a key is saved or set (and how to log in when not), the account and the balance from `GET /me` (a warning
+with where to top up when the balance is low), and the Android machine's state from
+`GET /machines/current` (none yet, being created, starting, ready, stopped, being deleted). It sends GET
+requests only and never creates or starts the machine. A refused key or another API error fails the
+login check with the same message and hint a lease would give.
 
 With several [connect targets](#connect), `doctor` checks each host and prints one section per target
 (endpoint, reachable, the token's role and label, capabilities, capacity per platform, Simlock version),
@@ -133,7 +142,7 @@ against the real service.
 | Command | Meaning |
 | --- | --- |
 | `tapdance login [--key-stdin]` | Check a Tapdance Cloud API key with the service (`GET /me`) and save it in `~/.tapdance/credentials.json` under `"cloud"`, mode 600, with the API URL it was checked against. Prints the account and its balance. The key comes from stdin with `--key-stdin`, else from `TAPDANCE_API_KEY` when set, else from a prompt with hidden input. With none of these and no terminal it fails with `USAGE` instead of waiting. A refused key fails with `AUTH_FAILED` (exit 5) and saves nothing. Never pass the key as an argument. |
-| `tapdance logout` | Remove the saved key from `credentials.json`; other credentials stay. The key still works until you revoke it in your Tapdance Cloud account. `TAPDANCE_API_KEY`, when set, is not affected (a warning says so). |
+| `tapdance logout` | Remove the saved key from `credentials.json`, and the guard token and `cloudMachines` record that Tapdance Cloud leases made on this computer; tokens of other hosts stay. The key still works until you revoke it in your Tapdance Cloud account. `TAPDANCE_API_KEY`, when set, is not affected (a warning says so). |
 
 The API URL is `https://kappmaker.com/api/tapdance/v1` unless `TAPDANCE_CLOUD_URL` is set; plain
 `http://` is refused except to a private address. The key is redacted from all output, logs and errors.
@@ -160,7 +169,9 @@ tapdance devices install <platform> <version> [--image-tag <tag>]
 and OS versions that can be leased, Android image tags, running devices and the queue depth. With
 several [connect targets](#connect) it prints one section per host, a host that is down with its reason;
 `--json` keeps the merged lists and adds `hosts` (`target`, `endpoint`, `reachable`, `error?`,
-`inventory?`).
+`inventory?`). With `provider: "cloud"`, before the machine is ready for this computer, it lists no
+devices and its note says what the first Android lease does (creates or starts the machine); it only
+reads the machine's state and starts nothing.
 
 `devices install ios 18.5` or `devices install android 35` installs an iOS runtime or Android system
 image **on this machine's worker** by running the bundled `simlock --local component install`. Downloads
@@ -180,6 +191,8 @@ Lists the machines that run devices: id or label, connection (`connected`, `disc
 `incompatible`, or `self` for a local worker), Android and iOS running/limit, leases, host, and whether
 agent-device and streaming are available. In local mode it shows this machine. Through a gateway it
 needs an operator token (`tapdance config set-token --operator`), otherwise it fails with `FORBIDDEN`.
+With `provider: "cloud"`, before the machine is ready for this computer, it lists none and says that
+the first Android lease starts it (`--json`: `{"workers": []}`).
 
 ## Lease
 
@@ -1145,7 +1158,7 @@ Every command, with its exact `--help` output. Generated from the CLI; do not ed
 Usage: tapdance init [options]
 
 Create tapdance.config.json for this project (or ~/.tapdance/config.json with
---global)
+--global, and always for --mode cloud)
 
 Options:
   --mode <mode>      device infrastructure: local | self-hosted | cloud
@@ -3178,7 +3191,8 @@ Options:
 ```text
 Usage: tapdance logout [options]
 
-Remove the saved Tapdance Cloud API key from this computer
+Remove the saved Tapdance Cloud API key, and this computer's guard token for the
+Tapdance Cloud machine
 
 Options:
   -h, --help  display help for command

@@ -142,6 +142,11 @@ export function registerDeviceCommands(program: Command, globals: () => GlobalOp
     .action(async () =>
       run(globals(), async (t, out) => {
         const workers = await t.workers();
+        // Tapdance Cloud lists no workers before its machine is ready (`tapdance doctor` shows its state).
+        if (workers.length === 0 && t.resolved.config.provider === "cloud") {
+          out.result({ workers }, () => "No workers listed. A Tapdance Cloud machine that is not ready yet has none; the first Android lease starts it: `tapdance device lease --platform android`. `tapdance doctor` shows its state.");
+          return;
+        }
         out.result({ workers }, () =>
           table([
             ["WORKER", "STATE", "ANDROID", "IOS", "LEASES", "HOST", "AGENT-DEVICE", "STREAM"],

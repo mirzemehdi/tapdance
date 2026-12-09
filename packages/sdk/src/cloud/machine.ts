@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { SessionStore, TapdanceError, loadCredentials, saveCredentials, tapdanceHome, targetToken, urlOrigin, type CloudMachineRecord, type Credentials } from "@tapdance/core";
+import { SessionStore, TapdanceError, loadCredentials, saveCredentials, tapdanceHome, targetToken, urlOrigin, type CloudMachineRecord, type Credentials, type DoctorCheck } from "@tapdance/core";
 import { SimlockProvider, remoteConnection } from "@tapdance/provider-simlock";
 import type { MachineAutoHook, MachineAutoInput } from "../tapdance.js";
 import { cloudApiFor, type CloudApi, type CloudMachine } from "./api.js";
@@ -217,6 +217,107 @@ export class CloudMachines {
       if (!told) progress("Tapdance Cloud: waiting for the machine to accept this computer's guard token (up to 90 s)");
       await this.sleep(5_000);
     }
+  }
+}
+
+/** Whether this computer holds a token for the endpoint the API names, so a lease can use the machine as it is. */
+function connected(credentials: Credentials, m: CloudMachine): boolean {
+  const saved = credentials.cloudMachines?.android?.endpoint;
+  const origin = m.endpoint ? urlOrigin(m.endpoint) : undefined;
+  return origin !== undefined && saved !== undefined && urlOrigin(saved) === origin && targetToken(credentials, origin) !== undefined;
+}
+
+/** The Android machine as `GET /machines/current` describes it, and what the next lease does about it. */
+function machineSentence(m: CloudMachine | null, credentials: Credentials): string {
+  if (!m) return "No machine yet. The first Android lease creates one, which takes a few minutes.";
+  const step = describe(m) === m.state ? "" : ` (${describe(m)})`;
+  switch (m.state) {
+    case "ready":
+      return connected(credentials, m) ? `Ready at ${m.endpoint}.` : `Ready at ${m.endpoint}. This computer has not leased from it yet: the next Android lease connects to it.`;
+    case "creating":
+      return `Being created${step}. A lease waits for it; a new machine takes a few minutes.`;
+    case "starting":
+      return `Starting${step}. A lease waits for it.`;
+    case "stopping":
+      return "Stopping. The next Android lease starts it again.";
+    case "stopped":
+      return "Stopped. The next Android lease starts it.";
+    case "deleting":
+      return "Being deleted. Once it is gone, the next Android lease creates a new one.";
+    case "error":
+      return "The machine reports an error. Lease again; if that fails too, contact Tapdance Cloud support.";
+  }
+}
+
+function failedCheck(check: { id: string; title: string }, error: unknown): DoctorCheck {
+  const e = error instanceof TapdanceError ? error : new TapdanceError("INTERNAL", String(error));
+  return { ...check, status: "fail", detail: e.message, ...(e.hint ? { fix: e.hint } : {}) };
+}
+
+/**
+ * `tapdance doctor` with `provider: "cloud"`: the login, the balance and the Android machine. Only
+ * GET calls (`/me`, `/machines/current`): nothing is created, started or billed.
+ */
+export async function cloudDoctor(env: NodeJS.ProcessEnv): Promise<DoctorCheck[]> {
+  const login = { id: "cloud.login", title: "Tapdance Cloud login" };
+  const { credentials } = await loadCredentials(env);
+  if (!credentials.cloud) {
+    return [{ ...login, status: "fail", detail: "Not logged in: no API key is saved on this computer and TAPDANCE_API_KEY is not set", fix: "Run `tapdance login` with an API key from your Tapdance Cloud account, or set TAPDANCE_API_KEY." }];
+  }
+  let api: CloudApi;
+  let me: Awaited<ReturnType<CloudApi["me"]>>;
+  try {
+    api = cloudApiFor(credentials, env, "run `tapdance doctor` again");
+    me = await api.me();
+  } catch (error) {
+    return [failedCheck(login, error)];
+  }
+  const who = (me.account.email ?? me.account.id ?? "your account").replace(/[\x00-\x1f\x7f]/g, " ");
+  const key = env["TAPDANCE_API_KEY"]?.trim() ? "the key in TAPDANCE_API_KEY" : "the key `tapdance login` saved";
+  const balance = `${(me.balance_cents / 100).toFixed(2)} ${me.currency}`;
+  const topUp = typeof me.top_up_url === "string" && /^https:\/\//.test(me.top_up_url) ? me.top_up_url : undefined;
+  const checks: DoctorCheck[] = [
+    { ...login, status: "pass", detail: `Logged in as ${who} (${api.url}), using ${key}` },
+    me.low_balance
+      ? { id: "cloud.balance", title: "Tapdance Cloud balance", status: "warn", detail: `${balance}, which is low`, fix: topUp ? `Top up at ${topUp}.` : "Top up your Tapdance Cloud balance." }
+      : { id: "cloud.balance", title: "Tapdance Cloud balance", status: "pass", detail: balance },
+  ];
+  const machine = { id: "cloud.machine", title: "Tapdance Cloud machine (Android)" };
+  try {
+    const { machine: m } = await api.current("android");
+    checks.push({ ...machine, status: m?.state === "error" ? "warn" : "pass", detail: machineSentence(m, credentials) });
+  } catch (error) {
+    checks.push(failedCheck(machine, error));
+  }
+  return checks;
+}
+
+/**
+ * For `devices` and `workers` with `provider: "cloud"`: what to say instead of asking a machine this
+ * computer cannot use yet, or undefined when it can. Only `GET /machines/current`: nothing is started.
+ */
+export async function cloudNotReady(env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  const { credentials } = await loadCredentials(env);
+  const { machine } = await cloudApiFor(credentials, env, "try again").current("android");
+  if (machine?.state === "ready" && connected(credentials, machine)) return undefined;
+  return `Tapdance Cloud machine (Android): ${machineSentence(machine, credentials)}`;
+}
+
+/**
+ * Why no lease on this computer's Tapdance Cloud machine can be alive any more ("is not running
+ * (stopped)", "was deleted"), or undefined when it runs at the address this computer uses, or the API
+ * cannot tell. GET only.
+ */
+export async function cloudMachineDown(env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  try {
+    const { credentials } = await loadCredentials(env);
+    const { machine } = await cloudApiFor(credentials, env, "try again").current("android");
+    if (machine === null) return "was deleted";
+    if (machine.state !== "ready") return `is not running (${machine.state})`;
+    const saved = credentials.cloudMachines?.android?.endpoint;
+    return saved && urlOrigin(saved) !== urlOrigin(machine.endpoint!) ? "was replaced by a new one" : undefined;
+  } catch {
+    return undefined;
   }
 }
 

@@ -155,6 +155,23 @@ describe("config", () => {
     expect(r.sources).toHaveLength(3);
   });
 
+  it("takes provider cloud only from the user config or the environment, never from a project file alone", async () => {
+    const home = await tmp();
+    const proj = await tmp();
+    await writeFile(join(proj, "tapdance.config.json"), JSON.stringify({ provider: "cloud" }));
+    await expect(loadConfig({ cwd: proj, env: { TAPDANCE_HOME: home } })).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      message: expect.stringContaining(join(proj, "tapdance.config.json")),
+      hint: expect.stringContaining("tapdance config set --global provider cloud"),
+    });
+    // The person's own choice: TAPDANCE_PROVIDER, or the user config (which the project may repeat).
+    expect((await loadConfig({ cwd: proj, env: { TAPDANCE_HOME: home, TAPDANCE_PROVIDER: "cloud" } })).config.provider).toBe("cloud");
+    expect((await loadConfig({ cwd: proj, env: { TAPDANCE_HOME: home, TAPDANCE_PROVIDER: "local" } })).config.provider).toBe("local");
+    await writeFile(join(home, "config.json"), JSON.stringify({ provider: "cloud" }));
+    expect((await loadConfig({ cwd: proj, env: { TAPDANCE_HOME: home } })).config.provider).toBe("cloud");
+    expect((await loadConfig({ cwd: await tmp(), env: { TAPDANCE_HOME: home } })).config.provider).toBe("cloud");
+  });
+
   it("refuses tokens in config files", async () => {
     const proj = await tmp();
     await writeFile(join(proj, "tapdance.config.json"), JSON.stringify({ token: "slk_x" }));

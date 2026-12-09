@@ -27,6 +27,7 @@ fits.
 | [Google Cloud N2](deployment/google-cloud-n2.md) | Android emulators on a VM in your Google Cloud project. Proven. Terraform: [module README](../infrastructure/terraform/google-cloud-n2/README.md). |
 | [Scaleway Mac mini](ios/scaleway-mac.md) | A rented Mac as an iOS host. Proven. |
 | [Other cloud Macs](ios/other-cloud-macs.md) | MacStadium and AWS EC2 Mac. Not run. |
+| [Tapdance Cloud](cloud.md) | Android phones on a machine Tapdance Cloud runs for you: `tapdance login`, then `provider: "cloud"`. The service is not open yet; the client is unit-tested only. |
 | [Android and iOS for one agent](guides/android-and-ios.md) | Two hosts, one agent: several connect targets. Proven. |
 | [Gateway mode](deployment/gateway-mode.md) | Advanced: pool workers behind a Simlock gateway. Run on one Mac only. |
 | [iOS overview](ios/overview.md) | Where iOS simulators can run, and how. |
