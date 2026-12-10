@@ -10,6 +10,34 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-10
+
+**New: the client for Tapdance Cloud** (`tapdance login`, `provider: "cloud"`), where your agent leases
+Android emulators on a machine that Tapdance Cloud runs for your account. The service is not open yet,
+and this client is unit-tested against a mock of the service only: it has never run against the real
+service or a real Tapdance Cloud machine. Tapdance is under the MIT License again. Simlock (0.6.0) and
+agent-device (0.21.36) are unchanged, so hosts on 0.2.x and 0.3.x keep working with it.
+
+### Added
+
+- `tapdance login` and `tapdance logout` (C-08). `login` checks an API key with the service and saves
+  it in `~/.tapdance/credentials.json` (mode 600); it prompts with hidden input or reads
+  `--key-stdin`. A key in `TAPDANCE_API_KEY` is checked and used as it is, never saved. `logout`
+  releases this session's lease, then removes the saved key and this computer's guard token for the
+  machine.
+- `provider: "cloud"` for Android (M-08), set with `tapdance init --mode cloud` in the per-user
+  config; a project config cannot choose it. A lease asks the Tapdance Cloud API to create or start
+  the account's machine and reports the wait as a retryable `PROVIDER_UNAVAILABLE`. Device calls go
+  from your computer straight to the worker guard on that machine over HTTPS, never through the API.
+  The guard token is made on your computer; the service only ever gets its SHA-256.
+- `tapdance doctor` reports the cloud login, the balance and the machine; `devices` and `workers` list
+  the machine and say when the first lease will start it.
+- `tapdance worker guard trust --hash-stdin`: trust a token made on another machine by its SHA-256,
+  so the host never sees the secret.
+- `scripts/host-setup.sh --public-https HOSTNAME` (Linux): serve the guard at `https://HOSTNAME` with
+  Caddy instead of Tailscale.
+- [docs/cloud.md](docs/cloud.md): setup, what each refusal means and what to do, and what is verified.
+
 ### Licence
 
 - Changed: Tapdance is licensed under the MIT License again (was GNU AGPL-3.0-only). The npm versions
