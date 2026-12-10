@@ -412,7 +412,8 @@ offer() {
 
 # ---------------------------------------------------------------- installs
 
-fetch() { curl -fsSL --retry 3 -o "$2" "$1"; }
+# Three tries: `curl --retry` does not retry a connection that was reset (curl 56), and one failed download ends the setup.
+fetch() { local try; for try in 1 2 3; do curl -fsSL --retry 3 -o "$2" "$1" && return 0; sleep 5; done; return 1; }
 sha_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 sha1_of() { if command -v sha1sum >/dev/null 2>&1; then sha1sum "$1" | cut -d' ' -f1; else shasum -a 1 "$1" | cut -d' ' -f1; fi; }
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT

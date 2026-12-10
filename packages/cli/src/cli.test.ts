@@ -136,6 +136,35 @@ describe("tapdance CLI (built)", () => {
     expect(spawnSync("bash", ["-n"], { input: script.slice(0, Math.floor(script.length / 2)) }).status).not.toBe(0);
   });
 
+  // Real run 2026-12-10: one download ended with curl 56 (connection reset), which `curl --retry` does
+  // not retry, and the whole setup of a new Tapdance Cloud machine stopped. MOCKED: a fake curl.
+  it("host-setup.sh: a download that fails is tried again before the setup gives up", () => {
+    const script = readFileSync(join(root, "scripts/host-setup.sh"), "utf8");
+    const fetchLine = script.split("\n").find((l) => l.startsWith("fetch() {"));
+    expect(fetchLine).toBeDefined();
+    const dir = mkdtempSync(join(tmpdir(), "td-fetch-"));
+    // Fails with 56 until its call counter reaches $OK_AT, then writes the file named after -o.
+    writeFileSync(
+      join(dir, "curl"),
+      '#!/bin/bash\nn=$(($(cat "$COUNT" 2>/dev/null || echo 0) + 1)); echo "$n" > "$COUNT"\n[ "$n" -ge "$OK_AT" ] || exit 56\nwhile [ $# -gt 0 ]; do [ "$1" = "-o" ] && echo ok > "$2"; shift; done\n',
+    );
+    chmodSync(join(dir, "curl"), 0o755);
+    const run = (okAt: number) => {
+      const count = join(dir, `count-${okAt}`);
+      const out = join(dir, `out-${okAt}`);
+      const r = spawnSync("bash", ["-c", `set -euo pipefail; sleep() { :; }; ${fetchLine}\nfetch https://example.invalid/file "${out}"`], {
+        encoding: "utf8",
+        env: { PATH: `${dir}:${process.env["PATH"] ?? ""}`, COUNT: count, OK_AT: String(okAt) },
+      });
+      return { status: r.status, calls: Number(readFileSync(count, "utf8")), wrote: existsSync(out) };
+    };
+    expect(run(3)).toEqual({ status: 0, calls: 3, wrote: true });
+    // It does not try for ever: a download that keeps failing still stops the setup.
+    const never = run(99);
+    expect(never.status).not.toBe(0);
+    expect(never.calls).toBeLessThanOrEqual(5);
+  });
+
   // T2: the metadata value is data. Only the sync script's --apply mode runs, against a fake tapdance
   // (MOCKED: no metadata server, no root, nothing installed).
   it("host-setup.sh --public-https: the guard-hashes sync trusts only valid entries, the hash on stdin", () => {

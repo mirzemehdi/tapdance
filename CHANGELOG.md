@@ -10,6 +10,12 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Fixed
+
+- `scripts/host-setup.sh`: a download that fails (Node, the JDK, the Android tools, Caddy's key) is tried
+  three times. One connection reset during the JDK download ended the whole setup of a new machine;
+  `curl --retry` does not retry that error.
+
 ## [0.4.1] - 2026-12-10
 
 Two message fixes for the Tapdance Cloud client, found when 0.4.0 ran against a real machine. Simlock
