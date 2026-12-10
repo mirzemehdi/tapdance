@@ -236,7 +236,8 @@ describe("Tapdance Cloud ensure hook (mocked API, fake guard)", () => {
     const guard = await fakeGuard();
     const api = await mockApi([ready(guard.url)]);
     const s = setup(api.url);
-    const other = cloudMachineHook({ env: { TAPDANCE_HOME: s.home, TAPDANCE_CLOUD_URL: api.url }, sessionId: "s2", sleep: async () => undefined });
+    // The same clock as `s`: on the real one the token `s` saved looks a week old from 2026-12-15 and is replaced.
+    const other = cloudMachineHook({ env: { TAPDANCE_HOME: s.home, TAPDANCE_CLOUD_URL: api.url }, sessionId: "s2", sleep: async () => undefined, now: () => Date.parse("2026-12-09T10:00:00Z") });
     await Promise.all([s.ensure(), other.ensure(input, () => undefined)]);
     expect(new Set(ensureBodies(api.seen).map((b) => b.guard_token_hash)).size).toBe(1);
     expect(guardHash(s.saved().tokens![guard.url]!)).toBe(ensureBodies(api.seen)[0]!.guard_token_hash);
