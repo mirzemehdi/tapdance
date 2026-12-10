@@ -1,8 +1,9 @@
 # Tapdance Cloud
 
-> **Status:** the Tapdance Cloud service is not open yet. The client side described here is built and
-> unit-tested against a mock of the service only. It has never run against the real service or a real
-> Tapdance Cloud machine. See [What is verified](#what-is-verified).
+> **Status:** the Tapdance Cloud service is not open yet. The client side described here is built,
+> unit-tested against a mock of the service, and ran once against a real Tapdance Cloud machine with
+> the service's code running locally. It has never run against the deployed service. See
+> [What is verified](#what-is-verified).
 
 With `provider: "cloud"`, your agent leases Android emulators on a machine that Tapdance Cloud runs for
 your account. You need no machine of your own. The agent uses the same CLI commands and MCP tools as
@@ -80,8 +81,9 @@ user config or `TAPDANCE_PROVIDER` already chooses `cloud`. Connect targets and 
    (`POST /machines/ensure`).
 2. When there is no machine yet, the service creates one. This takes a few minutes: the service sets up
    a new virtual machine with the Android emulator and the worker guard, and an HTTPS certificate for
-   its address. A stopped machine is started instead, which is quicker. These times
-   have not been measured, because the service is not open yet.
+   its address. A stopped machine is started instead, which is quicker. In the one real run so far, a
+   new machine gave out its first device 6 min 53 s after the first lease call, and a stopped one
+   after 86 s.
 3. While the machine is on its way, the lease asks again as often as the service says, for up to about
    two minutes. If the machine is still not ready, the lease fails with a retryable
    `PROVIDER_UNAVAILABLE` that shows how far it got ("still creating (installing, 40%)"). Lease again a
@@ -152,11 +154,15 @@ Every error has a code, a message and a hint. `--json` shows them as `error.code
 
 ## What is verified
 
-- Unit tests only, against a mock of the API (a local HTTP server on `127.0.0.1`) and a fake worker
+- One run against a real Tapdance Cloud machine on 2026-12-10, with `tapdance-cli@0.4.0` from npm and
+  the service's code running locally with its real Google Cloud driver: login, the first lease, device
+  use over public HTTPS, idle stop, a lease on a stopped machine, stop, delete and logout
+  ([evidence](testing/evidence/2026-12-10-tapdance-cloud-real-run.md)).
+- Unit tests, against a mock of the API (a local HTTP server on `127.0.0.1`) and a fake worker
   guard: `packages/sdk/src/cloud/cloud.test.ts`, `packages/sdk/src/tapdance.test.ts`,
   `packages/cli/src/cloud-login.test.ts`, `packages/cli/src/cli.test.ts` and
   `packages/core/src/core.test.ts`.
-- Never run against the real Tapdance Cloud service, and no real Tapdance Cloud machine has been leased.
-  The service is not open yet.
-- The waits above follow the service's API contract. Real create and start times are not measured.
+- Never run against the deployed Tapdance Cloud service, which is not open yet. Buying credit and
+  credit running out on a real machine have not run either.
+- The waits above follow the service's API contract. Create and start times come from that one run.
 - [STATUS.md](../STATUS.md) rows M-08 and C-08 track this.
