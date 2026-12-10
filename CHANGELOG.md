@@ -10,6 +10,14 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Fixed
+
+- Tapdance Cloud: a lease refused because another lease still runs on the machine is told the Tapdance
+  Cloud way and is retryable (`NO_CAPACITY`). On a real machine 0.4.0 showed the self-hosted advice
+  about `policy.json` as a `DEVICE_ERROR` that was not retryable.
+- Tapdance Cloud: the hint for a wrong or revoked API key no longer says to copy the key again (a key
+  is shown only once) and names `TAPDANCE_API_KEY`, which is used before a saved key.
+
 ## [0.4.0] - 2026-12-10
 
 **New: the client for Tapdance Cloud** (`tapdance login`, `provider: "cloud"`), where your agent leases

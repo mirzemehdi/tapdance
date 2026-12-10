@@ -140,7 +140,7 @@ export function cloudError(status: number, body: ErrorBody | undefined, again: A
   const wait = (fallback: string) => (retryAfter !== undefined ? `Wait ${retryAfter} s and ${again}.` : fallback);
   if (status === 401 || code === "unauthenticated") {
     return new TapdanceError("AUTH_FAILED", "Tapdance Cloud did not accept this API key: it is wrong or was revoked", {
-      hint: "Copy the key again from your Tapdance Cloud account, or make a new one there, then run `tapdance login`.",
+      hint: "Make a new key in your Tapdance Cloud account (a key is shown only once), then run `tapdance login`. If TAPDANCE_API_KEY is set, put the new key there.",
     });
   }
   switch (code) {
