@@ -10,6 +10,11 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-10
+
+Two message fixes for the Tapdance Cloud client, found when 0.4.0 ran against a real machine. Simlock
+(0.6.0), agent-device (0.21.36) and `scripts/host-setup.sh` are unchanged.
+
 ### Fixed
 
 - Tapdance Cloud: a lease refused because another lease still runs on the machine is told the Tapdance
