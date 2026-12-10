@@ -202,7 +202,8 @@ machine, like any self-hosted host. iOS is refused before any API call.
   7 days run out, or when the machine still refuses it 90 seconds after the API said ready.
 - `tapdance doctor` shows the login, the balance and the machine's state; it, `devices` and
   `workers` only read (GET calls) and never create or start the machine.
-- This is unit-tested against a mock API only; it has not run against the service.
+- Unit tests use a mock API. It ran once against a real Tapdance Cloud machine with the service's code
+  running locally ([evidence](testing/evidence/2026-12-10-tapdance-cloud-real-run.md)), not against the deployed service.
 
 The whole setup, what is stored and every error: [Tapdance Cloud](cloud.md).
 
