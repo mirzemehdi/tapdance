@@ -24,9 +24,11 @@ iOS is not offered. For iPhones, use a Mac of your own (`local`, or `self-hosted
    tapdance login
    ```
 
-   In CI, set `TAPDANCE_API_KEY` instead, or pipe the key in with `tapdance login --key-stdin`. Never
-   pass the key as an argument. `login` checks the key with the service and prints the account and
-   its balance.
+   In CI, set `TAPDANCE_API_KEY` instead: every command uses the key from the environment and it is
+   never written to disk, so there is no need to run `login` there. Never pass the key as an argument.
+   `login` checks the key with the service and prints the account and its balance. It saves a key
+   typed at the prompt or piped in with `tapdance login --key-stdin`; a key it finds in
+   `TAPDANCE_API_KEY` is checked the same way but not saved, and `login` says so.
 
    A CI runner that starts each job with an empty `~/.tapdance` makes a new guard token on every
    lease. An account can hold 5 guard tokens from the last 7 days. After that the next lease is
@@ -68,7 +70,7 @@ user config or `TAPDANCE_PROVIDER` already chooses `cloud`. Connect targets and 
 | --- | --- | --- |
 | `provider: "cloud"` | `~/.tapdance/config.json` | Lease from Tapdance Cloud. |
 | `TAPDANCE_PROVIDER` | environment | `cloud` chooses Tapdance Cloud; another value overrides the config. |
-| `TAPDANCE_API_KEY` | environment | The API key. It wins over the key `tapdance login` saved. |
+| `TAPDANCE_API_KEY` | environment | The API key. It wins over the key `tapdance login` saved, and is never saved itself. |
 | `TAPDANCE_CLOUD_URL` | environment | The API URL, `https://kappmaker.com/api/tapdance/v1` by default. Plain `http://` is refused except to a private address. Tests point it at a local mock. |
 
 ## What happens on the first lease

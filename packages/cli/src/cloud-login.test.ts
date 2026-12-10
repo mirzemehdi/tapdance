@@ -88,6 +88,34 @@ describe("tapdance login / logout (mock API)", () => {
     for (const r of [text, json]) expect(`${r.stdout}${r.stderr}`).not.toContain("tdc_");
   });
 
+  it("checks a key from TAPDANCE_API_KEY and uses it without saving it; a key piped with --key-stdin is the one checked and saved", async () => {
+    const api = await mockApi();
+    const dir = home();
+    const file = join(dir, "credentials.json");
+    const env = { TAPDANCE_HOME: dir, TAPDANCE_CLOUD_URL: api.url, TAPDANCE_API_KEY: KEY };
+    const text = await tapdance(["login"], env);
+    expect(text.code, text.stderr).toBe(0);
+    expect(text.stdout).toContain("dev@example.com");
+    expect(text.stdout).toContain("12.34 USD");
+    expect(text.stdout).toContain("using the key in TAPDANCE_API_KEY; nothing saved on this computer");
+    expect(text.stdout).not.toContain("key saved in");
+    const json = await tapdance(["--json", "login"], env);
+    expect(json.code).toBe(0);
+    expect(JSON.parse(json.stdout)).toMatchObject({ account: { email: "dev@example.com" }, balanceCents: 1234, saved: false });
+    expect(api.auth).toEqual([`Bearer ${KEY}`, `Bearer ${KEY}`]);
+    expect(existsSync(file)).toBe(false);
+    for (const r of [text, json]) expect(`${r.stdout}${r.stderr}`).not.toContain("tdc_");
+
+    // Both given: the piped key is checked and saved, the environment's is not sent.
+    const other = ["3|tdc", "WrongWrongWrongWrongWrong0123456789"].join("_");
+    const both = await tapdance(["--json", "login", "--key-stdin"], { ...env, TAPDANCE_API_KEY: other }, `${KEY}\n`);
+    expect(both.code).toBe(0);
+    expect(JSON.parse(both.stdout)).toMatchObject({ saved: file });
+    expect(api.auth).toHaveLength(3);
+    expect(api.auth[2]).toBe(`Bearer ${KEY}`);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ cloud: { apiKey: KEY, url: api.url } });
+  });
+
   it("refuses a wrong key with AUTH_FAILED, exit 5, nothing saved and the key redacted", async () => {
     const api = await mockApi();
     const dir = home();
@@ -258,6 +286,19 @@ describe("provider cloud before the first lease (mock API)", () => {
     expect(JSON.parse((await tapdance(["--json", "workers"], env)).stdout)).toEqual({ workers: [] });
     expect(api.seen.length).toBeGreaterThan(0);
     expect(api.seen.every((s) => s === "GET /machines/current?platform=android")).toBe(true);
+  });
+
+  it("doctor and devices work with only TAPDANCE_API_KEY set and an empty home, and save no key", async () => {
+    const api = await routeApi({ "GET /me": { body: me() }, "GET /machines/current?platform=android": { body: { machine: null } } });
+    const dir = home();
+    const env = { TAPDANCE_HOME: dir, TAPDANCE_CLOUD_URL: api.url, TAPDANCE_PROVIDER: "cloud", TAPDANCE_API_KEY: KEY };
+    const r = await tapdance(["--json", "doctor"], env);
+    expect(r.code, r.stdout).toBe(0);
+    expect(checks(r.stdout)["cloud.login"]).toMatchObject({ status: "pass", detail: expect.stringContaining("using the key in TAPDANCE_API_KEY") });
+    const devices = await tapdance(["--json", "devices"], env);
+    expect(devices.code, devices.stdout).toBe(0);
+    expect(api.seen.every((s) => s.startsWith("GET "))).toBe(true);
+    expect(existsSync(join(dir, "credentials.json"))).toBe(false);
   });
 
   it("logout also removes this computer's cloud guard token and machine record, and nothing else", async () => {

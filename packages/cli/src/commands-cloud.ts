@@ -46,7 +46,7 @@ async function releaseCloudLease(opts: GlobalOptions, out: Output): Promise<stri
 export function registerCloudCommands(program: Command, globals: () => GlobalOptions): void {
   program
     .command("login")
-    .description("Sign in to Tapdance Cloud: check an API key with the service and save it in ~/.tapdance/credentials.json (mode 600). Prompts with hidden input; TAPDANCE_API_KEY is used when set")
+    .description("Sign in to Tapdance Cloud: check an API key with the service and save it in ~/.tapdance/credentials.json (mode 600). Prompts with hidden input. A key in TAPDANCE_API_KEY is checked and used as it is, never saved")
     .option("--key-stdin", "read the API key from stdin instead of prompting")
     .action(async (o: { keyStdin?: boolean }) => {
       const out = output(globals());
@@ -65,13 +65,21 @@ export function registerCloudCommands(program: Command, globals: () => GlobalOpt
         if (!/^[\x21-\x7e]+$/.test(apiKey)) throw new TapdanceError("USAGE", "That does not look like a Tapdance Cloud API key", { hint: "Copy the whole key from your Tapdance Cloud account, with nothing around it." });
         out.progress(`Checking the key with ${url}`);
         const me = await new CloudApi(url, apiKey, "run `tapdance login` again").me();
-        const file = await saveCredentials({ cloud: { apiKey, url } });
+        // A key from the environment is used where it is: only one typed or piped in is written to disk.
+        const file = !o.keyStdin && fromEnv ? undefined : await saveCredentials({ cloud: { apiKey, url } });
         const who = me.account.email ?? me.account.id ?? "your account";
         const balance = `${(me.balance_cents / 100).toFixed(2)} ${me.currency}`;
         if (me.low_balance) out.warn(`Your Tapdance Cloud balance is low${me.top_up_url ? `: top up at ${me.top_up_url}` : ""}.`);
         out.result(
-          { account: me.account, balanceCents: me.balance_cents, currency: me.currency, lowBalance: me.low_balance === true, ...(me.top_up_url ? { topUpUrl: me.top_up_url } : {}), url, saved: file },
-          () => [bold(green(`Logged in to Tapdance Cloud as ${who}.`)), `  balance: ${balance}`, `  key saved in ${file} (mode 600)`].join("\n"),
+          { account: me.account, balanceCents: me.balance_cents, currency: me.currency, lowBalance: me.low_balance === true, ...(me.top_up_url ? { topUpUrl: me.top_up_url } : {}), url, saved: file ?? false },
+          () =>
+            [
+              bold(green(`Logged in to Tapdance Cloud as ${who}.`)),
+              `  balance: ${balance}`,
+              ...(file
+                ? [`  key saved in ${file} (mode 600)`]
+                : ["  using the key in TAPDANCE_API_KEY; nothing saved on this computer", "  To save a key here, unset TAPDANCE_API_KEY and run `tapdance login`, or pipe one in with `tapdance login --key-stdin`."]),
+            ].join("\n"),
         );
       } catch (error) {
         process.exitCode = out.error(error);
