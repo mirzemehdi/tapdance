@@ -337,19 +337,24 @@ function cloudGuardError(error: unknown, endpoint: string): unknown {
   if (!(error instanceof TapdanceError)) return error;
   let message = error.message;
   let hint: string;
+  let code = error.code;
+  let retryable = error.retryable;
   if (error.code === "PROVIDER_UNREACHABLE" && NO_ANSWER.test(error.message)) {
     message = `The Tapdance Cloud machine at ${endpoint} is not reachable, so it is probably stopped (it stops when idle and when the balance runs out)`;
     hint = "`tapdance doctor` shows the machine and your balance; `tapdance device lease --platform android` starts it again.";
   } else if (error.code === "AUTH_FAILED") {
     hint = "Run `tapdance device lease --platform android` (if this session still holds a lease, `tapdance device release` first): the lease sends this computer's guard token to the Tapdance Cloud machine again, and makes a new one if the machine still refuses it after 90 s.";
-  } else if (error.code === "NO_CAPACITY" && /session\(s\) at a time/.test(error.message)) {
+  } else if ((error.code === "NO_CAPACITY" || error.code === "DEVICE_ERROR") && /session\(s\) at a time/.test(error.message)) {
+    // A lease reaches the guard through the device client, which hands its refusal on as a device error.
+    code = "NO_CAPACITY";
+    retryable = true;
     message = "The Tapdance Cloud machine runs one lease at a time, and another lease is still running on it";
     hint = "Release it in the session that holds it with `tapdance device release`, or wait until it ends, then lease again.";
   } else return error;
-  return new TapdanceError(error.code, message, {
+  return new TapdanceError(code, message, {
     hint,
     ...(error.details ? { details: error.details } : {}),
-    retryable: error.retryable,
+    retryable,
     ...(error.retryAfterMs !== undefined ? { retryAfterMs: error.retryAfterMs } : {}),
     cause: error,
   });

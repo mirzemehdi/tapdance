@@ -447,6 +447,13 @@ describe("a session lease this computer has no guard token for any more (mocked 
       retryAfterMs: 30_000,
     });
     expect(JSON.stringify(e)).not.toContain("policy.json");
+    // As a real machine's guard answered it through the device client (0.4.0): another code, not marked retryable.
+    lease.mockRejectedValueOnce(
+      new TapdanceError("DEVICE_ERROR", "lease failed: This worker allows 1 session(s) at a time; another lease is running (release it first, or the host owner raises limits.maxSessions in ~/.tapdance/worker/policy.json and restarts the guard)"),
+    );
+    const d = (await t.lease({ platform: "android", waitSeconds: 0, settleSeconds: 0 }).catch((x: unknown) => x)) as TapdanceError;
+    expect({ code: d.code, message: d.message, hint: d.hint, retryable: d.retryable }).toEqual({ code: "NO_CAPACITY", message: e.message, hint: e.hint, retryable: true });
+    expect(JSON.stringify(d)).not.toContain("policy.json");
     const other = new TapdanceError("NO_CAPACITY", "lease failed: no capacity", { hint: "Wait and lease again." });
     lease.mockRejectedValueOnce(other);
     await expect(t.lease({ platform: "android", waitSeconds: 0, settleSeconds: 0 })).rejects.toBe(other);
