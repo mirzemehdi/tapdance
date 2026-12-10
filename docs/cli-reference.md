@@ -136,8 +136,9 @@ every key.
 
 ### `login`, `logout`
 
-Tapdance Cloud API key on this computer. Unit-tested against a mock of the service only; not yet run
-against the real service.
+Tapdance Cloud API key on this computer. Unit-tested against a mock of the service; `login --key-stdin` and
+`logout` ran once against the service's code running locally with a real machine
+([evidence](testing/evidence/2026-12-10-tapdance-cloud-real-run.md)). The deployed service is not open.
 
 | Command | Meaning |
 | --- | --- |

@@ -156,7 +156,8 @@ Every error has a code, a message and a hint. `--json` shows them as `error.code
 
 - One run against a real Tapdance Cloud machine on 2026-12-10, with `tapdance-cli@0.4.0` from npm and
   the service's code running locally with its real Google Cloud driver: login, the first lease, device
-  use over public HTTPS, idle stop, a lease on a stopped machine, stop, delete and logout
+  use over public HTTPS, idle stop, a lease on a stopped machine, logout, and stop and delete through
+  the service's API (the CLI has no command for them)
   ([evidence](testing/evidence/2026-12-10-tapdance-cloud-real-run.md)).
 - Unit tests, against a mock of the API (a local HTTP server on `127.0.0.1`) and a fake worker
   guard: `packages/sdk/src/cloud/cloud.test.ts`, `packages/sdk/src/tapdance.test.ts`,
