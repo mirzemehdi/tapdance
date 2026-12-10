@@ -10,6 +10,11 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-10
+
+One fix to `scripts/host-setup.sh`, found when a new Tapdance Cloud machine's setup ended on a dropped
+download. The CLI, Simlock (0.6.0) and agent-device (0.21.36) are unchanged.
+
 ### Fixed
 
 - `scripts/host-setup.sh`: a download that fails (Node, the JDK, the Android tools, Caddy's key) is tried
