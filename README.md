@@ -163,7 +163,8 @@ has not run on a real account yet.
 
 **Tapdance Cloud (not open yet).** You don't need a machine of your own: after `tapdance login` and
 `tapdance init --mode cloud`, your agent gets Android phones on a machine Tapdance Cloud runs for your
-account. The client is built and unit-tested against a mock of the service only. See
+account. The client is built, unit-tested against a mock of the service, and ran once against a real
+Tapdance Cloud machine ([evidence](docs/testing/evidence/2026-12-10-tapdance-cloud-real-run.md)). See
 [Tapdance Cloud](docs/cloud.md).
 
 A machine other than the one your agent runs on is reached through [Tailscale](https://tailscale.com),
