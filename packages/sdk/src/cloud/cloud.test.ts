@@ -175,7 +175,7 @@ describe("Tapdance Cloud ensure hook (mocked API, fake guard)", () => {
 
   it("maps every error code of the API contract to a Tapdance error with a next step", async () => {
     const cases: Array<[number, Record<string, unknown>, string, RegExp, boolean]> = [
-      [401, { code: "unauthenticated", message: "bad key" }, "AUTH_FAILED", /`tapdance login`/, false],
+      [401, { code: "unauthenticated", message: "bad key" }, "AUTH_FAILED", /^Make a new key in your Tapdance Cloud account \(a key is shown only once\), then run `tapdance login`\. If TAPDANCE_API_KEY is set, put the new key there\.$/, false],
       [402, { code: "insufficient_credit", message: "Balance too low", top_up_url: "https://example.com/top-up" }, "FORBIDDEN", /Top up at https:\/\/example\.com\/top-up, then lease again/, false],
       [403, { code: "cloud_disabled", message: "off" }, "NOT_SUPPORTED", /`tapdance machine create`/, false],
       [403, { code: "account_suspended", message: "Suspended" }, "FORBIDDEN", /Contact Tapdance Cloud support/, false],

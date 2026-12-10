@@ -129,7 +129,7 @@ Every error has a code, a message and a hint. `--json` shows them as `error.code
 | What you see | What happened | What to do |
 | --- | --- | --- |
 | `AUTH_FAILED` "Not logged in to Tapdance Cloud" | No key is saved and `TAPDANCE_API_KEY` is not set. | Run `tapdance login`. |
-| `AUTH_FAILED` "Tapdance Cloud did not accept this API key: it is wrong or was revoked" | The key is mistyped, or it was revoked in your account. | Make a new key in your account, then run `tapdance login`. |
+| `AUTH_FAILED` "Tapdance Cloud did not accept this API key: it is wrong or was revoked" | The key is mistyped, or it was revoked in your account. | Make a new key in your account (a key is shown only once), then run `tapdance login`. If `TAPDANCE_API_KEY` is set, put the new key there: it is used before a saved key. |
 | `AUTH_FAILED` "Your Tapdance Cloud key was saved for …, but TAPDANCE_CLOUD_URL points at …" | The key is sent only to the URL it was checked against. | Unset `TAPDANCE_CLOUD_URL`, or run `tapdance login` again with it set if you trust that URL. |
 | `FORBIDDEN` with the hint "Top up at …, then lease again." | Your balance is below what a lease needs. | Top up at the address shown, then lease again. |
 | `LEASE_LOST` "The lease on … ended: the Tapdance Cloud machine is not running (stopped)" | The machine stopped during your session, for example because the balance ran out. Its device went with it. | Lease again. If the lease is refused, the error says why; `tapdance doctor` shows the balance and the machine. |
