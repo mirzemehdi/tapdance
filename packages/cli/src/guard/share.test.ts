@@ -475,6 +475,7 @@ describe("share links: opening a link (MOCKED Simlock, fake clock)", () => {
 
     // One generic message: the browser cannot tell the cases apart.
     expect(new Set(answers).size).toBe(1);
+    expect(JSON.parse(answers[0]!)).toEqual({ error: "This link is no longer valid." });
     expect(answers[0]).not.toMatch(/expired|revoked|unknown|spent|released/i);
 
     // The owner can: every refusal is in the audit log with its reason.
@@ -1248,8 +1249,14 @@ describe("share links: the audit log (MOCKED Simlock)", () => {
     const { cookie } = await t.open(made.secret);
     const spent = await t.open(made.secret);
     expect(spent.res.status).toBe(403);
+    // Whoever holds a live link's secret is told that the link is full. Nobody else learns anything:
+    // an unknown secret gets the plain answer, with no code.
+    expect(JSON.parse(spent.res.text)).toEqual({ error: "This link is no longer valid.", code: "spent" });
+    expect(spent.setCookie).toBeUndefined();
     const unknown = `tdv_${randomBytes(32).toString("base64url")}`;
-    await t.open(unknown);
+    const miss = await t.open(unknown);
+    expect(miss.res.status).toBe(403);
+    expect(JSON.parse(miss.res.text)).toEqual({ error: "This link is no longer valid." });
     const stream = await t.watch(cookie);
     await until(() => stream.text().length > 20);
     stream.stop();
@@ -1380,6 +1387,20 @@ const settle = () => new Promise((r) => setTimeout(r, 30));
 
 describe("share links: the page's script (MOCKED: a vm context with a stubbed document and fetch, no browser)", () => {
   const SECRET = `tdv_${"s".repeat(43)}`;
+
+  it("says that a link is full when the host answers so, and that it is no longer valid otherwise", async () => {
+    const refusedWith = async (body: unknown) => {
+      const page = runPage({ hash: `#s=${SECRET}`, answer: () => ({ status: 403, body }) });
+      await settle();
+      await page.click("open");
+      await settle();
+      expect(page.elements["open"]!.hidden).toBe(true);
+      expect(page.location.hash).toBe("");
+      return page.elements["banner"]!.textContent;
+    };
+    expect(await refusedWith({ error: "This link is no longer valid.", code: "spent" })).toBe("This link has already been opened in the number of browsers it allows. Ask for a new one.");
+    expect(await refusedWith({ error: "This link is no longer valid." })).toBe("This link is no longer valid. Ask for a new one.");
+  });
 
   it("a link with a secret is opened as that link, even when this browser already has a session", async () => {
     // Every request would succeed: an earlier link's session is still in this browser.

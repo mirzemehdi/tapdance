@@ -62,7 +62,11 @@ export const SHARE_HEADERS: Record<string, string> = {
   "Cross-Origin-Resource-Policy": "same-origin",
 };
 
-/** One message for every refused link: a browser cannot tell unknown from expired, spent or revoked. */
+/**
+ * One message for every refused link: a browser cannot tell unknown from expired or revoked. The one
+ * exception carries the code "spent" beside it: a link that is live and full, said only to a request
+ * that presented that link's own secret.
+ */
 const INVALID = "This link is no longer valid.";
 const ENDED = "This live view has ended.";
 
@@ -435,15 +439,15 @@ export function createShareLinks(deps: ShareDeps) {
     if (share) {
       // A secret that matches a live link is looked at before any limit on wrong ones, so nobody can
       // keep a link's holder out by sending junk. Its own refusals are not wrong guesses either.
-      const refuse = async (reason: string) => {
+      const refuse = async (reason: string, code?: "spent") => {
         await auditOnce(`open ${share.id} ${reason}`, { client: share.id, leaseId: share.leaseId, ...where, command: "share.open", decision: "deny", reason });
-        reply(res, 403, { error: INVALID });
+        reply(res, 403, code ? { error: INVALID, code } : { error: INVALID });
       };
       if (!sameOrigin(req)) return refuse("not a same-origin request from this host's page");
       if (hostOf(req) !== share.host) return refuse("wrong host");
       if (!(await alive(share, where))) return refuse(lateReason(share.gone ?? "expired"));
       // Counted and taken with no await in between, so two browsers cannot both take the last place.
-      if (share.used >= share.viewers) return refuse("spent");
+      if (share.used >= share.viewers) return refuse("spent", "spent");
       share.used++;
       const id = randomBytes(32).toString("base64url");
       share.sessions.push({ digest: hashSecret(id), replaced: [] });

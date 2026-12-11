@@ -188,7 +188,11 @@ async function start() {
       return;
     }
     history.replaceState(null, "", "/view/");
-    if (!r.ok) { finish("This link is no longer valid. Ask for a new one."); return; }
+    if (!r.ok) {
+      const refusal = await r.json().catch(() => null);
+      finish(refusal && refusal.code === "spent" ? "This link has already been opened in the number of browsers it allows. Ask for a new one." : "This link is no longer valid. Ask for a new one.");
+      return;
+    }
     openButton.hidden = true;
     await sameLink(r);
     live();

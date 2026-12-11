@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Command } from "commander";
-import { DEVICE_SETTINGS, LocalArtifactStore, MAX_LOG_LINES, cloudApiFor, createProfile, deleteProfile, editProfile, findAndroidSdk, listProfiles, TapdanceError, parseTarget, runKeepalive, toTapdanceError, withInstallHintFor, type DeviceInventory, type DeviceKey, type DeviceSettingName, type Platform } from "@tapdance/sdk";
+import { DEVICE_SETTINGS, LocalArtifactStore, MAX_LOG_LINES, cloudApiFor, createProfile, deleteProfile, editProfile, findAndroidSdk, listProfiles, TapdanceError, parseTarget, runKeepalive, toTapdanceError, withInstallHintFor, type ArtifactRef, type DeviceInventory, type DeviceKey, type DeviceSettingName, type Platform } from "@tapdance/sdk";
 import { leaseWithNotices, renderDevice, run, spawnKeepalive, type GlobalOptions } from "./context.js";
 import { bold, dim, green, red, table, yellow } from "./output.js";
 
@@ -922,7 +922,10 @@ export function registerDeviceCommands(program: Command, globals: () => GlobalOp
     .action(async () =>
       run(globals(), async (t, out) => {
         const r = await t.stopRecording();
-        out.result({ artifact: r }, () => [r.path, ...r.extra.map((e) => e.path)].join("\n"));
+        const note = recordingNote(r);
+        if (note) out.progress(note);
+        if (r.warning) out.warn(r.warning);
+        out.result({ artifact: r }, () => recordingText(r));
       }),
     );
 
@@ -950,10 +953,32 @@ export function registerDeviceCommands(program: Command, globals: () => GlobalOp
       run(globals(), async (t, out) => {
         const list = await t.listArtifacts();
         out.result({ artifacts: list, directory: t.artifacts.sessionDir(t.sessionId) }, () =>
-          list.length ? list.map((a) => `${a.createdAt}  ${LocalArtifactStore.describe(a)}\n  ${dim(a.path)}`).join("\n") : `none yet (${t.artifacts.sessionDir(t.sessionId)})`,
+          list.length ? artifactsText(list) : `none yet (${t.artifacts.sessionDir(t.sessionId)})`,
         );
       }),
     );
+}
+
+/** `record stop` on stdout: the paths alone, one per line, so a script can take them. */
+export function recordingText(r: { path: string; extra: Array<{ path: string }> }): string {
+  return [r.path, ...r.extra.map((e) => e.path)].join("\n");
+}
+
+/** `record stop` on stderr, for a recording that came back in several MP4 parts: that it is one recording, and how much video the parts hold. */
+export function recordingNote(r: { extra: unknown[]; capturedDurationMs?: number }): string | undefined {
+  if (r.extra.length === 0) return undefined;
+  return `1 recording in ${r.extra.length + 1} parts${r.capturedDurationMs ? `, ${Math.round(r.capturedDurationMs / 1000)} s of video` : ""}`;
+}
+
+/** `artifacts` in text: the further parts of a long recording go under their recording, not in rows of their own. */
+export function artifactsText(list: ArtifactRef[]): string {
+  return list
+    .filter((a) => !list.some((main) => main.id === a.partOf))
+    .map((a) => {
+      const parts = list.filter((p) => p.partOf === a.id);
+      return [`${a.createdAt}  ${LocalArtifactStore.describe(a)}${parts.length ? `, ${parts.length + 1} parts` : ""}`, ...[a, ...parts].map((p) => `  ${dim(p.path)}`)].join("\n");
+    })
+    .join("\n");
 }
 
 /** A warning line when --launch names another app than the one just installed. */
