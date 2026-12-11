@@ -1,6 +1,6 @@
 {
   "name": "@tapdance/cli",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Let your agent put your app through its paces. CLI and MCP server for Android emulators and iOS simulators.",
   "license": "MIT",
   "type": "module",
