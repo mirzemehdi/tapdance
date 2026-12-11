@@ -156,6 +156,7 @@ shows it.
 | `allow.physicalDevices` | `false` | Leasing phones enrolled with Simlock |
 | `allow.builds` | `false` | [Host builds](../guides/host-builds.md) from allow-listed repositories (`tapdance host builds enable`) |
 | `allow.artifacts` | `false` | Installs from CI (`tapdance host artifacts enable`); a token also needs `install` |
+| `allow.shareLinks` | `false` | [Share links](threat-model.md#share-links-tapdance-view---share): view-only pages at `/view/` for a lease's live screen (`tapdance view --share`). Needs `allow.streaming` too, and a token needs `streaming`. Not a token scope |
 | `limits.maxSessions` | `1` | Leases at once, enforced even when allocate requests arrive together |
 | `limits.maxLeaseMinutes` | `60` | Lease TTL cap |
 | `limits.maxUploadMB` | `512` | Upload size cap |
@@ -174,9 +175,15 @@ and `host up --idle-stop` commands write them.
   request. The local Simlock token never leaves the host.
 - **A device API, not a host API.** Only these routes exist: health, identity, status, catalog; your
   own leases (get, release, stream, input, events, exec, files, crash reports, app console output,
-  timed taps, and host builds and installs from CI when the owner turned them on); agent-device RPC, app
-  upload and artifact download; and the diagnostics of your own failed allocate (for 10 minutes).
-  Anything else is `404`.
+  timed taps, and host builds, installs from CI and share links when the owner turned them on);
+  agent-device RPC, app upload and artifact download; and the diagnostics of your own failed allocate
+  (for 10 minutes). Anything else is `404`.
+- **Share links apart from the device API** (`allow.shareLinks`, default `false`). With the switch on,
+  the guard also answers seven paths under `/view/` for people who hold a link a lease's owner made:
+  the page, its script and stylesheet, open, status, the stream and logout. They use a session cookie
+  that only those paths read; no `/v1` route reads cookies, and `/view/` refuses any request that
+  carries a token. With the switch off, every path under `/view/` is `404`
+  ([threat model](threat-model.md#share-links-tapdance-view---share)).
 - **Allowlisted agent-device commands**, grouped under policy switches: session (open/close),
   inspection, install, interaction, screenshots, recording, logs, `settings`, `perf`, `notifications`.
   `settings` passes only device settings (never the macOS host permissions `accessibility`,

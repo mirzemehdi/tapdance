@@ -53,6 +53,7 @@ describe("errors and redaction", () => {
 
   it.each([
     ["a worker-guard token", `guard tdg_${"a1B2".repeat(8)} done`],
+    ["a share link's secret", `Live view: https://m1.example.test/view/#s=tdv_${"c3D4-_".repeat(7)}x`],
     ["a JWT", "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0YXBkYW5jZSJ9.c2lnbmF0dXJlX3NpZ25hdHVyZQ ok"],
     ["an env-style private key", "ASC_PRIVATE_KEY_B64=LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0t"],
     ["the viewer key", `open http://127.0.0.1:9/#k=${"Zx9_".repeat(6)}`],
@@ -61,7 +62,7 @@ describe("errors and redaction", () => {
     ["an api key field", '{"apiKey":"sk-live-1234567890"}'],
     ["a key cut off before its BEGIN line", `${"QUJD".repeat(20)}\n-----END PRIVATE KEY-----`],
   ])("redacts %s", (_label, text) => {
-    const secret = /tdg_\S+|eyJ\S+|LS0t\S+|#k=\S+|slk_\S+|abcdefghijklmnop|sk-live-\d+|QUJD/.exec(text)![0];
+    const secret = /tdg_\S+|tdv_\S+|eyJ\S+|LS0t\S+|#k=\S+|slk_\S+|abcdefghijklmnop|sk-live-\d+|QUJD/.exec(text)![0];
     const out = redactSecrets(text);
     expect(out).toContain("[REDACTED]");
     expect(out).not.toContain(secret.replace(/^#k=/, ""));

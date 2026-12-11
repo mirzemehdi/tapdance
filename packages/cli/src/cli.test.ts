@@ -206,6 +206,119 @@ describe("tapdance CLI (built)", () => {
     expect(bad.stderr).toContain("--public-https");
   });
 
+  // MOCKED: only the script's policy step runs, against a scratch home (no Caddy, no guard, no root).
+  it("host-setup.sh --public-https turns on allow.shareLinks in the guard's policy and keeps the rest", () => {
+    const setup = readFileSync(join(root, "scripts/host-setup.sh"), "utf8");
+    const fn = /\npublic_https_share_links\(\) \{\n[\s\S]*?\n\}\n/.exec(setup)![0];
+    // It runs only in that mode, as the guard's account, before host up.
+    expect(setup).toContain('[[ -z "$PUBLIC_HTTPS" ]] || public_https_share_links\n');
+    expect(setup.indexOf("|| public_https_share_links\n")).toBeLessThan(setup.indexOf('RUN_HOST_UP=("${TAPDANCE[@]}" host up'));
+    const firstPolicy = /\npublic_https_first_policy\(\) \{\n[\s\S]*?\n\}\n/.exec(setup)![0];
+    const step = (home: string, call: string) =>
+      spawnSync("bash", ["-c", `set -euo pipefail; say() { printf '%s\\n' "$*" >&2; }; die() { say "error: $*"; exit 1; }\n${fn}\n${firstPolicy}\n${call}`], {
+        encoding: "utf8",
+        env: { PATH: process.env["PATH"] ?? "", HOME: home },
+      });
+    const run = (home: string) => step(home, "public_https_share_links");
+    const read = (home: string) => JSON.parse(readFileSync(join(home, ".tapdance", "worker", "policy.json"), "utf8")) as { allow: Record<string, boolean>; limits?: Record<string, number> };
+    const brokenHome = () => {
+      const home = mkdtempSync(join(tmpdir(), "td-share-policy-"));
+      mkdirSync(join(home, ".tapdance", "worker"), { recursive: true });
+      writeFileSync(join(home, ".tapdance", "worker", "policy.json"), "{ not json", { mode: 0o600 });
+      return home;
+    };
+    // No policy yet: the file holds the one switch, owner-only, and the guard fills in its defaults.
+    const fresh = mkdtempSync(join(tmpdir(), "td-share-policy-"));
+    const first = run(fresh);
+    expect(first.status).toBe(0);
+    expect(first.stderr).toContain("allow.shareLinks");
+    expect(read(fresh)).toEqual({ allow: { shareLinks: true } });
+    expect(statSync(join(fresh, ".tapdance", "worker", "policy.json")).mode & 0o077).toBe(0);
+    expect(statSync(join(fresh, ".tapdance", "worker")).mode & 0o077).toBe(0);
+    const shown = tapdance(["--json", "worker", "guard", "policy"], { TAPDANCE_HOME: join(fresh, ".tapdance") });
+    expect(JSON.parse(shown.stdout).policy.allow).toMatchObject({ shareLinks: true, streaming: true, artifacts: false, physicalDevices: false });
+    // Already on: nothing is written and nothing is said.
+    const again = run(fresh);
+    expect(again.status).toBe(0);
+    expect(again.stderr).toBe("");
+    // An existing policy keeps every other setting.
+    const kept = mkdtempSync(join(tmpdir(), "td-share-policy-"));
+    mkdirSync(join(kept, ".tapdance", "worker"), { recursive: true });
+    writeFileSync(join(kept, ".tapdance", "worker", "policy.json"), JSON.stringify({ allow: { streaming: true, files: false }, limits: { maxSessions: 2 } }), { mode: 0o600 });
+    expect(run(kept).status).toBe(0);
+    expect(read(kept)).toEqual({ allow: { streaming: true, files: false, shareLinks: true }, limits: { maxSessions: 2 } });
+    // An owner who wrote the switch off keeps it off: the file is left exactly as it was.
+    const off = mkdtempSync(join(tmpdir(), "td-share-policy-"));
+    mkdirSync(join(off, ".tapdance", "worker"), { recursive: true });
+    const written = JSON.stringify({ allow: { streaming: true, shareLinks: false } });
+    writeFileSync(join(off, ".tapdance", "worker", "policy.json"), written, { mode: 0o600 });
+    const untouched = run(off);
+    expect(untouched.status).toBe(0);
+    expect(readFileSync(join(off, ".tapdance", "worker", "policy.json"), "utf8")).toBe(written);
+    // And the setup says so, with the way to turn them on, instead of nothing.
+    const stays = /^share links stay off: .*$/m.exec(untouched.stderr)?.[0] ?? "";
+    expect(untouched.stderr.trim()).toBe(stays);
+    expect(stays).toContain("allow.shareLinks");
+    expect(stays).toContain(join(off, ".tapdance", "worker", "policy.json"));
+    expect(stays).toContain("set it to true");
+    expect(stays).toContain("systemctl --user restart tapdance-guard.service");
+    // The same for a policy file the CLI wrote itself, with every default, before this step ran.
+    const defaults = mkdtempSync(join(tmpdir(), "td-share-policy-"));
+    expect(tapdance(["--json", "worker", "guard", "policy"], { TAPDANCE_HOME: join(defaults, ".tapdance") }).code).toBe(0);
+    expect(read(defaults).allow["shareLinks"]).toBe(false);
+    const said = run(defaults);
+    expect(said.status).toBe(0);
+    expect(said.stderr).toContain("share links stay off: ");
+    expect(read(defaults).allow["shareLinks"]).toBe(false);
+
+    // That is why, on a new machine, the one-key file is written before the unit that runs the CLI
+    // (tapdance-guard-hashes.service) starts: the CLI then finds a policy and writes no default.
+    const system = /\npublic_https_system\(\) \{\n[\s\S]*?\n\}\n/.exec(setup)![0];
+    expect(system).toContain('  public_https_first_policy "$user"\n');
+    expect(system.indexOf('public_https_first_policy "$user"')).toBeLessThan(system.indexOf("systemctl enable tapdance-guard-hashes.service"));
+    expect(system.indexOf('public_https_first_policy "$user"')).toBeLessThan(system.indexOf("systemctl restart tapdance-guard-hashes.service"));
+    const early = mkdtempSync(join(tmpdir(), "td-share-policy-"));
+    const made = step(early, 'public_https_first_policy "$(id -un)"');
+    expect(made.status).toBe(0);
+    expect(made.stderr).toContain("allow.shareLinks");
+    expect(read(early)).toEqual({ allow: { shareLinks: true } });
+    expect(statSync(join(early, ".tapdance", "worker", "policy.json")).mode & 0o077).toBe(0);
+    expect(statSync(join(early, ".tapdance", "worker")).mode & 0o077).toBe(0);
+    expect(statSync(join(early, ".tapdance")).mode & 0o077).toBe(0);
+    // The CLI reads it, keeps the switch on, and the later step has nothing to do or say.
+    expect(JSON.parse(tapdance(["--json", "worker", "guard", "policy"], { TAPDANCE_HOME: join(early, ".tapdance") }).stdout).policy.allow).toMatchObject({ shareLinks: true, streaming: true });
+    const later = run(early);
+    expect(later.status).toBe(0);
+    expect(later.stderr).toBe("");
+    // A policy that is already there, whatever it says, is not touched by the early step.
+    for (const home of [off, brokenHome()]) {
+      const before = readFileSync(join(home, ".tapdance", "worker", "policy.json"), "utf8");
+      const skipped = step(home, 'public_https_first_policy "$(id -un)"');
+      expect(skipped.status).toBe(0);
+      expect(skipped.stderr).toBe("");
+      expect(readFileSync(join(home, ".tapdance", "worker", "policy.json"), "utf8")).toBe(before);
+    }
+    // A policy that is not JSON stops the setup and is left as it was.
+    const broken = brokenHome();
+    const failed = run(broken);
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toContain("allow.shareLinks");
+    expect(readFileSync(join(broken, ".tapdance", "worker", "policy.json"), "utf8")).toBe("{ not json");
+  });
+
+  it("view --share, --stop and --list: flags that do not go together are refused before anything else", () => {
+    const env = { TAPDANCE_PROVIDER: "self-hosted", TAPDANCE_ENDPOINT: "https://gw.example.com", TAPDANCE_TOKEN: "slk_testtesttest" };
+    for (const args of [["--share", "--stop"], ["--list", "--ttl", "5"], ["--share", "--viewers", "4"], ["--share", "--ttl", "0"], ["--stop", "--port", "8080"]]) {
+      const r = tapdance(["--json", "view", ...args], env);
+      expect(r.code, args.join(" ")).toBe(2);
+      expect(JSON.parse(r.stdout).error, args.join(" ")).toMatchObject({ code: "USAGE" });
+    }
+    // With no device leased there is nothing to share, list or stop.
+    for (const flag of ["--share", "--stop", "--list"]) {
+      expect(JSON.parse(tapdance(["--json", "view", flag], env).stdout).error, flag).toMatchObject({ code: "NO_ACTIVE_LEASE" });
+    }
+  });
+
   // #131: `ui inspect` prints refs like @e3~s1, and agents pass one as the argument.
   it("ui tap takes a ref as its argument and points other text at --text", () => {
     const env = { TAPDANCE_PROVIDER: "self-hosted", TAPDANCE_ENDPOINT: "https://gw.example.com", TAPDANCE_TOKEN: "slk_testtesttest" };

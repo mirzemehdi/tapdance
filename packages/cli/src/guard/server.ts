@@ -11,6 +11,7 @@ import { checkCiRequest, fetchCiApk, fetchCiApp, installRefusal, installRefusalH
 import { checkBuildRequest, checkTimedTaps, clearConsole, consolePaths, crashReportsDir, listCrashReports, playTouches, toFramebuffer, viewportFromConfig, type Orientation, parseExecStream, readConsole, readCrashReport, runBuild, type BuildRequest, type BuildSettings, type CommandRunner } from "@tapdance/provider-simlock";
 import { GuardTokens, audit, guardDir, scopedPolicy, type GuardPolicy, type GuardToken } from "./policy.js";
 import { execOf, filesOf, policyOff, routeOf, rpcOf, type FileRequest } from "./rules.js";
+import { createShareLinks } from "./share.js";
 import { HOST_STOP_COMMAND, describeHostStop, hostStopApplies, hostStopDecision, parseProcUptime, uptimeCapReached, uptimeCapRefusal } from "./host-stop.js";
 import { runCommand, type CommandRunner as HostCommandRunner } from "./service.js";
 
@@ -55,8 +56,12 @@ export interface GuardOptions {
   platform?: NodeJS.Platform;
   /** How often the cost guard checks, in ms (default 60 s). */
   hostStopIntervalMs?: number;
-  /** The clock the cost guard and the upload/artifact id expiry use (tests move it forward). */
+  /** The clock the cost guard, the upload/artifact id expiry and share links use (tests move it forward). */
   now?: () => number;
+  /** How often share links are checked against their limits, lease and owner token, in ms (default 2 s). */
+  shareSweepMs?: number;
+  /** How long Simlock has to start answering a share link's stream request, in ms (default 15 s). */
+  shareOpenTimeoutMs?: number;
 }
 
 /** Seconds since boot on Linux, from /proc/uptime. */
@@ -338,11 +343,44 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
         if (ended && !allocating.has(leaseId)) {
           owners.delete(leaseId);
           physicalLeases.delete(leaseId);
+          await shareLinks.endLease(leaseId, "lease ended");
         }
       }),
     );
     return owners.size;
   };
+
+  // ---------------------------------------------------------------- share links (allow.shareLinks)
+  // Both switches are the host owner's: a link shows the stream, so it needs `streaming` as well.
+  const shareLinks = createShareLinks({
+    enabled: hostPolicy.allow.shareLinks && hostPolicy.allow.streaming,
+    now,
+    audit: (entry) => audit(entry, env).catch(() => undefined),
+    ownerOf: (leaseId) => owners.get(leaseId),
+    ownerMayStream: async (tokenId) => {
+      const t = (await tokens.all()).find((x) => x.id === tokenId);
+      return t !== undefined && !t.revokedAt && Date.parse(t.expiresAt) > Date.now() && scopedPolicy(hostPolicy, t).allow.streaming;
+    },
+    leaseState: async (leaseId) => {
+      if (allocating.has(leaseId)) return "live";
+      // A Simlock that does not answer must not hold the next check up for long.
+      const signal = AbortSignal.timeout(Math.max(2000, options.shareSweepMs ?? 2000));
+      const r = await doFetch(`${upstream.baseUrl}/v1/leases/${leaseId}`, { headers: upstreamHeaders, signal }).catch(() => undefined);
+      if (r === undefined) return "unknown";
+      if (!r.ok) {
+        await r.body?.cancel().catch(() => undefined);
+        return r.status === 404 ? "over" : "unknown";
+      }
+      const body = (await r.json().catch(() => undefined)) as { lease?: { expiresAt?: unknown } } | null | undefined;
+      if (body === null || typeof body !== "object") return "unknown";
+      const expires = typeof body.lease?.expiresAt === "string" ? Date.parse(body.lease.expiresAt) : Number.NaN;
+      return Number.isFinite(expires) && expires <= Date.now() ? "over" : "live";
+    },
+    openStream: (leaseId, signal) => doFetch(`${upstream.baseUrl}/v1/leases/${leaseId}/stream`, { headers: upstreamHeaders, signal }),
+    sweepMs: options.shareSweepMs ?? 2000,
+    openTimeoutMs: options.shareOpenTimeoutMs ?? 15_000,
+    ...(options.log ? { log: options.log } : {}),
+  });
 
   /** Runs adb or simctl against a lease through the local Simlock (it puts the leased device in). */
   const execUpstream = async (leaseId: string, tool: "adb" | "simctl", args: string[]) => {
@@ -661,6 +699,9 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
     const decide = async (decision: "allow" | "deny", extra: { reason?: string; command?: string; leaseId?: string } = {}) =>
       audit({ client: token?.id, method, path: path.split("?")[0]!, decision, ...extra }, env).catch(() => undefined);
     try {
+      // Share links: their own handler with its own session, apart from every /v1 route below. It
+      // answers every path under /view itself, so a share session never reaches token-authenticated code.
+      if (path === "/view" || path.startsWith("/view/") || path.startsWith("/view?")) return await shareLinks.handle(req, res);
       const route = routeOf(method, path);
       if (!route.ok) {
         await decide("deny", { reason: route.reason });
@@ -713,6 +754,45 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
           if (owners.get(r.leaseId) !== token.id) {
             await decide("deny", { reason: "not this token's lease", leaseId: r.leaseId });
             return send(res, 404, "UNKNOWN_LEASE", "No such lease for this token");
+          }
+          if (r.action === "shares-create" || r.action === "shares-list" || r.action === "shares-revoke") {
+            // The owner's switch (not a token scope) and the token's streaming scope must both allow it.
+            if (!hostPolicy.allow.shareLinks) {
+              await decide("deny", { reason: "shareLinks off", leaseId: r.leaseId, command: "shares" });
+              return send(res, 403, "FORBIDDEN", policyOff("shareLinks", "Share links"));
+            }
+            if (!policy.allow.streaming) {
+              await decide("deny", { reason: "streaming off", leaseId: r.leaseId, command: "shares" });
+              return send(res, 403, "FORBIDDEN", policyOff("streaming", "Share links need the live stream, and it"));
+            }
+            if (r.action === "shares-list") {
+              await decide("allow", { command: "shares list", leaseId: r.leaseId });
+              return send200(res, { shares: await shareLinks.list(r.leaseId) });
+            }
+            if (r.action === "shares-revoke") {
+              await decide("allow", { command: "shares revoke", leaseId: r.leaseId });
+              return send200(res, { revoked: await shareLinks.endLease(r.leaseId, "owner request", { method, path: path.split("?")[0]! }) });
+            }
+            // A link shows the screen to whoever holds it. A person's own phone is not shared this way.
+            if (physicalLeases.has(r.leaseId)) {
+              await decide("deny", { reason: "physical device", leaseId: r.leaseId, command: "shares create" });
+              return send(res, 403, "FORBIDDEN", "Share links are for emulators and simulators, not for physical phones");
+            }
+            const raw = await readBody(req, 4 * 1024);
+            let asked: unknown;
+            try {
+              asked = raw ? JSON.parse(raw.toString("utf8")) : undefined;
+            } catch {
+              asked = undefined;
+            }
+            const made = await shareLinks.create(token.id, r.leaseId, req.headers.host ?? "", asked);
+            if (!made.ok) {
+              await decide("deny", { reason: made.reason, leaseId: r.leaseId, command: "shares create" });
+              return send(res, made.status, made.code, made.message);
+            }
+            await decide("allow", { command: `share.create ${made.share.id}`, leaseId: r.leaseId });
+            res.writeHead(201, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify({ share: made.share }));
+            return;
           }
           if (r.action === "build") {
             if (!policy.allow.builds) {
@@ -934,6 +1014,7 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
           if (r.action === "delete" && answer.ok) {
             owners.delete(r.leaseId);
             physicalLeases.delete(r.leaseId);
+            await shareLinks.endLease(r.leaseId, "lease released");
           }
           return;
         }
@@ -1007,6 +1088,7 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
               if (!granted) {
                 owners.delete(leaseId);
                 physicalLeases.delete(leaseId);
+                await shareLinks.endLease(leaseId, "lease ended");
                 rememberFailedAllocate(leaseId, token.id);
               }
             }
@@ -1043,6 +1125,7 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
           if (call.method === "lease.release") {
             owners.delete(call.leaseId!);
             physicalLeases.delete(call.leaseId!);
+            await shareLinks.endLease(call.leaseId!, "lease released");
           }
           return;
         }
@@ -1183,11 +1266,13 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
   return {
     server,
     url: `http://${hostPolicy.listen.host}:${port}`,
-    close: () => new Promise<void>((resolve) => {
+    close: async () => {
       if (stopTimer) clearInterval(stopTimer);
+      // Every share ends with the guard, and its open streams close now rather than holding the server open.
+      await shareLinks.close();
       wss.close();
-      server.close(() => resolve());
-    }),
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
   };
 }
 

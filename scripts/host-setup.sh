@@ -99,6 +99,9 @@
 #                        valid entry. Hashes that leave the list are not revoked. Run as root (a VM's
 #                        startup script, with --yes), it creates or uses the standard account `tapdance`,
 #                        does the root steps itself and runs the rest of the setup as that account.
+#                        It also turns on share links (allow.shareLinks in the guard's policy.json), which
+#                        `tapdance view --share` needs. A policy.json that already sets that switch, on
+#                        or off, is left as it is.
 #                        Not yet run on a real machine
 #
 # Settings: TAPDANCE_REPO (git URL; an SSH URL works for a private repository), TAPDANCE_REF (main),
@@ -824,6 +827,7 @@ public_https_system() {
     say "Caddy serves https://$PUBLIC_HTTPS (its certificate comes once DNS points here and ports 80 and 443 are open)"
     return 0
   fi
+  public_https_first_policy "$user"
   as_root mkdir -p "$(dirname "$GUARD_SYNC")"
   as_root install -m 755 "$TMP/guard-hashes-sync.sh" "$GUARD_SYNC"
   as_root install -m 644 "$TMP/tapdance-guard-hashes.service" "$GUARD_SYNC_UNIT"
@@ -831,6 +835,51 @@ public_https_system() {
   as_root systemctl enable tapdance-guard-hashes.service
   as_root systemctl restart tapdance-guard-hashes.service
   say "Caddy serves https://$PUBLIC_HTTPS (its certificate comes once DNS points here and ports 80 and 443 are open); tapdance-guard-hashes.service trusts token hashes from instance metadata"
+}
+
+# $1: the account the guard runs as. Gives it a policy.json that holds the one switch, only when it
+# has no policy.json yet. Called before tapdance-guard-hashes.service starts: that unit runs the CLI
+# as soon as it is installed, and the CLI's first read of a missing policy writes one with every
+# default, allow.shareLinks false among them, which public_https_share_links then leaves off.
+public_https_first_policy() {
+  local user="$1" dir as=()
+  if [[ "$(id -un)" == "$user" ]]; then
+    dir="${TAPDANCE_HOME:-$HOME/.tapdance}/worker"
+  else
+    dir="$(getent passwd "$user" | cut -d: -f6)/.tapdance/worker"
+    as=(runuser -u "$user" --)
+  fi
+  [[ ! -e "$dir/policy.json" ]] || return 0
+  "${as[@]+"${as[@]}"}" sh -c 'umask 077; mkdir -p "$1" && [ ! -e "$1/policy.json" ] && printf "{\n  \"allow\": {\n    \"shareLinks\": true\n  }\n}\n" > "$1/policy.json"' sh "$dir" \
+    || die "could not write $dir/policy.json"
+  say "turned on share links (allow.shareLinks in $dir/policy.json)"
+}
+
+# Share links (`tapdance view --share`) need the https name this mode gives the guard, so this mode
+# turns the owner's switch on: allow.shareLinks in the guard's policy. Only when the policy does not
+# set it yet: a policy that says false keeps false, and the setup says so. Run as the guard's account,
+# before host up starts the guard; a guard that is already running reads it at its next restart.
+public_https_share_links() {
+  local dir="${TAPDANCE_HOME:-$HOME/.tapdance}/worker" rc=0
+  ( umask 077; mkdir -p "$dir" )
+  node -e '
+    const fs = require("fs"), path = process.argv[1];
+    const policy = fs.existsSync(path) ? JSON.parse(fs.readFileSync(path, "utf8")) : {};
+    if (policy === null || typeof policy !== "object" || Array.isArray(policy)) throw new Error("not a JSON object");
+    if (policy.allow && policy.allow.shareLinks === true) process.exit(3);
+    // Written, and not on: it stays as it is, whoever wrote it.
+    if (policy.allow && policy.allow.shareLinks !== undefined) process.exit(4);
+    policy.allow = { ...(policy.allow || {}), shareLinks: true };
+    const tmp = path + "." + process.pid + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(policy, null, 2) + "\n", { mode: 0o600 });
+    fs.renameSync(tmp, path);
+  ' "$dir/policy.json" || rc=$?
+  case "$rc" in
+    0) say "turned on share links (allow.shareLinks in $dir/policy.json); a guard that is already running uses it after its next restart" ;;
+    3) ;;
+    4) say "share links stay off: allow.shareLinks is set, and not to true, in $dir/policy.json, and this setup leaves it as it is. To turn share links on, set it to true in that file; a guard that is already running then needs a restart: systemctl --user restart tapdance-guard.service" ;;
+    *) die "could not turn on allow.shareLinks in $dir/policy.json: fix or remove that file, then run this again" ;;
+  esac
 }
 
 # --public-https as root (a cloud VM's startup script: no terminal, no sudo prompt). The root steps
@@ -1061,6 +1110,7 @@ linux_user_manager() {
 linux_user_manager
 # --public-https: Caddy and the metadata unit (nothing to do when the root steps already put them there).
 [[ -z "$PUBLIC_HTTPS" ]] || public_https_system "$(id -un)"
+[[ -z "$PUBLIC_HTTPS" ]] || public_https_share_links
 
 # exec replaces this shell, so the EXIT trap never runs: remove the scratch folder first.
 rm -rf "$TMP"; trap - EXIT
