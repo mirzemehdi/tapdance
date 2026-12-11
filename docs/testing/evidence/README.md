@@ -32,6 +32,7 @@ the runbooks link here instead of repeating it.
 | 2026-11-09 | [byoc-self-run](2026-11-09-byoc-self-run.md) | `tapdance machine` on a real Google Cloud account (create, destroy, auto mode) and a Scaleway Mac mini (`--server-id`); #153 on 0.2.1 for Android and iOS; the guard fix against forged installs. |
 | 2026-11-09 | [machine-auto-issues](2026-11-09-machine-auto-issues.md) | Auto mode on 0.3.0 from a Linux VPS: the output behind #167, #168 and #169 (open issues; their tests are marked `it.fails`). |
 | 2026-12-10 | [tapdance-cloud-real-run](2026-12-10-tapdance-cloud-real-run.md) | The Tapdance Cloud client (`tapdance-cli@0.4.0`) on a real Tapdance Cloud machine, with the service's code running locally: first lease, device use over public HTTPS, idle stop, restart, stop, delete; two setup faults found and fixed on the service side. |
+| 2026-12-11 | [feedback-first-note](2026-12-11-feedback-first-note.md) | `tapdance feedback` with `tapdance-cli@0.5.0` from npm: the default refusal, then one note accepted by the deployed Tapdance Cloud service; the other refusals only against a development copy. |
 
 ## File names
 
