@@ -10,6 +10,11 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-11
+
+Opt-in feedback: a new command, a new MCP tool and a new config key, all off until the user turns them
+on. Simlock (0.6.0), agent-device (0.21.36) and `scripts/host-setup.sh` are unchanged.
+
 ### Added
 
 - Opt-in feedback, off by default. `tapdance feedback --sentiment <sentiment> --message <text>
