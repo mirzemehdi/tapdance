@@ -43,6 +43,7 @@ export const STEP_ARGS = {
   install_app: z.object({ path: z.string().min(1).max(4096), app_id: appId.optional() }).strict(),
   launch_app: z.object({ app_id: appId, relaunch: z.boolean().optional(), url: z.string().url().max(2048).optional() }).strict(),
   stop_app: z.object({ app_id: appId }).strict(),
+  clear_app_data: z.object({ app_id: appId }).strict(),
   tap: z.object({ text: text.optional(), id: text.optional(), ref: ref.optional(), selector: selector.optional(), x: coordinate.optional(), y: coordinate.optional() }).strict(),
   type_text: z.object({ text: z.string().max(5000), into_ref: ref.optional(), into_text: text.optional(), into_id: text.optional() }).strict(),
   swipe: z
@@ -200,7 +201,7 @@ export function validateScenario(value: unknown, source = "scenario"): Scenario 
   if (parsed.success) return parsed.data;
   const issues = parsed.error.issues.map((i) => (i.path.length ? `${issuePath(i.path)}: ${i.message}` : i.message));
   throw new TapdanceError("USAGE", `Invalid scenario ${source}: ${issues.slice(0, 5).join("; ")}${issues.length > 5 ? ` (+${issues.length - 5} more)` : ""}`, {
-    hint: "See docs/scenarios.md for the format, the step types and their arguments.",
+    hint: "See https://github.com/mirzemehdi/tapdance/blob/main/docs/scenarios.md for the format, the step types and their arguments.",
     details: { issues },
   });
 }
@@ -278,6 +279,8 @@ export interface RunScenarioOptions {
   file?: string;
   /** Turns an app path from the scenario into the path to install; default: resolved against the file's folder. */
   resolvePath?: (path: string) => string;
+  /** Tapdance Cloud: how long the scenario's own lease may wait for the machine (`LeaseOptions.machineWaitSeconds`); the lease's default when absent. */
+  machineWaitSeconds?: number;
 }
 
 const WAITING: ReadonlySet<StepAction> = new Set(["wait_for", "expect_visible", "expect_not_visible", "sleep"]);
@@ -314,6 +317,7 @@ export function describeStep(step: ScenarioStep): string {
       return `install_app ${basename(step.args.path)}`;
     case "launch_app":
     case "stop_app":
+    case "clear_app_data":
     case "expect_app":
       return `${step.action} ${step.args.app_id}`;
     case "tap":
@@ -394,6 +398,9 @@ async function runStep(ctx: RunContext, step: ScenarioStep, index: number, name:
       return undefined;
     case "stop_app":
       await t.stopApp(step.args.app_id);
+      return undefined;
+    case "clear_app_data":
+      await t.device({ kind: "clear-app-data", appId: step.args.app_id });
       return undefined;
     case "tap":
       await t.tap(parseTarget(step.args));
@@ -538,6 +545,7 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
       ...(d.device ? { device: d.device } : {}),
       ...(d.os_version ? { osVersion: d.os_version } : {}),
       ...(d.image_tag ? { imageTag: d.image_tag } : {}),
+      ...(options.machineWaitSeconds !== undefined ? { machineWaitSeconds: options.machineWaitSeconds } : {}),
     });
     leased = !r.reused;
   }

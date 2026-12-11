@@ -45,7 +45,7 @@ import {
 import { runDeviceOperation } from "./device-operations.js";
 import { fromAgentDeviceError, readerHint, STALE_CLAIM_REASON, withRefusalAppId } from "./agent-device-errors.js";
 import { readApkManifest } from "./apk-manifest.js";
-import { releaseStaleDeviceClaims } from "./stale-claims.js";
+import { agentDeviceCli, releaseStaleDeviceClaims } from "./stale-claims.js";
 import { crashReportsDir, listCrashReports, readCrashReport, summarizeCrash } from "./crash-reports.js";
 import { clearConsole, consolePaths, readConsole } from "./console-capture.js";
 import { parseIosLinkLog, type OpenedLink } from "./links.js";
@@ -167,7 +167,7 @@ export class SimlockProvider implements DeviceProvider {
   constructor(
     readonly connection: SimlockConnection,
     readonly options: SimlockProviderOptions = {},
-    fetchImpl: typeof fetch = fetch,
+    private readonly fetchImpl: typeof fetch = fetch,
   ) {
     this.http = new SimlockHttp(connection.baseUrl, connection.token, fetchImpl);
     if (options.iosBackend === "axe") this.axe = new AxeBackend(options.axePath);
@@ -325,6 +325,25 @@ export class SimlockProvider implements DeviceProvider {
           status: same ? "pass" : "warn",
           detail: `${status.daemon.version} (${status.daemon.mode ?? "?"} mode); Tapdance is tested with ${TESTED_SIMLOCK_VERSION}`,
           ...(same ? {} : { fix: `Run Simlock ${TESTED_SIMLOCK_VERSION} on the gateway and every worker: each release talks only to its own protocol version.` }),
+        });
+      }
+      // agent-device's own /health, which Simlock proxies and a worker guard passes, names its version
+      // (behind a gateway: one worker's). No answer or no version there: no row.
+      const hostAgentDevice = await this.fetchImpl(`${this.connection.baseUrl}/v1/agent-device/health`, { headers: this.http.authHeaders(), signal: AbortSignal.timeout(15_000) })
+        .then(async (r) => ((await r.json()) as { version?: unknown }).version)
+        .catch(() => undefined);
+      const ownAgentDevice = await Promise.resolve()
+        .then(() => readFile(join(agentDeviceCli(), "..", "..", "package.json"), "utf8"))
+        .then((text) => (JSON.parse(text) as { version?: unknown }).version)
+        .catch(() => undefined);
+      // The host's answer is printed, so only one that reads as a version is taken.
+      if (typeof hostAgentDevice === "string" && /^\d+\.\d+\.\d+[0-9A-Za-z.+-]{0,32}$/.test(hostAgentDevice) && typeof ownAgentDevice === "string" && hostAgentDevice !== ownAgentDevice) {
+        checks.push({
+          id: "simlock.agent-device.version",
+          title: "agent-device version",
+          status: "warn",
+          detail: `the host runs agent-device ${hostAgentDevice}, this computer ${ownAgentDevice}`,
+          fix: "Update Tapdance on the side with the older agent-device (on the host, then run `tapdance worker restart`), so both run the same version.",
         });
       }
       // One row per worker behind a gateway, from its status (no operator token needed).
@@ -1902,7 +1921,9 @@ export function actionResult(result: unknown, fallback: string): ActionResult {
   const out: ActionResult = { ok: true, message: asText(r["message"]) ?? fallback };
   if (typeof r["x"] === "number" && typeof r["y"] === "number") out.point = { x: r["x"], y: r["y"] };
   const settle = asRecord(r["settle"]);
-  if (settle["diff"] !== undefined) out.changes = summarizeDiff(settle["diff"]);
+  // The settled snapshot's generation: refs listed from it are pinned the way inspect pins its own.
+  const generation = typeof settle["refsGeneration"] === "number" && Number.isInteger(settle["refsGeneration"]) ? settle["refsGeneration"] : undefined;
+  if (settle["diff"] !== undefined) out.changes = summarizeDiff(settle["diff"], generation);
   const hints: string[] = [];
   const warnings: string[] = [];
   const surface = asRecord(settle["surfaceChange"] ?? asRecord(r["evidence"])["surfaceChange"]);
@@ -1938,7 +1959,7 @@ export function actionResult(result: unknown, fallback: string): ActionResult {
         const ref = asText(entry["ref"]);
         if (!ref) return undefined;
         const label = asText(entry["label"]);
-        return `@${ref.replace(/^@/, "")} [${asText(entry["role"]) ?? "element"}]${label ? ` "${label}"` : ""}`;
+        return `${pinRef({ ref: `@${ref.replace(/^@/, "")}`, role: "element" }, generation).ref} [${asText(entry["role"]) ?? "element"}]${label ? ` "${label}"` : ""}`;
       })
       .filter((line): line is string => line !== undefined);
     if (still.length > 0) out.stillOnScreen = still.slice(0, MAX_DIFF_LINES);
@@ -2007,9 +2028,11 @@ const MAX_DIFF_LINES = 30;
 /**
  * agent-device's settle diff, flattened to short lines an agent can read cheaply:
  * `+ @e7 [text-field] "Email"` for what appeared, `- …` for what went away. Additions come first
- * because they hold the refs the next action needs.
+ * because they hold the refs the next action needs. With a `generation`, those refs are pinned to
+ * it (`@e7~s4`), as inspect prints them; a removed line names an element of the screen that was
+ * replaced, so its ref is left alone.
  */
-export function summarizeDiff(diff: unknown): string[] {
+export function summarizeDiff(diff: unknown, generation?: number): string[] {
   let entries: unknown[] = [];
   if (typeof diff === "string") entries = diff.split("\n").filter(Boolean);
   else if (Array.isArray(diff)) entries = diff;
@@ -2023,7 +2046,8 @@ export function summarizeDiff(diff: unknown): string[] {
     const mark = e.kind === "added" ? "+" : e.kind === "removed" ? "-" : "=";
     return { added: e.kind === "added", text: `${mark} ${e.text ?? JSON.stringify(d)}` };
   };
-  const mapped = entries.map(line);
+  const pin = (text: string): string => text.replace(/@e\d+(?=\s|$)/, (ref) => pinRef({ ref, role: "element" }, generation).ref);
+  const mapped = entries.map(line).map((l) => (l.added ? { ...l, text: pin(l.text) } : l));
   const ordered = [...mapped.filter((l) => l.added), ...mapped.filter((l) => !l.added)].map((l) => l.text);
   if (ordered.length <= MAX_DIFF_LINES) return ordered;
   return [...ordered.slice(0, MAX_DIFF_LINES), `… ${ordered.length - MAX_DIFF_LINES} more changes; call inspect for the full screen`];

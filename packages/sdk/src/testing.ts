@@ -27,6 +27,8 @@ export class FakeProvider implements DeviceProvider {
   screen: ScreenInspection = { app: "com.example.app", elements: [{ ref: "@e1", role: "button", label: "Sign in" }], truncated: false, warnings: [] };
   /** When set, waitFor answers from this text instead of always finding it. */
   visibleText: string[] | undefined;
+  /** When true, a start is refused while a recording is open, as agent-device does after a stop that failed. */
+  refuseStartWhileRecording = false;
 
   private note(method: string, ...args: unknown[]): void {
     this.calls.push({ method, args });
@@ -161,6 +163,9 @@ export class FakeProvider implements DeviceProvider {
   async startRecording(handle: LeaseHandle, outPath: string) {
     this.failIfArmed("startRecording");
     this.check(handle);
+    if (this.refuseStartWhileRecording && this.recordings.has(handle.leaseId)) {
+      throw new TapdanceError("USAGE", "start recording failed: recording already in progress", { details: { action: "start recording", backendCode: "INVALID_ARGS" } });
+    }
     this.note("startRecording", outPath);
     // 2 KiB of stand-in video, so callers that size the file see real bytes.
     await writeFile(outPath, Buffer.alloc(2048, 1));

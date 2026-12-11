@@ -134,6 +134,22 @@ describe("action results", () => {
     expect(r.hint).toBe("Dismiss the keyboard");
   });
 
+  it("pins the refs of new and still-on-screen elements to the settled snapshot, as inspect prints them", () => {
+    const r = actionResult(
+      {
+        settle: {
+          refsGeneration: 4,
+          diff: { lines: [{ kind: "removed", text: "@e4 [alert] \"Saved\"" }, { kind: "added", text: "@e7 [button] \"Next\"", ref: "e7" }] },
+          tail: [{ ref: "e9", role: "button", label: "Done" }, { ref: "e10", role: "cell" }],
+        },
+      },
+      "Tapped",
+    );
+    // The removed line names an element of the replaced screen: its ref stays as agent-device wrote it.
+    expect(r.changes).toEqual(['+ @e7~s4 [button] "Next"', '- @e4 [alert] "Saved"']);
+    expect(r.stillOnScreen).toEqual(['@e9~s4 [button] "Done"', "@e10~s4 [cell]"]);
+  });
+
   it("flags a fill that could not be confirmed", () => {
     const r = actionResult({ text: "a@b.co", verification: "unconfirmed", requested: "a@b.co", before: "", after: "ab.co", target: {} }, "Filled");
     expect(r).toMatchObject({ typed: "unconfirmed", fieldNow: "ab.co", warning: expect.stringMatching(/ab\.co/) });
@@ -729,6 +745,31 @@ describe("tap sequence (#42)", () => {
     const r = await runDeviceOperation({ client: {} as never, scope: {}, exec: exec as never, local: true }, handle, { kind: "tap-sequence", steps: [{ t: 0, x: 1, y: 1 }, { t: 480, x: 2, y: 2 }] });
     expect(r.ok).toBe(true);
     expect((r.data as { steps: Array<{ actualMs: number; driftMs: number }> }).steps.map((s) => s.driftMs)).toEqual([1.2, 1.5]);
+  });
+});
+
+describe("device file paths", () => {
+  it("accepts one subfolder under an allowed folder and nothing that could leave it or reach the shell", async () => {
+    const { android } = await import("./device-commands.js");
+    expect(android.pullShared("/sdcard/Download/reports/a.json").args).toEqual(["shell", "base64", "'/sdcard/Download/reports/a.json'"]);
+    expect(android.pullSandbox("com.example", "files/exports/a.json").args).toEqual(["shell", "run-as", "com.example", "base64", "files/exports/a.json"]);
+    const refused = ["a/b/c.json", "../a.json", "./a.json", ".../a.json", "/a.json", "reports/", "reports/..", "-x/a.json", "a;b/c.json", "a b/c.json", "$(id)/c.json", "`id`/c.json", "a\nb/c.json", "a\0b/c.json", "reports/a.json\n"];
+    for (const rest of refused) {
+      expect(() => android.pullShared(`/sdcard/Download/${rest}`), JSON.stringify(rest)).toThrow();
+      expect(() => android.pullSandbox("com.example", `files/${rest}`), JSON.stringify(rest)).toThrow();
+    }
+  });
+  it("refuses an app-sandbox name the unquoted device shell would split, and says which characters are allowed", async () => {
+    const { android } = await import("./device-commands.js");
+    for (const relative of ["files/a b", "files/a(b)", "files/sub/a b"]) {
+      expect(() => android.pullSandbox("com.example", relative), relative).toThrow(/letters, digits and _ \. \+ -/);
+      expect(() => android.pushSandbox("com.example", relative, "YQ=="), relative).toThrow(/letters, digits and _ \. \+ -/);
+    }
+    expect(android.pullSandbox("com.example", "files/a-b_c.1+2.json").args).toEqual(["shell", "run-as", "com.example", "base64", "files/a-b_c.1+2.json"]);
+    expect(android.pushSandbox("com.example", "files/exports/a.json", "YQ==").args).toEqual(["shell", "run-as", "com.example", "sh", "-c", "'base64 -d > files/exports/a.json'"]);
+    // Shared storage is single-quoted, so a space and parentheses stay allowed there.
+    expect(android.pullShared("/sdcard/Download/a b (1).png").args).toEqual(["shell", "base64", "'/sdcard/Download/a b (1).png'"]);
+    expect(android.pushShared("/sdcard/Download/a b (1).png", "YQ==").args).toEqual(["shell", "base64 -d > '/sdcard/Download/a b (1).png'"]);
   });
 });
 
@@ -1585,7 +1626,7 @@ describe("launch right after clear_app_data (#107, MOCKED agent-device client an
 // Mocked transport: a gateway answering an agent token (no operator token), like Simlock 0.5.0's
 // agent-role /v1/status, which lists its workers with capabilities and capacity but without leases.
 describe("doctor on a gateway with an agent token", () => {
-  function gateway(workers: unknown[]) {
+  function gateway(workers: unknown[], agentDeviceHealth: unknown = {}) {
     const calls: string[] = [];
     const fetchImpl = (async (url: string) => {
       const path = new URL(url).pathname;
@@ -1599,7 +1640,9 @@ describe("doctor on a gateway with an agent token", () => {
               ? { leases: [], devices: [], daemon: { mode: "gateway", version: "0.5.0" }, capacity: { android: { limit: 2, running: 0 }, ios: { limit: 1, running: 0 } }, workers }
               : path === "/v1/catalog"
                 ? { platforms: [{ platform: "android", models: ["Pixel 8"], osVersions: ["35"] }, { platform: "ios", models: ["iPhone 17"], runtimes: ["26.1"] }] }
-                : {};
+                : path === "/v1/agent-device/health"
+                  ? agentDeviceHealth
+                  : {};
       return new Response(JSON.stringify(body), { status: path === "/v1/workers" ? 403 : 200, headers: { "Content-Type": "application/json" } });
     }) as unknown as typeof fetch;
     const provider = new SimlockProvider({ kind: "remote", baseUrl: "https://gw.tail.ts.net", token: "t", tenant: "x", runId: "r", clientId: "c" } as never, {}, fetchImpl);
@@ -1646,5 +1689,21 @@ describe("doctor on a gateway with an agent token", () => {
     const { provider } = gateway([{ id: "w1", label: "n2", connection: "connected", capabilities: [{ name: "agent-device", state: "disabled" }] }]);
     const checks = await provider.doctor();
     expect(checks.find((c) => c.id === "simlock.agent-device")?.status).toBe("fail");
+  });
+
+  it("warns, never fails, when the host's agent-device (its /health through Simlock) is not this computer's version", async () => {
+    const health = (version: string) => ({ ok: true, service: "agent-device-daemon", version, rpcProtocolVersion: 2 });
+    const row = async (answer: unknown) => (await gateway([], answer).provider.doctor()).find((c) => c.id === "simlock.agent-device.version");
+    const other = await row(health("0.0.1"));
+    expect(other).toMatchObject({ status: "warn", detail: expect.stringMatching(/^the host runs agent-device 0\.0\.1, this computer \d+\.\d+\.\d+$/), fix: expect.stringContaining("older") });
+    // The same version, or a /health that names none (agent-device not running): no row.
+    const mine = /this computer (.+)$/.exec(other?.detail ?? "")?.[1] ?? "";
+    expect(await row(health(mine))).toBeUndefined();
+    expect(await row({ ok: false, error: "agent-device is starting" })).toBeUndefined();
+    // The host's answer is printed only when it reads as a version: no escape sequence, no megabyte of text.
+    expect(await row(health("0.0.1\u001b[2J\u001b[31m"))).toBeUndefined();
+    expect(await row(health("9".repeat(1_000_000)))).toBeUndefined();
+    expect(await row(health(`0.0.1-${"a".repeat(40)}`))).toBeUndefined();
+    expect(await row(health("0.0.1-beta.2+build"))).toMatchObject({ detail: expect.stringContaining("agent-device 0.0.1-beta.2+build,") });
   });
 });
