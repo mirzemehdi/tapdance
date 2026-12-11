@@ -10,6 +10,52 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-11
+
+Fixes from the first run of the deployed Tapdance Cloud service, view-only share links for the live
+viewer, and a patch for long Android recordings. Simlock (0.6.0) is unchanged. agent-device stays at
+0.21.36 with one more patch. `scripts/host-setup.sh` gains one step for `--public-https` hosts.
+
+### Added
+
+- `tapdance view --share [--ttl <minutes>] [--viewers <n>]` prints a view-only link to the leased
+  device's live screen, served by the worker guard on the device's host; `tapdance view --list` and
+  `tapdance view --stop` show and revoke links. The guard serves it only when `allow.shareLinks` is
+  `true` in the worker policy (default `false`). `scripts/host-setup.sh --public-https` turns it on for
+  a host with no policy file yet and never changes an existing value. Unit-tested only; not yet opened
+  in a browser through a real host ([threat model](docs/security/threat-model.md)).
+- `tapdance device release --stop-machine` (Tapdance Cloud): stops the account's machine after the
+  release. It is not stopped while another lease is visible from this computer (warning, exit 4).
+- Scenario step `clear_app_data`. `tapdance run --help` lists the step types and shows an example.
+- `tapdance device pull` and `push` accept one subfolder under the shared and sandbox folders.
+- `tapdance doctor` on Tapdance Cloud asks a running machine about the recorded lease, and warns when
+  the host's agent-device version differs from this computer's.
+
+### Changed
+
+- Tapdance Cloud: `tapdance device lease` and `tapdance run` wait up to 10 minutes for a new machine
+  in one call. The MCP tool and the SDK keep 120 seconds by default (`machineWaitSeconds`). The
+  notice now says how long this call waited.
+- `tapdance ui tap` prints the refs of added and still-on-screen elements pinned to the snapshot they
+  came from (`@e7~s4`).
+- `tapdance report` removes more: emails, the home path, the user and host names in any case, and
+  the worker label. The Tapdance Cloud account, balance and machine address are left out. The footer
+  says that IP addresses and other computers' names are not removed.
+- File names for the app sandbox in `device pull` and `push` are limited to `[A-Za-z0-9_.+-]`.
+- The MCP tool `inspect_screen` returns single-line JSON. Clearer wording for `install_app` and the
+  clipboard tools.
+- `tapdance view` prints this computer's real `user@host` in its ssh hint.
+
+### Fixed
+
+- A recording whose stop failed is no longer forgotten: a later `tapdance record stop` reaches the
+  device, and `tapdance record start` stops the old recording once and tries again.
+- agent-device patch: an Android recording longer than one chunk could fail at the chunk change or
+  at the stop, because the wait for the on-device recorder treated a process that was already gone
+  as an error. Tested against a mocked device only; until it has run on a device, keep Android
+  recordings under about 2.5 minutes ([troubleshooting](docs/troubleshooting.md)).
+- A tap with `--settle-ms` on a disabled element returns a warning instead of only "same screen".
+
 ## [0.5.0] - 2026-12-11
 
 Opt-in feedback: a new command, a new MCP tool and a new config key, all off until the user turns them
