@@ -84,17 +84,23 @@ user config or `TAPDANCE_PROVIDER` already chooses `cloud`. Connect targets and 
    its address. A stopped machine is started instead, which is quicker. In the one real run so far, a
    new machine gave out its first device 6 min 53 s after the first lease call, and a stopped one
    after 86 s.
-3. While the machine is on its way, the lease asks again as often as the service says, for up to about
+3. While the machine is on its way, the lease asks again as often as the service says.
+   `tapdance device lease` waits up to 10 minutes (longer when `--wait` is longer), so a new machine
+   is ready within one call. `tapdance run` waits the same 10 minutes when the scenario leases its own device. The MCP tools
+   `lease_device` and `run_scenario` and the SDK (unless `machineWaitSeconds` is given) wait up to about
    two minutes. If the machine is still not ready, the lease fails with a retryable
    `PROVIDER_UNAVAILABLE` that shows how far it got ("still creating (installing, 40%)"). Lease again a
-   minute later; your agent does this on its own.
+   minute later; your agent does this on its own. When a call waited, the lease says for how long
+   ("this call waited 53 s for the Android machine"): that is this call only, not the time since the
+   first one.
 4. When the machine is ready, Tapdance checks that its guard accepts this computer's token. A new
    token can take a moment to reach the machine, so a refusal is retried for up to 90 seconds. Then the
    lease goes ahead like on any other host.
 
 Later leases send the same token hash and use the machine as it is. `tapdance doctor`,
 `tapdance devices` and `tapdance workers` only read the machine's state (GET calls): they never
-create or start it. Before the machine is ready, `devices` and `workers`
+create or start it. When the machine is running and this session has a lease on record, `doctor` also
+asks the machine whether it still has that lease, and warns when it has ended or is not listed. When the machine says the lease has ended, the record of it on this computer is forgotten, as `device status` does. Before the machine is ready, `devices` and `workers`
 say that the first Android lease starts it. Once it is ready, `workers` lists it as the one worker,
 from its guard's status (no operator token is needed).
 
@@ -112,6 +118,14 @@ The guard token is made on this computer. The Tapdance Cloud API only ever gets 
 service cannot use it. The token itself goes only to the worker guard on your machine, over HTTPS, as
 the key for device calls. The token lasts 7 days. A new one replaces it a day before it expires, or when the machine
 still refuses it 90 seconds after the service said the machine was ready.
+
+The machine stops on its own when no device has been leased for a while, and is billed until then.
+To stop it at once, release with `tapdance device release --stop-machine`: the lease is released,
+then the service is asked to stop the machine (`POST /machines/stop`). The machine belongs to the
+account, so stopping it ends every session's device on it. The command does not stop it when it can
+see another lease from this computer; leases from other computers are not visible to it, so stop only
+when nothing else uses the machine. When the stop is refused or fails, the release has still happened
+and the exit code is 4. The next lease starts the machine again. `logout` does not stop the machine.
 
 `tapdance logout` first releases this session's lease on the machine, if it holds one, and stops its
 background keepalive. When the machine cannot be reached, the lease is forgotten on this computer and

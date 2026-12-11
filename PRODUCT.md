@@ -89,6 +89,7 @@ phase by phase (§19).
 | C-07 | `init` offers: local device, self-hosted remote worker, Tapdance Cloud. | W7 |
 | C-08 | `login` checks a Tapdance Cloud API key with the service and saves it in the credentials file (mode 600); `logout` removes it. The key is never printed. | W7 |
 | C-09 | `feedback` sends one short note (a sentiment, a message, an optional feature and context, and the Tapdance version) to Tapdance Cloud for the logged-in account. Off by default: nothing is sent until `feedback.enabled` is `true` in the user config, and a project file cannot turn it on. A note that looks like it holds a secret or an email address is refused, never cleaned and sent. | C |
+| C-10 | `device release --stop-machine` (Tapdance Cloud only): after the release, asks the service to stop the account's machine now instead of leaving it to stop when idle. `device lease` and `run` on Tapdance Cloud wait for a machine that is being created or started for 10 minutes (`device lease` longer when `--wait` is longer), so a first lease is one call; the MCP tools and the SDK default keep the 2-minute wait of M-08. | C |
 
 ## 6. MCP server
 

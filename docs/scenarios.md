@@ -91,6 +91,7 @@ Any step may also have:
 | `install_app` | `path`, `app_id?` | The app installed. Relative paths are relative to the scenario file. |
 | `launch_app` | `app_id`, `relaunch?`, `url?` | The app launched. |
 | `stop_app` | `app_id` | The app stopped. |
+| `clear_app_data` | `app_id` | The app's data was cleared (first-launch state). Launch the app again afterwards. |
 | `tap` | exactly one of `text`, `id`, `ref`, `selector`, or `x` and `y` | The tap went through. |
 | `type_text` | `text`, at most one of `into_text`, `into_id`, `into_ref` | The text was typed, and the field read it back when the backend can tell. |
 | `swipe` | `direction` (`up`, `down`, `left`, `right`) with `amount?`, `until_text?`; or all of `from_x`, `from_y`, `to_x`, `to_y` | The swipe went through. |
@@ -183,7 +184,8 @@ account.
 
 Scenario files have no variables or `${…}` substitution: what is in the file is what is typed. Use a
 test-only account, or have your script write the file just before it runs. To start signed out, begin
-with `clear_app_data` (and on iOS a `set_device_setting` step with `reset-keychain`).
+with `clear_app_data`. On iOS the keychain is shared by every app and there is no step for it: run
+`tapdance device setting reset-keychain` before the scenario.
 
 ## The report and evidence
 
