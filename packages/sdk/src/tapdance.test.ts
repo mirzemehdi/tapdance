@@ -59,7 +59,7 @@ describe("Tapdance session scoping", () => {
     const said = '"Continue" is disabled; the tap had no effect';
     expect(await t.tap({ kind: "text", text: "Continue" }, { settleMs: 100 })).toMatchObject({ screenChanged: false, warning: said });
     expect((await t.tap({ kind: "id", id: "continue" }, { settleMs: 100 })).warning).toBe(said);
-    // A ref is pinned to the snapshot it came from, so it is not matched against the screen read before the tap.
+    // A ref is pinned to the snapshot it came from: the screen is not read before the tap, so there is nothing to match it against.
     expect((await t.tap({ kind: "ref", ref: "e1" }, { settleMs: 100 })).warning).toBeUndefined();
     // Several elements match: which one was tapped is not known.
     expect((await t.tap({ kind: "text", text: "Skip" }, { settleMs: 100 })).warning).toBeUndefined();
@@ -85,6 +85,109 @@ describe("Tapdance session scoping", () => {
     const moved = await t.tap({ kind: "text", text: "Continue" }, { settleMs: 100 });
     expect(moved.screenChanged).toBe(true);
     expect(moved.warning).toBeUndefined();
+  });
+
+  // MOCKED (FakeProvider): the label sits on a child of the disabled control, as some apps build their buttons.
+  it("a settled tap on the one element it names inside a disabled element says so", async () => {
+    const { t, provider } = await setup();
+    await t.lease({ platform: "android" });
+    provider.screen = {
+      ...provider.screen,
+      elements: [
+        { ref: "@e1", role: "group", depth: 2 },
+        { ref: "@e2", role: "button", enabled: false, depth: 3 },
+        { ref: "@e3", role: "text", label: "That’s us", depth: 4 },
+        { ref: "@e4", role: "button", depth: 3 },
+        { ref: "@e5", role: "text", label: "Back", depth: 4 },
+      ],
+    };
+    // Worded apart from an element that is disabled itself: a touch can still reach a child of a disabled container.
+    expect((await t.tap({ kind: "text", text: "That’s us" }, { settleMs: 100 })).warning).toBe('"That’s us" is inside a disabled element; the tap had no effect');
+    // An enabled parent after a disabled sibling of that parent: not disabled.
+    expect((await t.tap({ kind: "text", text: "Back" }, { settleMs: 100 })).warning).toBeUndefined();
+  });
+
+  // MOCKED (FakeProvider made to count snapshots the way agent-device does): every read starts a new ref
+  // generation, and a ref of an older generation is refused.
+  describe("refs and a settled tap", () => {
+    async function counting() {
+      const { t, provider } = await setup();
+      await t.lease({ platform: "android" });
+      const state = { generation: 0 };
+      const inspect = provider.inspect.bind(provider);
+      provider.inspect = async (handle) => {
+        state.generation += 1;
+        const screen = await inspect(handle);
+        return { ...screen, elements: screen.elements.map((e) => ({ ...e, ref: `${e.ref}~s${state.generation}` })) };
+      };
+      return { t, provider, state };
+    }
+
+    it("does not read the screen before a tap by ref, so a ref from the latest inspect is still good", async () => {
+      const { t, provider, state } = await counting();
+      const tap = provider.tap.bind(provider);
+      provider.tap = async (handle, target) => {
+        if (target.kind === "ref" && !target.ref.endsWith(`~s${state.generation}`)) throw new TapdanceError("ELEMENT_NOT_FOUND", "Ref was minted from a superseded snapshot generation");
+        return tap(handle, target);
+      };
+      const ref = (await t.inspect()).elements[0]!.ref;
+      // The fake's tap lists an added element: that is how a tap by ref is known to have changed the screen.
+      await expect(t.tap({ kind: "ref", ref }, { settleMs: 100 })).resolves.toMatchObject({ ok: true, screenChanged: true, screen: ["Sign in"] });
+      // A change list of unchanged lines only, and the same screen before and after the settle: no change.
+      provider.tap = async () => ({ ok: true, message: "Tapped", changes: ['= @e1 [button] "Sign in"'] });
+      expect((await t.tap({ kind: "ref", ref: (await t.inspect()).elements[0]!.ref }, { settleMs: 100 })).screenChanged).toBe(false);
+      // Text targets still read the screen before the tap.
+      const reads = state.generation;
+      await t.tap({ kind: "text", text: "Sign in" }, { settleMs: 100 });
+      expect(state.generation).toBe(reads + 2);
+    });
+
+    it("pins the refs of the tap's change list to the last read, when that read has the same element", async () => {
+      const { t, provider, state } = await counting();
+      provider.tap = async () => ({
+        ok: true,
+        message: "Tapped",
+        changes: ['+ @e1~s4 [button] "Sign in"', '+ @e1~s4 [button] "Sign up"', '+ @e9~s4 [text] "Gone"', '- @e3 [text] "Old"'],
+        stillOnScreen: ['@e1~s4 [button] "Sign in"', "@e1~s4 [button]"],
+      });
+      const result = await t.tap({ kind: "text", text: "Sign in" }, { settleMs: 100 });
+      const now = `@e1~s${state.generation}`;
+      expect(now).not.toBe("@e1~s4");
+      // Another label, a ref the last read does not have, and a removed line are left as they came.
+      expect(result.changes).toEqual([`+ ${now} [button] "Sign in"`, '+ @e1~s4 [button] "Sign up"', '+ @e9~s4 [text] "Gone"', '- @e3 [text] "Old"']);
+      expect(result.stillOnScreen).toEqual([`${now} [button] "Sign in"`, "@e1~s4 [button]"]);
+    });
+
+    it("leaves a line's ref alone when the last read has several elements with that role and label", async () => {
+      const { t, provider, state } = await counting();
+      const button = (ref: string, label: string) => ({ ref, role: "button", label });
+      provider.screen = { ...provider.screen, elements: [button("@e1", "Delete"), button("@e2", "Delete"), button("@e3", "Done")] };
+      provider.tap = async () => ({ ok: true, message: "Tapped", changes: ['+ @e1~s4 [button] "Delete"', '+ @e2~s4 [button] "Done"', '+ @e3~s4 [button] "Done"'] });
+      const result = await t.tap({ kind: "text", text: "Done" }, { settleMs: 100 });
+      // Two "Delete" rows: the list may have shifted, and which row the line meant is not known. "Done"
+      // is on screen once, as @e3: the line that called it @e2 is left alone too.
+      expect(result.changes).toEqual(['+ @e1~s4 [button] "Delete"', '+ @e2~s4 [button] "Done"', `+ @e3~s${state.generation} [button] "Done"`]);
+    });
+
+    it("reads the screen before the tap wherever the tap gives no change list, so a tap that navigates at once is seen", async () => {
+      const { t, provider, state } = await counting();
+      // A bare ref, a tap with the settle step off and an injected tap: none of them comes back with a change list.
+      const cases = [
+        { ref: "e1", options: {} },
+        { ref: "e1~s1", options: { settle: false } },
+        { ref: "e1~s1", options: { inject: true } },
+      ];
+      for (const { ref, options } of cases) {
+        provider.screen = { ...provider.screen, elements: [{ ref: "@e1", role: "button", label: "Sign in" }] };
+        provider.tap = async () => {
+          provider.screen = { ...provider.screen, elements: [{ ref: "@e1", role: "text", label: "Welcome" }] };
+          return { ok: true, message: "Tapped" };
+        };
+        const reads = state.generation;
+        expect(await t.tap({ kind: "ref", ref }, { settleMs: 100, ...options }), JSON.stringify({ ref, options })).toMatchObject({ screenChanged: true, screen: ["Welcome"] });
+        expect(state.generation, ref).toBe(reads + 2);
+      }
+    });
   });
 
   it("allows one lease per session", async () => {
@@ -187,6 +290,34 @@ describe("Tapdance session scoping", () => {
     expect(stopped.kind).toBe("recording");
     expect(stopped.bytes).toBeGreaterThan(0);
     await expect(t.stopRecording()).rejects.toMatchObject({ code: "USAGE" });
+  });
+
+  // MOCKED (FakeProvider): its stop answers as agent-device does for a long Android recording, in three MP4 files.
+  it("a recording that came back in several parts is one recording with its parts linked", async () => {
+    const { t, provider } = await setup();
+    await t.lease({ platform: "android" });
+    const stop = provider.stopRecording.bind(provider);
+    const partsOf = (path: string) => [2, 3].map((n) => path.replace(/\.mp4$/, `.part-00${n}.mp4`));
+    provider.stopRecording = (async (handle: LeaseHandle) => {
+      const stopped = await stop(handle);
+      const extraPaths = partsOf(stopped.path);
+      for (const p of extraPaths) await writeFile(p, Buffer.alloc(1024, 1));
+      return { ...stopped, extraPaths, durationMs: 553_000, capturedDurationMs: 519_900, warning: "ends at the last frame it encoded" };
+    }) as typeof provider.stopRecording;
+    const started = await t.startRecording();
+    const stopped = await t.stopRecording();
+    expect(stopped).toMatchObject({ kind: "recording", path: started.path, durationMs: 553_000, capturedDurationMs: 519_900, warning: "ends at the last frame it encoded" });
+    expect(stopped.partOf).toBeUndefined();
+    expect(stopped.extra.map((e) => ({ path: e.path, partOf: e.partOf }))).toEqual(partsOf(started.path).map((path) => ({ path, partOf: stopped.id })));
+    // The same when the release stops it.
+    await t.startRecording();
+    const released = await t.release();
+    const [main, ...parts] = released.artifacts;
+    expect(main).toMatchObject({ kind: "recording", note: "stopped at release" });
+    expect(parts.map((a) => a.partOf)).toEqual([main!.id, main!.id]);
+    const listed = (await t.listArtifacts()).filter((a) => a.kind === "recording");
+    expect(listed.filter((a) => a.partOf === undefined)).toHaveLength(2);
+    expect(listed.filter((a) => a.partOf !== undefined)).toHaveLength(4);
   });
 
   it("release while recording keeps the video as an artifact", async () => {

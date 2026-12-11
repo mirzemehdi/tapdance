@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BACKEND_SYNTAX, fromAgentDeviceError, installRefusalHint, repoKeyPath } from "@tapdance/provider-simlock";
 import { parseScenario } from "@tapdance/sdk";
+import { artifactsText, recordingNote, recordingText } from "./commands-device.js";
 
 const cli = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 const root = fileURLToPath(new URL("../../..", import.meta.url));
@@ -317,6 +318,10 @@ describe("tapdance CLI (built)", () => {
     for (const flag of ["--share", "--stop", "--list"]) {
       expect(JSON.parse(tapdance(["--json", "view", flag], env).stdout).error, flag).toMatchObject({ code: "NO_ACTIVE_LEASE" });
     }
+  });
+
+  it("view --help says how long a share link may last", () => {
+    expect(tapdance(["view", "--help"]).stdout.replace(/\s+/g, " ")).toContain("with --share: how long the link works in minutes, 1 to 240 (default 30; it also ends with the lease)");
   });
 
   // #131: `ui inspect` prints refs like @e3~s1, and agents pass one as the argument.
@@ -675,6 +680,41 @@ describe("tapdance CLI (built)", () => {
     expect(stale.status, stale.stderr).toBe(0);
     expect({ undocumented, missingTools, missingKeys }).toEqual({ undocumented: [], missingTools: [], missingKeys: [] });
   }, 300_000);
+});
+
+// Text only: the artifacts are made up, no recording ran.
+describe("a recording in several MP4 parts, in text", () => {
+  const at = "2026-12-11T19:46:28.721Z";
+  const ref = (id: string, path: string, more: object = {}) => ({ id, kind: "recording" as const, path, bytes: 2048, createdAt: at, sessionId: "s", ...more });
+  const main = ref("art_main", "/a/rec.mp4");
+  const parts = [2, 3, 4].map((n) => ref(`art_p${n}`, `/a/rec.part-00${n}.mp4`, { note: "continuation chunk", partOf: "art_main" }));
+
+  it("record stop prints the paths alone on stdout, as it always did, and says the rest on stderr", () => {
+    const long = { ...main, extra: parts, durationMs: 553_000, capturedDurationMs: 519_900, warning: "This video ends at the last frame it encoded." };
+    // stdout: one path per line, flush left, nothing else (`f=$(tapdance record stop)`).
+    expect(recordingText(long).split("\n")).toEqual(["/a/rec.mp4", "/a/rec.part-002.mp4", "/a/rec.part-003.mp4", "/a/rec.part-004.mp4"]);
+    expect(recordingText({ ...main, extra: [], durationMs: 9_500, capturedDurationMs: 9_400 })).toBe("/a/rec.mp4");
+    // stderr: one line for a recording in several parts; nothing for a single file.
+    expect(recordingNote(long)).toBe("1 recording in 4 parts, 520 s of video");
+    expect(recordingNote({ ...main, extra: parts })).toBe("1 recording in 4 parts");
+    expect(recordingNote({ ...main, extra: [], durationMs: 9_500, capturedDurationMs: 9_400 })).toBeUndefined();
+  });
+
+  it("artifacts lists the parts under their recording, not as recordings of their own", () => {
+    const shot = { ...ref("art_shot", "/a/shot.png"), kind: "screenshot" as const };
+    const orphan = ref("art_orphan", "/a/old.part-002.mp4", { partOf: "art_gone" });
+    expect(artifactsText([shot, main, ...parts, orphan]).split("\n")).toEqual([
+      `${at}  screenshot shot.png (2.0 KiB)`,
+      "  /a/shot.png",
+      `${at}  recording rec.mp4 (2.0 KiB), 4 parts`,
+      "  /a/rec.mp4",
+      "  /a/rec.part-002.mp4",
+      "  /a/rec.part-003.mp4",
+      "  /a/rec.part-004.mp4",
+      `${at}  recording old.part-002.mp4 (2.0 KiB)`,
+      "  /a/old.part-002.mp4",
+    ]);
+  });
 });
 
 describe("repository URL", () => {

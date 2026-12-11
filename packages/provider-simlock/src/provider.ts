@@ -1167,6 +1167,12 @@ export class SimlockProvider implements DeviceProvider {
         ...this.scope(handle),
       } as never)) as unknown as { message?: string; x?: number; y?: number; settle?: { diff?: unknown } };
       out = actionResult(result, `Tapped ${describe(target)}`);
+      // A ref with no generation cannot be told from an old one: it taps whatever has that number now.
+      if (target.kind === "ref" && !target.ref.includes("~s")) {
+        const ref = `@${target.ref.replace(/^@/, "")}`;
+        const bare = `${ref} has no snapshot suffix, so it was matched on the current screen. A ref as inspect prints it (${ref}~s…) is refused once the screen has changed.`;
+        out.warning = out.warning ? `${out.warning} ${bare}` : bare;
+      }
     } catch (error) {
       const mapped = fromAgentDeviceError(error, `tap ${describe(target)}`);
       // agent-device refuses a target "occluded" by the keyboard even when the target is one of the
@@ -1599,7 +1605,7 @@ export class SimlockProvider implements DeviceProvider {
     }
   }
 
-  async stopRecording(handle: LeaseHandle, token?: Record<string, unknown>): Promise<{ path: string; durationMs?: number; extraPaths: string[] }> {
+  async stopRecording(handle: LeaseHandle, token?: Record<string, unknown>): Promise<{ path: string; durationMs?: number; capturedDurationMs?: number; warning?: string; extraPaths: string[] }> {
     if (token?.["backend"] === "axe" && typeof token["pid"] === "number" && this.axe) {
       const path = typeof token["path"] === "string" ? token["path"] : undefined;
       const stopped = await this.axe.stopRecording(token["pid"], path ?? "");
@@ -1609,11 +1615,18 @@ export class SimlockProvider implements DeviceProvider {
       const result = (await this.agentClient(handle).recording.record({ action: "stop", ...this.scope(handle) } as never)) as {
         outPath: string;
         durationMs?: number;
+        capturedDurationMs?: number;
         chunks?: Array<{ path: string }>;
         warning?: string;
       };
       const extra = (result.chunks ?? []).map((c) => c.path).filter((p) => p !== result.outPath);
-      return { path: result.outPath, ...(result.durationMs ? { durationMs: result.durationMs } : {}), extraPaths: extra };
+      return {
+        path: result.outPath,
+        ...(result.durationMs ? { durationMs: result.durationMs } : {}),
+        ...(result.capturedDurationMs ? { capturedDurationMs: result.capturedDurationMs } : {}),
+        ...(result.warning ? { warning: result.warning } : {}),
+        extraPaths: extra,
+      };
     } catch (error) {
       // agent-device gives a remote artifact download 90 s in all; a long recording over a slow link
       // takes longer, and the file would be lost. Fetch the same artifact with more time (#51).

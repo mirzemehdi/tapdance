@@ -111,7 +111,8 @@ export interface DeviceProvider {
   screenshot(handle: LeaseHandle, outPath: string): Promise<{ path: string; width?: number; height?: number }>;
   /** `token` is whatever the provider needs to stop this recording from another process; it is stored with the session. */
   startRecording(handle: LeaseHandle, outPath: string): Promise<{ path: string; token?: Record<string, unknown> }>;
-  stopRecording(handle: LeaseHandle, token?: Record<string, unknown>): Promise<{ path: string; durationMs?: number; extraPaths: string[] }>;
+  /** `durationMs` is how long the recording ran, `capturedDurationMs` how much video the files hold; `extraPaths` are the further parts of a long recording. */
+  stopRecording(handle: LeaseHandle, token?: Record<string, unknown>): Promise<{ path: string; durationMs?: number; capturedDurationMs?: number; warning?: string; extraPaths: string[] }>;
 
   /**
    * The last `lines` log lines. With a `filter`, the last `lines` lines that pass it, searched across

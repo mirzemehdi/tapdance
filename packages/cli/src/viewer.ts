@@ -30,7 +30,7 @@ export function registerViewerCommand(program: Command, globals: () => GlobalOpt
     .option("--allow-host <name>", "another name the page may be opened by (repeatable); this machine's Tailscale names are allowed already", (v: string, prev: string[] = []) => [...prev, v])
     .option("--tailscale", "serve the page over https on this machine's tailnet name (tailscale serve), for live video; needs HTTPS Certificates on the tailnet")
     .option("--share", "instead of a local viewer: print a view-only link served by the device's host, for someone else to watch (the host's owner must allow share links)")
-    .option("--ttl <minutes>", "with --share: how long the link works (default 30; it also ends with the lease)")
+    .option("--ttl <minutes>", "with --share: how long the link works in minutes, 1 to 240 (default 30; it also ends with the lease)")
     .option("--viewers <n>", "with --share: how many browsers may open the link, 1 to 3 (default 1)")
     .option("--stop", "revoke every share link of this session's device and close their viewers")
     .option("--list", "list this session's share links and who opened them")

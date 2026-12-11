@@ -802,7 +802,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "stop_recording",
     title: "Stop screen recording",
-    description: "Stop the recording and download the MP4 to this machine. Returns the artifact path.",
+    description: "Stop the recording and download the MP4 to this machine. Returns the artifact path. A long Android recording comes as several MP4 parts: the artifact is the first, `extra` lists the others in order; they are not joined. capturedDurationMs is how much video they hold.",
     input: z.object({}).strict(),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     run: async (t) => json({ artifact: await t.stopRecording() }),

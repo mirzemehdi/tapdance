@@ -386,12 +386,16 @@ notification permission, so on emulator images, which allow it). Other Android s
 
 - `push`: Android shared storage (media-scanned) or a debuggable app's sandbox, up to 24 MB; iOS Photos,
   `--to files` (the Files app's On My iPhone, which every app's document picker sees: use it for import
-  tests), or an app's Documents (a remote simulator needs a worker guard).
+  tests), or an app's Documents (a remote simulator needs a worker guard). On Android `push` does not
+  create folders: a subfolder must exist already (launch the app so that it creates it), or the push
+  fails with `USAGE` "the folder <folder> does not exist in <app id>'s sandbox".
 - `pull`: Android shared storage (`/sdcard/Download/…` and the other media folders) or `--app` with
   `--path`, the file in the folder itself or one subfolder down (`/sdcard/Download/reports/a.json`,
   `files/exports/a.json`), no deeper (with `--app`, a name has only letters, digits and `_`, `.`, `+`,
   `-`: no space or parentheses); iOS `--app` with `--path` inside its container, or
-  `--files <name>` from On My iPhone (remote: through a worker guard). Saved as an artifact.
+  `--files <name>` from On My iPhone (remote: through a worker guard). Saved as an artifact. On
+  Android a file that is not there fails with `USAGE` "<path> does not exist in <app id>'s sandbox"
+  (shared storage: "… does not exist on the device").
 - `notifications`: `list` (Android), `open`/`close` the shade (Android) or Notification Center (iOS: a
   swipe from the top-left edge; with the app killed the session switches to SpringBoard, which draws
   it, so `ui inspect --all` reads the notifications), `post` a shell notification (Android) or, with
@@ -502,7 +506,7 @@ tapdance ui key   <back|home|enter|dismiss_keyboard|app_switcher>
 ```
 
 **Targets.** `tap` and `type` take exactly one target: `--text` (visible text or accessibility label),
-`--id` (accessibility identifier or Android resource id), `--ref` (from `ui inspect`, e.g. `@e7`),
+`--id` (accessibility identifier or Android resource id), `--ref` (from `ui inspect`, e.g. `@e7~s4`),
 `--selector` (an [agent-device](https://github.com/callstack/agent-device) selector such as
 `role="button" label="Next"`), or `--x` and `--y` together as a fallback. Zero or two targets is a
 `USAGE` error. With the AXe iOS backend, selectors are `NOT_SUPPORTED`.
@@ -510,7 +514,7 @@ tapdance ui key   <back|home|enter|dismiss_keyboard|app_switcher>
 | Command | Notes |
 | --- | --- |
 | `ui inspect` | `--app <id>` switches to that app as it is (no relaunch) and reads it: on iOS every read brings the session's app to the front, so after a link-out use `--app com.apple.mobilesafari`, and for the Home Screen `--app com.apple.springboard`; later reads stay on it until you launch your app. Elements with ref, role, label, value, identifier and state (`[checked]`, `[unchecked]`, `[selected]`, `[focused]`, `[expanded]`), in the default view and with `--all`. `--all` includes non-interactive elements; `--compact` leaves out unlabelled containers (the bulk of a Compose or SwiftUI tree); `--bounds` prints each element's `(x,y w×h)` in pixels, for coordinate taps on canvases (`--json` always includes them as `rect`). `--system` (Android) reads every window with `uiautomator dump` (it stops agent-device's snapshot helper first, which holds the one UiAutomation connection; the next normal inspect starts it again) instead: what the normal view misses, such as a Chrome Custom Tab (a `browser: <url>` note shows its address bar) or a system picker. Its refs are `@u<n>` and cannot be tapped; tap `--x`/`--y` at the centre of the bounds, or `--text … --inject`. On Android the header names the app whose elements are on screen: when none belong to the session's app (the launcher after Back), it names that app instead and a note says the session's app is not in front. On Android, when the automation helper cannot read the screen, Tapdance retries (0.5, 1, 2 s) and then reads a uiautomator dump, with a warning that its refs cannot be tapped. |
-| `ui tap` | A ref from `ui inspect` may be the argument (`ui tap @e3`, the same as `--ref @e3`); other text there is refused with a pointer to `--text`. Waits for the UI to settle and lists what changed. `--no-settle` skips that. With `--settle-ms`, a tap that leaves the screen unchanged on a disabled element (the one element named by `--text` or `--id`) adds the warning `"<label>" is disabled; the tap had no effect`. `--settle-ms <ms>` also waits up to that long for the UI to come to rest (a tap that auto-advances to the next screen after an animation) and prints `screen changed: <its first labels>` or `same screen`. On Android system screens that ignore the automation helper's touches (the file picker `DocumentsUI`, the share sheet), a settled tap that changed nothing is repeated once as a raw `input tap` and says so. `--inject` (Android) taps with a raw input event at the element's centre from the start. On iOS, a tap on a switch row that changed nothing is repeated at the row's toggle (the row's centre is its label). A `--text` target that is not on screen, or not tappable where it is (under a toolbar), is scrolled into view first (down the list, then up) and tapped where it then is; text that is only part of a label matches too, and the reply says so. On iOS, a settled tap that changed nothing and opened a link in another app (Safari) puts that app back in front (the settle read had brought your app back) and says so. A target that is not found fails naming the labels on screen (`On screen: …`); `ui type` with a target does the same. |
+| `ui tap` | A ref from `ui inspect` may be the argument (`ui tap @e3`, the same as `--ref @e3`); other text there is refused with a pointer to `--text`. Pass a ref as `ui inspect` or the last tap printed it, with its `~s…` suffix: such a ref is refused once the screen has changed. A ref without the suffix (`@e3`) is matched on the screen as it is now, whatever has that number, and the tap adds the warning `@e3 has no snapshot suffix, so it was matched on the current screen. A ref as inspect prints it (@e3~s…) is refused once the screen has changed.` (agent-device backend). Waits for the UI to settle and lists what changed. `--no-settle` skips that. With `--settle-ms`, a tap that leaves the screen unchanged on a disabled element (the one element named by `--text` or `--id`) adds the warning `"<label>" is disabled; the tap had no effect`, and also when the element sits inside a disabled element: `"<label>" is inside a disabled element; the tap had no effect`. With `--settle-ms` and a ref that has its `~s…` suffix, the screen is first read after the tap, so a ref from the latest `ui inspect` is still good (not with `--no-settle` or `--inject`, where the screen is read before the tap as for every other target). With `--settle-ms`, a ref in the list of changes is pinned to the last read of the screen, ready for the next tap, when that read has exactly one element with that role and label and it has that ref; otherwise the line keeps the ref it came with. `--settle-ms <ms>` also waits up to that long for the UI to come to rest (a tap that auto-advances to the next screen after an animation) and prints `screen changed: <its first labels>` or `same screen`. On Android system screens that ignore the automation helper's touches (the file picker `DocumentsUI`, the share sheet), a settled tap that changed nothing is repeated once as a raw `input tap` and says so. `--inject` (Android) taps with a raw input event at the element's centre from the start. On iOS, a tap on a switch row that changed nothing is repeated at the row's toggle (the row's centre is its label). A `--text` target that is not on screen, or not tappable where it is (under a toolbar), is scrolled into view first (down the list, then up) and tapped where it then is; text that is only part of a label matches too, and the reply says so. On iOS, a settled tap that changed nothing and opened a link in another app (Safari) puts that app back in front (the settle read had brought your app back) and says so. A target that is not found fails naming the labels on screen (`On screen: …`); `ui type` with a target does the same. |
 | `ui audit` | Accessibility check of the screen, from the accessibility tree: controls with nothing to announce (error, exit 1), touch targets under 44 pt (iOS) or 48 dp (Android), several controls announced alike, unlabelled images (info: fine if decorative). The iOS simulator has no VoiceOver, so this is how an agent checks "every control is announced"; it cannot judge colour contrast or clipped text. Controls cut off by a screen or list edge or under a tab/navigation bar are not judged; the summary line names them so you can scroll them into view. |
 | `ui type <text>` | With a target, focuses the field and replaces its content; without one, appends to the focused field. On Android, typing without a target fails (`ELEMENT_NOT_FOUND`) when the screen shows a text field but no focused element and the keyboard is down, instead of reporting characters that went nowhere; pass `--text`, `--ref` or `--id`. `--delay-ms` pauses between keystrokes, for fields that drop fast input (Compose Multiplatform on iOS). After a fill, Tapdance reads the field back: if it does not hold exactly the typed text, it fills again at 80 ms and then 150 ms between keystrokes, and fails with what the field shows if it still differs (secure fields are not read back). |
 | `ui swipe` | `--direction` is the finger's direction: `up` scrolls content down. `--until <text>` scrolls one swipe at a time (at most 10) until an element whose label or value contains the text (any case) is on screen; a list row whose label merges several texts still matches. It stops with `ELEMENT_NOT_FOUND` at the end of the list. `--from`/`--to` take points like `120,640`. |
@@ -545,11 +549,29 @@ lost. `record stop` gives up after 32 minutes.
 When a stop fails on the device, the recording stays on record, and `device status` shows it with
 "(stop failed)". A later `record stop`, or a `record start` (which stops the device's recording once
 and starts a new one), is passed to the device again and may work; if not, release the lease (the video
-is lost). `device release` does not try that stop again. Known issue: on
-Android, agent-device 0.21.36 splits a recording into chunks every 170 s, and in one run on a Tapdance
-Cloud device the stop of a 6-minute recording failed with `DEVICE_ERROR` ("screenrecord ownership
-could not be confirmed") and the video was lost. Until that is fixed, keep an Android recording under
-about 2.5 minutes, or take several.
+is lost). `device release` does not try that stop again.
+
+On Android, agent-device 0.21.36 records in chunks of about 170 s, so a recording longer than that
+comes back as several MP4 parts (`recording.mp4`, `recording.part-002.mp4`, …). `record stop` prints
+the paths on stdout, one per line and nothing else: the recording first, then its further parts in
+order. On stderr it says that they are one recording (`1 recording in 4 parts, 520 s of video`) and
+prints agent-device's warning when it gave one. `tapdance artifacts` lists the parts under their
+recording. Tapdance does not join the parts. To join them, write a list file with one line per part
+and give it to ffmpeg:
+
+```text
+file 'recording.mp4'
+file 'recording.part-002.mp4'
+```
+
+```bash
+ffmpeg -f concat -safe 0 -i parts.txt -c copy joined.mp4
+```
+
+Android encodes a frame only when the screen changes, so a recording that ends on a still screen is
+shorter than the time it ran; agent-device's warning then says how much of that time the video covers.
+With the bundled agent-device patch, a 9-minute recording on a Tapdance Cloud device stopped cleanly
+(2026-12-11).
 
 ### `logs`
 
@@ -583,7 +605,8 @@ tapdance artifacts
 ```
 
 Lists this session's screenshots, recordings and logs with their paths, from the session folder's
-`manifest.json`.
+`manifest.json`. The further parts of a long Android recording are listed under their recording; with
+`--json` each part is an entry of its own, and its `partOf` is the recording's id.
 
 ## Scenarios
 
@@ -663,8 +686,8 @@ it says "This is a test device. Do not type real passwords unless you own it."
 | --- | --- |
 | `--share` | Make a link. Its secret is made on this computer and the host gets only its SHA-256. It is printed once and is not redacted, like the viewer link. |
 | `--ttl <minutes>` | How long the link works, 1 to 240. Default 30. |
-| `--viewers <n>` | How many browsers may open it, 1 to 3. Default 1: a second open is refused. |
-| `--list` | This session's links: id, expiry, how many browsers opened each, and each open's time and address. Never the secret. |
+| `--viewers <n>` | How many browsers may open it, 1 to 3. Default 1: a second open is refused. A browser past the limit is told "This link has already been opened in the number of browsers it allows. Ask for a new one." |
+| `--list` | This session's links that still work: id, expiry, how many browsers opened each, and each open's time and address. Never the secret. A stopped, expired or ended link leaves the list: run `--list` before `--stop` to see who opened it. |
 | `--stop` | Revoke every link of this session's device. Open pages close at once. |
 
 A link also ends when the lease is released or ends, when nobody opened it within 10 minutes, when this
@@ -3397,8 +3420,8 @@ Options:
   --share              instead of a local viewer: print a view-only link served
                        by the device's host, for someone else to watch (the
                        host's owner must allow share links)
-  --ttl <minutes>      with --share: how long the link works (default 30; it
-                       also ends with the lease)
+  --ttl <minutes>      with --share: how long the link works in minutes, 1 to
+                       240 (default 30; it also ends with the lease)
   --viewers <n>        with --share: how many browsers may open the link, 1 to 3
                        (default 1)
   --stop               revoke every share link of this session's device and

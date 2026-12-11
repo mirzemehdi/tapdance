@@ -235,6 +235,8 @@ export interface ArtifactRef {
   sessionId: string;
   leaseId?: string;
   note?: string;
+  /** A further MP4 part of a long recording: the id of the recording it continues. */
+  partOf?: string;
 }
 
 export interface LogResult {
