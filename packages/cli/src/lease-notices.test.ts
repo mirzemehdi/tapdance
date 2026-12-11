@@ -1,11 +1,13 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { Command } from "commander";
+import { describe, expect, it, vi } from "vitest";
 import { Tapdance, type CallOptions, type LeaseHandle, type LeaseRequest } from "@tapdance/sdk";
 import { FakeProvider } from "../../sdk/src/testing.js";
 import { selfTestLease } from "./commands-host.js";
 import { leaseWithNotices } from "./context.js";
+import { Output } from "./output.js";
 
 /**
  * MOCKED provider (a FakeProvider subclass): proves when the CLI prints a lease's notices, not how a
@@ -65,6 +67,41 @@ describe("lease notices in CLI output (field run 2d; MOCKED provider)", () => {
     const t = { lease: async () => ({ notices: [started, NOTICE] }) } as unknown as Parameters<typeof leaseWithNotices>[0];
     await leaseWithNotices(t, { platform: "android" }, out);
     expect(lines).toEqual([`› ${started}`, `warning: ${NOTICE}`]);
+  });
+
+  it("prints Tapdance Cloud's wait for the machine as progress, not as a warning", async () => {
+    const lines: string[] = [];
+    const out = { progress: (m: string) => lines.push(`› ${m}`), warn: (m: string) => lines.push(`warning: ${m}`) };
+    const waited = "Tapdance Cloud: this call waited 412 s for the Android machine.";
+    const t = { lease: async () => ({ notices: [waited, NOTICE] }) } as unknown as Parameters<typeof leaseWithNotices>[0];
+    await leaseWithNotices(t, { platform: "android" }, out);
+    expect(lines).toEqual([`› ${waited}`, `warning: ${NOTICE}`]);
+  });
+
+  // MOCKED: FakeProvider, and the CLI's `run` wrapper replaced so the command's action gets this test's session.
+  it("tapdance run leases its scenario's device with the long wait for a Tapdance Cloud machine (600 s)", async () => {
+    const home = await mkdtemp(join(tmpdir(), "td-run-"));
+    const cwd = await mkdtemp(join(tmpdir(), "td-run-proj-"));
+    const t = await Tapdance.create({ cwd, env: { TAPDANCE_HOME: home }, session: { id: "run-wait", source: "test" }, provider: new FakeProvider() });
+    const lease = vi.spyOn(t, "lease");
+    const file = join(cwd, "x.scenario.json");
+    await writeFile(file, JSON.stringify({ name: "x", device: { platform: "android" }, steps: [{ press_key: { key: "home" } }] }));
+    vi.doMock("./context.js", async (original) => ({
+      ...(await original<typeof import("./context.js")>()),
+      run: async (_opts: unknown, body: (session: Tapdance, out: Output) => Promise<void>) => body(t, new Output(true, true)),
+    }));
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      const { registerRunCommand } = await import("./commands-run.js");
+      const program = new Command();
+      registerRunCommand(program, () => ({}));
+      await program.parseAsync(["node", "tapdance", "run", file]);
+    } finally {
+      stdout.mockRestore();
+      vi.doUnmock("./context.js");
+    }
+    expect(lease.mock.calls[0]![0]).toMatchObject({ platform: "android", machineWaitSeconds: 600 });
+    await t.close();
   });
 
   // #169 (2026-11-09 VPS run): auto mode's "Started machine android for this lease in 41 s" came out

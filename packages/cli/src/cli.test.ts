@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BACKEND_SYNTAX, fromAgentDeviceError, installRefusalHint, repoKeyPath } from "@tapdance/provider-simlock";
+import { parseScenario } from "@tapdance/sdk";
 
 const cli = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 const root = fileURLToPath(new URL("../../..", import.meta.url));
@@ -227,6 +228,14 @@ describe("tapdance CLI (built)", () => {
     const none = tapdance(["--json", "run", ok]);
     expect(none.code).toBe(3);
     expect(JSON.parse(none.stdout).error.code).toBe("NO_ACTIVE_LEASE");
+  });
+
+  it("run --help shows a scenario that parses, the step types and where the format is documented", () => {
+    const help = tapdance(["run", "--help"]).stdout;
+    const example = help.split("for example:")[1]!.split("Step types:")[0]!;
+    expect(parseScenario(example).steps.map((s) => s.action)).toContain("clear_app_data");
+    expect(help.split("Step types:")[1]).toContain("clear_app_data");
+    expect(help).toContain("https://github.com/mirzemehdi/tapdance/blob/main/docs/scenarios.md");
   });
 
   it("refuses a token in config", () => {
@@ -591,4 +600,10 @@ describe("machine auto status (built CLI, mocked gcloud)", () => {
     expect(r.stdout).not.toContain("now: created");
     expect(r.stdout).toMatch(/now: .*stopped/i);
   });
+});
+
+it("device shell --help shows that a command with options goes after `--`", () => {
+  const r = tapdance(["device", "shell", "--help"]);
+  expect(r.code, r.stderr).toBe(0);
+  expect(r.stdout.replace(/\s+/g, " ")).toContain("tapdance device shell -- ls -la /sdcard");
 });

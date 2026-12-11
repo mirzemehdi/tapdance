@@ -416,3 +416,153 @@ describe("tapdance logout with a lease on the Tapdance Cloud machine (mock API, 
     expect(JSON.parse(readFileSync(join(dir, "credentials.json"), "utf8"))).toEqual({});
   });
 });
+
+// doctor and `device release --stop-machine` with provider "cloud" once the machine exists, through the
+// built CLI. One local HTTP server is both the MOCKED API (under /api/tapdance/v1) and a FAKE guard (any
+// other path), which knows no lease: it answers 404. No device is leased and nothing real is stopped.
+describe("provider cloud with a machine (mock API, fake guard)", () => {
+  const TOKEN = ["tdg", "GuardGuardGuardGuardGuardGuard00"].join("_");
+  const me = { account: { id: "acc_1", email: "dev@example.com" }, balance_cents: 1234, currency: "USD", low_balance: false };
+  /** Records every request as "METHOD url body". `guard` is where the API says the machine is; default: this server. `status` is the fake guard's answer to GET /v1/status. */
+  async function cloud(o: { guard?: string; stop?: { status: number; body: unknown }; status?: unknown } = {}): Promise<{ env: Record<string, string>; dir: string; origin: string; seen: string[] }> {
+    const seen: string[] = [];
+    server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      let data = "";
+      req.on("data", (d: Buffer) => (data += d.toString()));
+      req.on("end", () => {
+        seen.push(`${req.method} ${req.url} ${data}`.trim());
+        const machine = { id: "mch_1", platform: "android", state: "ready", endpoint: o.guard ?? `http://${req.headers.host}` };
+        const answers: Record<string, { status: number; body: unknown }> = {
+          "GET /api/tapdance/v1/me": { status: 200, body: me },
+          "GET /api/tapdance/v1/machines/current?platform=android": { status: 200, body: { machine } },
+          "POST /api/tapdance/v1/machines/stop": o.stop ?? { status: 202, body: { machine: { ...machine, state: "stopping", endpoint: null } } },
+          ...(o.status ? { "GET /v1/status": { status: 200, body: o.status } } : {}),
+        };
+        const a = answers[`${req.method} ${req.url}`] ?? { status: 404, body: { error: { code: "NOT_FOUND", message: "no such lease" } } };
+        res.writeHead(a.status, { "content-type": "application/json" }).end(JSON.stringify(a.body));
+      });
+    });
+    await new Promise<void>((done) => server!.listen(0, "127.0.0.1", done));
+    const origin = `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
+    const guard = o.guard ?? origin;
+    const dir = home();
+    writeFileSync(join(dir, "credentials.json"), JSON.stringify({ cloud: { apiKey: KEY, url: `${origin}/api/tapdance/v1` }, tokens: { [guard]: TOKEN }, cloudMachines: { android: { endpoint: guard, issuedAt: "2026-12-09T10:00:00Z", label: "x" } } }), { mode: 0o600 });
+    return { env: { TAPDANCE_HOME: dir, TAPDANCE_CLOUD_URL: `${origin}/api/tapdance/v1`, TAPDANCE_PROVIDER: "cloud" }, dir, origin, seen };
+  }
+  /** A session record for the CLI's session: a lease this computer believes it holds on the machine. */
+  const holdLease = (dir: string, guard: string, expiresAt: string) =>
+    new SessionStore(dir).put({
+      sessionId: "cloud-login-test",
+      handle: { provider: "simlock", leaseId: "l1", sessionId: "cloud-login-test", platform: "android", model: "Pixel 8", osVersion: "15", physical: false, deviceId: "emulator-5554", location: { endpoint: guard }, ttlMs: 3_600_000, createdAt: "2020-01-01T00:00:00Z", expiresAt, providerData: { agentDeviceSession: "td-x", deviceKey: "android:mobile:emulator-5554", tenant: "t", runId: "r", clientId: "c" } },
+      updatedAt: "2020-01-01T00:00:00Z",
+    } as never);
+  type Check = { id: string; status: string; detail: string; fix?: string };
+  const leaseCheck = (stdout: string) => (JSON.parse(stdout) as { checks: Check[] }).checks.find((c) => c.id === "lease");
+
+  it("doctor asks the ready machine for the session's lease: one that ended there is a warning and is forgotten, not a lease this session holds", async () => {
+    const c = await cloud();
+    await holdLease(c.dir, c.origin, "2020-01-01T01:00:00Z");
+    const r = await tapdance(["--json", "doctor", "--no-host"], c.env);
+    expect(r.code, r.stdout).toBe(0);
+    expect(leaseCheck(r.stdout)).toEqual({
+      id: "lease",
+      title: "Device lease",
+      status: "warn",
+      detail: "this session's lease on Pixel 8 (android) has ended on the Tapdance Cloud machine",
+      fix: "Lease a new device with `tapdance device lease --platform android`. Anything installed on the old one was wiped.",
+    });
+    expect(c.seen).toContain("GET /v1/leases/l1");
+    expect(c.seen.every((s) => s.startsWith("GET "))).toBe(true);
+    expect(await new SessionStore(c.dir).get("cloud-login-test")).toBeUndefined();
+    expect(leaseCheck((await tapdance(["--json", "doctor", "--no-host"], c.env)).stdout)).toMatchObject({ status: "pass", detail: "none held by this session" });
+    expect(`${r.stdout}${r.stderr}`).not.toContain(TOKEN);
+  });
+
+  it("doctor warns, and keeps the lease, when the machine does not list a lease that has not reached its time limit", async () => {
+    const c = await cloud();
+    await holdLease(c.dir, c.origin, "2999-01-01T00:00:00Z");
+    const r = await tapdance(["--json", "doctor", "--no-host"], c.env);
+    expect(r.code, r.stdout).toBe(0);
+    expect(leaseCheck(r.stdout)).toEqual({
+      id: "lease",
+      title: "Device lease",
+      status: "warn",
+      detail: "the Tapdance Cloud machine does not list this session's lease on Pixel 8 (android) right now, so it may have ended",
+      fix: "`tapdance device release` forgets it; then lease again with `tapdance device lease --platform android`.",
+    });
+    expect((await new SessionStore(c.dir).get("cloud-login-test"))?.handle.leaseId).toBe("l1");
+  });
+
+  it("doctor does not fail when the machine's guard cannot be reached: it says the lease could not be checked", async () => {
+    const guard = "http://127.0.0.1:9";
+    const c = await cloud({ guard });
+    await holdLease(c.dir, guard, "2999-01-01T00:00:00Z");
+    const r = await tapdance(["--json", "doctor", "--no-host"], c.env);
+    expect(r.code, r.stdout).toBe(0);
+    expect(leaseCheck(r.stdout)).toEqual({ id: "lease", title: "Device lease", status: "pass", detail: "holding Pixel 8 (android) lease l1; it could not be checked on the Tapdance Cloud machine" });
+    expect((await new SessionStore(c.dir).get("cloud-login-test"))?.handle.leaseId).toBe("l1");
+  });
+
+  it("device release --stop-machine asks the API to stop the Android machine and says the next lease starts it", async () => {
+    const c = await cloud();
+    const text = await tapdance(["device", "release", "--stop-machine"], c.env);
+    expect(text.code, text.stderr).toBe(0);
+    expect(text.stdout).toBe("This session held no device\nThe Tapdance Cloud machine is stopping. The next lease starts it again in about a minute.\n");
+    // The fake guard knows no /v1/status (404), so the machine's leases could not be checked: the stop goes ahead.
+    expect(c.seen).toContain("GET /v1/status");
+    const posts = () => c.seen.filter((s) => s.startsWith("POST "));
+    expect(posts()).toEqual(['POST /api/tapdance/v1/machines/stop {"platform":"android"}']);
+    const json = await tapdance(["--json", "device", "release", "--stop-machine"], c.env);
+    expect(json.code, json.stdout).toBe(0);
+    expect(JSON.parse(json.stdout)).toEqual({ released: false, machine: "stopping" });
+    // Without the flag nothing is stopped.
+    expect((await tapdance(["device", "release"], c.env)).stdout).toBe("This session held no device\n");
+    expect(posts()).toHaveLength(2);
+    for (const out of [text, json]) expect(`${out.stdout}${out.stderr}`).not.toContain("tdc_");
+  });
+
+  it("device release --stop-machine still prints the release result when the stop is refused: the service's message is a warning, exit 4", async () => {
+    const c = await cloud({ stop: { status: 409, body: { error: { code: "machine_busy", message: "The machine is being deleted.", retry_after_s: 20 } } } });
+    const r = await tapdance(["device", "release", "--stop-machine"], c.env);
+    expect(r.code).toBe(4);
+    expect(r.stdout).toBe("This session held no device\n");
+    expect(r.stderr).toContain("warning: The Tapdance Cloud machine was not stopped: Tapdance Cloud: The machine is being deleted.");
+    expect(r.stderr).toContain("Wait 20 s and try again.");
+    // --json: one document, the release result, not the error.
+    const json = await tapdance(["--json", "device", "release", "--stop-machine"], c.env);
+    expect(json.code).toBe(4);
+    expect(JSON.parse(json.stdout)).toEqual({ released: false, machine: "not-stopped" });
+    expect(json.stderr).toContain("The machine is being deleted.");
+  });
+
+  it("device release --stop-machine does not stop the machine while the guard shows another lease from this computer", async () => {
+    const c = await cloud({ status: { devices: [], leases: [{ id: "l2", deviceId: "emulator-5554" }] } });
+    const said = "The Tapdance Cloud machine was not stopped: another session still holds a device on it. Release that device first.";
+    const text = await tapdance(["device", "release", "--stop-machine"], c.env);
+    expect(text.code).toBe(4);
+    expect(text.stdout).toBe("This session held no device\n");
+    expect(text.stderr).toContain(`warning: ${said}`);
+    const json = await tapdance(["--json", "device", "release", "--stop-machine"], c.env);
+    expect(json.code).toBe(4);
+    expect(JSON.parse(json.stdout)).toEqual({ released: false, machine: "not-stopped" });
+    expect(json.stderr).toContain(said);
+    expect(c.seen.filter((s) => s.startsWith("POST "))).toEqual([]);
+  });
+
+  it("device release --stop-machine stops the machine when the guard shows no lease", async () => {
+    const c = await cloud({ status: { devices: [], leases: [] } });
+    const json = await tapdance(["--json", "device", "release", "--stop-machine"], c.env);
+    expect(json.code, json.stdout).toBe(0);
+    expect(JSON.parse(json.stdout)).toEqual({ released: false, machine: "stopping" });
+    expect(c.seen.filter((s) => s.startsWith("POST "))).toEqual(['POST /api/tapdance/v1/machines/stop {"platform":"android"}']);
+  });
+
+  it("device release --stop-machine is refused outside Tapdance Cloud, before anything is released or sent", async () => {
+    const c = await cloud();
+    const { TAPDANCE_PROVIDER: _cloud, ...env } = c.env;
+    const r = await tapdance(["--json", "device", "release", "--stop-machine"], env);
+    expect(r.code).toBe(2);
+    expect(JSON.parse(r.stdout).error).toMatchObject({ code: "USAGE", message: expect.stringContaining("Tapdance Cloud"), hint: expect.stringContaining("`tapdance machine stop`") });
+    expect(c.seen).toEqual([]);
+  });
+});

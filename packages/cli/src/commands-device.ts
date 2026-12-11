@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Command } from "commander";
-import { DEVICE_SETTINGS, LocalArtifactStore, MAX_LOG_LINES, createProfile, deleteProfile, editProfile, findAndroidSdk, listProfiles, TapdanceError, parseTarget, runKeepalive, withInstallHintFor, type DeviceInventory, type DeviceKey, type DeviceSettingName, type Platform } from "@tapdance/sdk";
+import { DEVICE_SETTINGS, LocalArtifactStore, MAX_LOG_LINES, cloudApiFor, createProfile, deleteProfile, editProfile, findAndroidSdk, listProfiles, TapdanceError, parseTarget, runKeepalive, toTapdanceError, withInstallHintFor, type DeviceInventory, type DeviceKey, type DeviceSettingName, type Platform } from "@tapdance/sdk";
 import { leaseWithNotices, renderDevice, run, spawnKeepalive, type GlobalOptions } from "./context.js";
 import { bold, dim, green, red, table, yellow } from "./output.js";
 
@@ -179,7 +179,7 @@ export function registerDeviceCommands(program: Command, globals: () => GlobalOp
     .option("--profile <name>", "boot a device profile from this machine (read-only: the lease's changes are discarded)")
     .option("--target <name>", "with several hosts connected: lease from this connect target (`tapdance connect --list`) instead of the first that serves the platform")
     .option("--ttl <minutes>", "lease time to live in minutes")
-    .option("--wait <seconds>", "how long to wait in the queue")
+    .option("--wait <seconds>", "how long to wait in the queue; on Tapdance Cloud also for the machine to be created or started (at least 600 there)")
     .option("--settle <seconds>", "Android emulator: how long to check the guest's CPU after boot before handing it out, 0-300 (0 skips the check)")
     .option("--no-keepalive", "do not renew in the background (the lease expires after its TTL)")
     .option("--hold", "stay in the foreground, renew, and release on Ctrl-C")
@@ -198,6 +198,8 @@ export function registerDeviceCommands(program: Command, globals: () => GlobalOp
           ...(o.profile ? { profile: o.profile } : {}),
           ...(ttl !== undefined ? { ttlMinutes: ttl } : {}),
           ...(wait !== undefined ? { waitSeconds: wait } : {}),
+          // Tapdance Cloud: a new machine takes several minutes to create, so this command waits for it longer than the SDK's 2 minutes.
+          machineWaitSeconds: Math.max(600, wait ?? 0),
           ...(settle !== undefined ? { settleSeconds: settle } : {}),
           ...(o.target ? { target: o.target } : {}),
         }, out);
@@ -409,9 +411,15 @@ export function registerDeviceCommands(program: Command, globals: () => GlobalOp
   device
     .command("release")
     .description("Release this session's device (it is wiped)")
-    .action(async () =>
+    .option("--stop-machine", "Tapdance Cloud: also stop the machine now instead of leaving it to stop when idle; the next lease starts it again")
+    .action(async (o: { stopMachine?: boolean }) =>
       run(globals(), async (t, out) => {
+        if (o.stopMachine && t.resolved.config.provider !== "cloud") {
+          throw new TapdanceError("USAGE", "--stop-machine is for Tapdance Cloud (provider cloud)", { hint: "Stop a machine of your own with `tapdance machine stop`." });
+        }
         const r = await t.release();
+        // The machine is stopped only once the lease is gone from it (released, or already ended there).
+        if (o.stopMachine && ((r.unreachable && r.device) || r.message)) out.warn("The Tapdance Cloud machine was not stopped, because this session's lease on it was not released.");
         if (r.unreachable && r.device) {
           // Forgotten here only: the worker still holds the device until the lease runs out.
           out.result(r, () =>
@@ -427,9 +435,30 @@ export function registerDeviceCommands(program: Command, globals: () => GlobalOp
           out.result(r, () => yellow(r.message!));
           return;
         }
-        out.result(r, () =>
-          r.device ? (r.released ? `Released ${r.device.model} (${r.device.leaseId})` : `${r.device.model} (${r.device.leaseId}) had already ended on the worker`) : "This session held no device",
-        );
+        const released = r.device ? (r.released ? `Released ${r.device.model} (${r.device.leaseId})` : `${r.device.model} (${r.device.leaseId}) had already ended on the worker`) : "This session held no device";
+        if (o.stopMachine) {
+          // The service stops the account's machine whoever is on it, so not while this computer can see another
+          // lease there (the guard's status, read after this session's release). A check that fails holds nothing back.
+          let refused: string | undefined;
+          if (await t.workers().then((workers) => workers.some((w) => w.leases > 0), () => false)) {
+            refused = "The Tapdance Cloud machine was not stopped: another session still holds a device on it. Release that device first.";
+          } else {
+            try {
+              await cloudApiFor(t.resolved.credentials, process.env, "try again").stop("android");
+            } catch (error) {
+              const e = toTapdanceError(error);
+              refused = `The Tapdance Cloud machine was not stopped: ${e.message}${e.hint ? ` ${e.hint}` : ""}`;
+            }
+          }
+          if (refused !== undefined) {
+            // The lease is released all the same: print that result, then why the machine still runs.
+            out.result({ ...r, machine: "not-stopped" }, () => released);
+            out.warn(refused);
+            process.exitCode = 4;
+            return;
+          }
+        }
+        out.result(o.stopMachine ? { ...r, machine: "stopping" } : r, () => `${released}${o.stopMachine ? "\nThe Tapdance Cloud machine is stopping. The next lease starts it again in about a minute." : ""}`);
       }),
     );
 
@@ -519,7 +548,7 @@ export function registerDeviceCommands(program: Command, globals: () => GlobalOp
     );
   device
     .command("shell <command...>")
-    .description("Android emulators: run a command with `adb shell` inside the leased emulator (not on this machine)")
+    .description("Android emulators: run a command with `adb shell` inside the leased emulator (not on this machine). Put `--` before a command that has options: `tapdance device shell -- ls -la /sdcard`")
     .option("--stdin <file>", "pass this text file on stdin (binary: base64 it and decode on the device with `base64 -d`)")
     .option("--timeout <seconds>", "default 120, at most 600")
     .action(async (command: string[], o: { stdin?: string; timeout?: string }) =>

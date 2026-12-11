@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { execFile } from "node:child_process";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { hostname, userInfo } from "node:os";
 import { Readable } from "node:stream";
 import type { Command } from "commander";
 import { WebSocket, WebSocketServer } from "ws";
@@ -73,8 +74,9 @@ export function registerViewerCommand(program: Command, globals: () => GlobalOpt
             served
               ? dim("Open it from any device on your tailnet (live video over https). Ctrl-C also removes the tailscale serve entry.")
               : loopback
-                ? dim(`From another computer: ssh -L ${port}:127.0.0.1:${port} <this-host>, then open the link there (live video).`)
+                ? dim(`From another computer: ssh -L ${port}:127.0.0.1:${port} ${sshTarget()}, then open the link there (live video).`)
                 : dim("Open it from a device on the same network. Over plain http on a non-localhost address, browsers do not allow the video decoder, so the page shows refreshed screenshots; for live video run `tapdance view --tailscale` (needs HTTPS Certificates on the tailnet) or use ssh -L to localhost."),
+            ...(t.resolved.config.provider === "cloud" && loopback && !served ? [dim("Tapdance Cloud runs the device, but this page is served on this computer only. To open it from another device, run `tapdance view --tailscale` or use the ssh -L line above.")] : []),
           ].join("\n"),
         );
         const why = await waitForStop(t);
@@ -82,6 +84,17 @@ export function registerViewerCommand(program: Command, globals: () => GlobalOpt
         await close();
       }),
     );
+}
+
+/** This computer as `user@host` for the ssh -L line; the placeholder when either is not known. */
+export function sshTarget(): string {
+  try {
+    const user = userInfo().username;
+    const host = hostname();
+    return user && host ? `${user}@${host}` : "<this-host>";
+  } catch {
+    return "<this-host>";
+  }
 }
 
 /**

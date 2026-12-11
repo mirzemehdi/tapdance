@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import { ERROR_CODES, loadScenario, runScenario, type StepReport } from "@tapdance/sdk";
+import { ERROR_CODES, STEP_ACTIONS, loadScenario, runScenario, type StepReport } from "@tapdance/sdk";
 import { run, spawnKeepalive, type GlobalOptions } from "./context.js";
 import { bold, dim, green, red, yellow } from "./output.js";
 
@@ -17,6 +17,25 @@ export function registerRunCommand(program: Command, globals: () => GlobalOption
     .description("Replay a scenario file (.yaml or .json) on this session's device and report PASS/FAIL with evidence")
     .option("--keep-lease", "keep a device the scenario leased instead of releasing it at the end")
     .option("--continue-on-failure", "run every step even after one fails")
+    // The docs folder is not in the npm package, so the format is shown here. cli.test.ts parses the example.
+    .addHelpText(
+      "after",
+      `
+A scenario file is YAML or JSON, for example:
+
+  name: Sign in
+  device: { platform: android }   # leased when this session holds no device
+  app: { path: build/app.apk, id: com.example.app }   # path: installed first, relative to this file
+  steps:
+    - clear_app_data: { app_id: com.example.app }
+    - launch_app: { app_id: com.example.app }
+    - type_text: { text: ada@example.com, into_text: Email }
+    - tap: { text: Sign in }
+    - expect_visible: { text: Welcome, timeout_ms: 10000 }
+
+Step types: ${STEP_ACTIONS.join(", ")}
+Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main/docs/scenarios.md`,
+    )
     .action(async (file: string, o: { keepLease?: boolean; continueOnFailure?: boolean }) =>
       run(globals(), async (t, out) => {
         const scenario = await loadScenario(file);
@@ -25,6 +44,8 @@ export function registerRunCommand(program: Command, globals: () => GlobalOption
           file,
           ...(o.keepLease ? { keepLease: true } : {}),
           ...(o.continueOnFailure ? { continueOnFailure: true } : {}),
+          // Tapdance Cloud: a new machine takes several minutes to create, so the scenario's own lease waits for it as long as `device lease` does.
+          machineWaitSeconds: 600,
           // Each step's line as it finishes: on stdout as part of the result, on stderr with --json.
           onStep: (s) => (out.jsonMode ? out.progress(stepLine(s)) : process.stdout.write(`${stepLine(s)}\n`)),
         });
