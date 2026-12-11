@@ -154,9 +154,13 @@ system, device details, file paths, or anything from your app. Tapdance sends a 
 
 Before anything is sent, Tapdance checks the message, the feature and the context on this computer. A
 field that looks like it holds a secret (anything Tapdance would redact from its own output: a token,
-key or password) or an email address is refused, and nothing is sent. Tapdance does not clean the text
-and send it anyway, and the refusal names the field, never the text. Leave out personal data, app data,
-customer details and URLs too.
+key or password) or an email address is refused, and nothing is sent. The check also looks for other
+services' keys (payment `sk_live_…` and `pk_test_…` keys, AWS, Google, `sk-…` and Slack keys), the
+first line of a private key, and any run of 32 or more letters, digits, `-` and `_` that mixes letters
+and digits, which is what a key or a hash with no known prefix looks like. Tapdance does not clean the
+text and send it anyway, and the refusal names the field, never the text. The service runs the same
+check again and stores nothing it refuses. The check matches patterns, so it cannot know every secret:
+leave out personal data, app data, customer details and URLs too.
 
 | What you see | What happened | What to do |
 | --- | --- | --- |

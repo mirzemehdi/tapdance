@@ -113,6 +113,22 @@ describe("sendFeedback (mocked API)", () => {
       ["Bearer", "abcDEF0123456789xyz"].join(" "),
       ["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", "SflKxwRJSMeKKF2QT4fwpM"].join("."),
       ["a", "b.co"].join("@"),
+      // Other services' keys, which the user's project or shell may hold.
+      ["sk", "live", "4eC39HqLyjWDarjtT1zdp7dc"].join("_"),
+      ["pk", "test", "TYooMQauvdEDq54NiTphI7jx"].join("_"),
+      ["AKIA", "IOSFODNN7EXAMPLE"].join(""),
+      ["AIza", "SyA1B2C3D4E5F6G7H8I9J0KLMNOPQRSTUVW"].join(""),
+      ["sk", "proj1A2b3C4d5E6f7G8h9I0jKlMnOpQrStUv"].join("-"),
+      ["sk-ant", "api03", "A1b2C3d4E5f6G7h8I9j0KlMnOpQr"].join("-"),
+      ["xoxb", "123456789012", "AbCdEfGhIjKlMnOp"].join("-"),
+      ["ghp", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].join("_"),
+      ["tskey-auth", "kA1b2C3d4E5f6CNTRL"].join("-"),
+      // A key or hash with no known prefix.
+      ["9f86d081884c7d659a2feaa0c55ad015", "a3bf4f1b"].join(""),
+      ["Zx9Qw8Er7Ty6Ui5Op4As3Df2Gh1Jk0L", "mN"].join(""),
+      ["password", "hunter2hunter2"].join("="),
+      ["https://deploy", "s3cr3tpass@host.example/x"].join(":"),
+      ["-----BEGIN OPENSSH", "PRIVATE KEY-----"].join(" "),
     ];
     for (const secret of secrets) {
       for (const field of ["message", "context", "feature"] as const) {
@@ -125,6 +141,19 @@ describe("sendFeedback (mocked API)", () => {
       }
     }
     expect(api.seen).toEqual([]);
+  });
+
+  it("lets ordinary notes through: tool names, error codes, versions, a short commit id", async () => {
+    const api = await mockApi();
+    const s = await setup(api.url, { user: ON });
+    const notes = [
+      { message: "wait_for timed out after 30 s on the login screen; the second lease worked.", feature: "wait_for" },
+      { message: "The screenshot of the Pixel 8 (API 35) came back black once, fine after a retry.", feature: "screenshot" },
+      { message: "PROVIDER_UNAVAILABLE said installing, 40%. The NO_CAPACITY hint was clear.", context: "Installing a debug build with tapdance app install on 0.4.2." },
+      { message: "The error said the token expired, and leasing again fixed it. Commit 2dd9014 has the test.", feature: "device lease" },
+    ];
+    for (const note of notes) expect(await s.send({ sentiment: "neutral", ...note }), note.message.slice(0, 30)).toBeUndefined();
+    expect(api.seen).toHaveLength(notes.length);
   });
 
   it("refuses a bad sentiment and fields outside their limits with USAGE, and sends nothing", async () => {

@@ -22,6 +22,20 @@ export interface FeedbackInput {
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/;
 
+/** Secrets the redaction in core does not look for, because Tapdance never handles them: here the text is the user's own. */
+const OTHER_SECRETS: RegExp[] = [
+  // Other services' keys: payment (sk_live_…, pk_test_…), AWS, Google, sk-… API keys, Slack.
+  /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{8,}/,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
+  /\bAIza[0-9A-Za-z_-]{30,}/,
+  /\bsk-[A-Za-z0-9_-]{20,}/,
+  /\bxox[abeprs]-[A-Za-z0-9-]{10,}/,
+  // A private key's first line alone.
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+  // 32 or more key characters in a row with both letters and digits: a key or hash with no known prefix.
+  /\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{32,}\b/,
+];
+
 function usage(message: string, hint: string): TapdanceError {
   return new TapdanceError("USAGE", message, { hint: `${hint} Nothing was sent.` });
 }
@@ -41,7 +55,7 @@ export async function sendFeedback(config: TapdanceConfig, input: FeedbackInput,
     const limit = LIMITS[field as keyof typeof LIMITS];
     if ([...text].length > limit) throw usage(`The feedback ${field} is longer than ${limit} characters`, "Shorten it.");
     // The text itself is never repeated in the refusal.
-    if (redactSecrets(text) !== text) throw usage(`The feedback ${field} looks like it holds a secret (a token, key or password)`, "Remove it and send again.");
+    if (redactSecrets(text) !== text || OTHER_SECRETS.some((p) => p.test(text))) throw usage(`The feedback ${field} looks like it holds a secret (a token, key or password)`, "Remove it and send again.");
     if (EMAIL.test(text)) throw usage(`The feedback ${field} looks like it holds an email address`, "Remove it and send again.");
   }
   const { credentials } = await loadCredentials(env);
