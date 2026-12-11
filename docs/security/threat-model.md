@@ -184,9 +184,9 @@ Links are for emulators and simulators. The guard refuses to make one for a phys
 | Someone other than the lease's owner makes or reads links | Create, list and revoke are `/v1` routes with the same check as every lease route: the pairing token must own the lease, or the answer is `404`. The token also needs `streaming`. |
 | The host, or a copy of its memory or logs, gives a link away | The secret (`tdv_` and 32 random bytes) is made on the agent's machine. The host gets only its SHA-256 and keeps it in memory, never on disk. The secret, its hash and the session cookie are never logged. A guard restart ends every link. |
 | The link leaks through a server log, a `Referer` header or a link preview | The secret is in the URL fragment, which browsers do not send. The page sends it only after a person presses the button, so fetching the URL spends nothing. The page then removes it from the address bar. Every answer carries `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. |
-| A second person uses a link after the first | A link admits one browser unless its owner asked for more (3 at most). Later opens are refused. `tapdance view --list` shows each open with its time and address. |
+| A second person uses a link after the first | A link admits one browser unless its owner asked for more (3 at most). Later opens are refused, and the page says the link has already been opened in the number of browsers it allows. `tapdance view --list` shows each open with its time and address. |
 | A link outlives its purpose | It ends at its time limit (30 minutes by default, 240 at most), 10 minutes after it was made if nobody opened it, when the lease is released or ends, when the owner's token is revoked or expires, on `tapdance view --stop`, and when the guard stops. Open streams are closed in the same step. A lease that ends at Simlock without a release, and a token that is revoked or expires, are noticed within about 2 seconds. The time limit and the token check do not wait for Simlock: a Simlock that is slow or does not answer cannot hold them up. A lease check waits at most 2 seconds, and after three in a row with no usable answer the lease's links end ("lease could not be checked"). |
-| Guessing a secret | 256 random bits. Wrong secrets are limited to 5 a minute per address and 30 a minute for the whole guard; further wrong ones get `429`. Hashes are compared in constant time. Unknown, spent, expired and revoked links get the same answer. |
+| Guessing a secret | 256 random bits. Wrong secrets are limited to 5 a minute per address and 30 a minute for the whole guard; further wrong ones get `429`. Hashes are compared in constant time. Unknown, expired and revoked links get the same answer. A link that is live and full answers the same `403` with the code `spent` beside the message, only to a request that presented that link's own secret (same origin, right host), so only someone who already holds the link learns that it is full. |
 | Someone keeps a link's holder out by sending wrong secrets | The limit counts and refuses only secrets that match no live link. A secret that matches a live link is looked up first and is never answered `429`, and its own refusals (wrong `Origin`, wrong host, no place left) are not counted. |
 | The browser session is used as a token | The session is a random 256-bit cookie (`__Host-td_view`; `Secure`, `HttpOnly`, `SameSite=Strict`) that only the `/view/` paths read. No `/v1` route reads cookies. A request to `/view/` that carries an `Authorization` header is refused. |
 | A viewer asks for another device | Nothing in a `/view/` request names a lease, a host or a URL. The lease is the one the link was made for. |
@@ -214,8 +214,8 @@ What remains:
 - The same-site check relies on `Sec-Fetch-Site`. A browser too old to send it is not covered against
   a page on a sibling host.
 - A link with a secret is always opened as that link. Opening a spent link again in the browser that
-  already used it says the link is no longer valid; the tab that is open keeps working, and so does a
-  reload of it.
+  already used it says the link has already been opened in the number of browsers it allows; the tab
+  that is open keeps working, and so does a reload of it.
 - A browser keeps one session for a host. Opening a second link to the same host in it replaces the
   first link's session: the first tab keeps its stream while the connection lasts, then stops with
   "This tab stopped: another live view was opened in this browser." and never shows the second

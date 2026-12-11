@@ -207,11 +207,14 @@ tapdance view --stop                         # revoke them all; open pages close
 
 - The link's secret is made on this computer. The machine gets only its SHA-256, and the Tapdance
   Cloud API gets nothing. The link is printed once; `tdv_` secrets are redacted everywhere else.
-- A link works in one browser unless you pass `--viewers` (3 at most). A second open is refused, and
-  the link plays in one tab of that browser, the one loaded last: an older tab says "This link is
-  already open in another tab."
+- A link works in one browser unless you pass `--viewers` (3 at most). A second open is refused: a
+  browser past the limit is told "This link has already been opened in the number of browsers it
+  allows. Ask for a new one." The link plays in one tab of a browser, the one loaded last: an older
+  tab says "This link is already open in another tab."
 - A link ends at its time limit, 10 minutes after it was made if nobody opened it, when the lease is
   released or ends, and on `tapdance view --stop`. Open pages close at once.
+- `tapdance view --list` shows only links that still work. A stopped, expired or ended link leaves
+  the list: run `--list` before `--stop` to see who opened it.
 - Anyone who opens the link sees everything on the device's screen. Send it over a channel you trust.
 - The page says above the screen: "This is a test device. Do not type real passwords unless you own
   it."

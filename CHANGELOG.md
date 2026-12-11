@@ -10,6 +10,41 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+Fixes from the second run of the deployed Tapdance Cloud service.
+
+### Changed
+
+- A long Android recording that comes back as several MP4 parts is one recording. `tapdance record
+  stop` prints the paths on stdout as before, one per line, and says on stderr that they are one
+  recording (`1 recording in 4 parts, 520 s of video`), with agent-device's warning when it gave one.
+  `tapdance artifacts` lists the parts under their recording. The parts are not joined. In JSON and in
+  the MCP tools, a part carries `partOf` (the recording's id) and `stop_recording` also returns
+  `capturedDurationMs` and `warning`.
+- `tapdance ui tap` with a ref that has no `~s…` suffix adds a warning: the ref was matched on the
+  screen as it is now (agent-device backend).
+- `tapdance device push` into a folder that does not exist says so: "the folder <folder> does not
+  exist in <app id>'s sandbox; push does not create folders". `tapdance device pull` of a file that is
+  not there says "<path> does not exist in <app id>'s sandbox". Both stay `USAGE`.
+- Share links: a browser past the number of browsers a link allows is told "This link has already
+  been opened in the number of browsers it allows. Ask for a new one." The guard says so only to a
+  request that presented that link's own secret; an unknown or wrong secret gets the answer it got
+  before.
+- `tapdance view --help` says that `--ttl` is in minutes, 1 to 240.
+- Docs: an Android recording longer than about 170 s comes back as several MP4 parts, and
+  `tapdance view --list` shows only links that still work.
+
+### Fixed
+
+- `tapdance ui tap --ref <ref> --settle-ms <ms>` refused a ref that `ui inspect` had just printed
+  ("minted from a superseded snapshot generation"): the screen was read before the tap, which made the
+  ref stale. With a ref that has its `~s…` suffix, the screen is now first read after the tap (not
+  with `--no-settle` or `--inject`).
+- The refs in the list of changes of a tap with `--settle-ms` were stale when the command returned.
+  A ref is now pinned to the last read of the screen when that read has exactly one element with that
+  role and label and it has that ref.
+- The warning of a tap with `--settle-ms` that changes nothing is given also when the element sits
+  inside a disabled element: `"<label>" is inside a disabled element; the tap had no effect`.
+
 ## [0.6.0] - 2026-12-11
 
 Fixes from the first run of the deployed Tapdance Cloud service, view-only share links for the live
