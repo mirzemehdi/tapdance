@@ -255,6 +255,14 @@ Exit codes and the JSON error format are in the [CLI reference](cli-reference.md
 the CLI and the MCP tools in one agent session works only when both use the same session (see each
 agent's **Session** note above).
 
+### Feedback from the agent
+
+Off by default. If you turn it on (`tapdance config set --global feedback.enabled true`) and are logged
+in to Tapdance Cloud, the MCP server lists one more tool, `send_feedback`, and tells the agent that it
+may send one short note when its task is done: what worked, or what failed or confused it. An agent
+that uses the CLI can run `tapdance feedback` instead. What is sent and what is refused:
+[Tapdance Cloud](cloud.md#feedback).
+
 ## Watching the agent
 
 The [viewer](glossary.md#working-with-apps) must act for the same session as the agent. Your own

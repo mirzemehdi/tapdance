@@ -49,6 +49,7 @@ import { basename, dirname, extname, join } from "node:path";
 import { readFileSync } from "node:fs";
 import { createProvider } from "./provider-factory.js";
 import { cloudDoctor, cloudGuardTokenGone, cloudMachineDown, cloudMachineHook, cloudNotReady } from "./cloud/machine.js";
+import { sendFeedback, type FeedbackInput } from "./cloud/feedback.js";
 import { RoutingProvider, removedTargetOf } from "./routing-provider.js";
 
 export interface TapdanceOptions {
@@ -351,6 +352,11 @@ export class Tapdance {
   /** `provider: "cloud"`: what to say while its machine cannot be asked yet (GET only), else undefined. */
   private async cloudPending(): Promise<string | undefined> {
     return this.resolvedConfig.config.provider === "cloud" ? cloudNotReady(this.options.env ?? process.env) : undefined;
+  }
+
+  /** Sends one feedback note to Tapdance Cloud, when the user's config allows it (packages/sdk/src/cloud/feedback.ts). */
+  async sendFeedback(input: FeedbackInput): Promise<void> {
+    await sendFeedback(this.resolvedConfig.config, input, this.options.env ?? process.env);
   }
 
   provider(): Promise<DeviceProvider> {

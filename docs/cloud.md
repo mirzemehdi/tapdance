@@ -121,6 +121,60 @@ Tapdance Cloud account, and `TAPDANCE_API_KEY`, when set, is not touched.
 
 All `tdc_` API keys and `tdg_` guard tokens are redacted from output, logs and errors.
 
+## Feedback
+
+You, or your agent, can send a short note about Tapdance to its makers. It is **off by default**:
+nothing is sent until you turn it on in your own user config.
+
+```bash
+tapdance config set --global feedback.enabled true
+tapdance feedback --sentiment positive --message "The lease was ready in one call."
+```
+
+A project `tapdance.config.json` cannot turn it on, and no environment variable does. To turn it off
+again, run `tapdance config set --global feedback.enabled false`. While it is on, the MCP server also
+lists the tool `send_feedback` and tells the agent that it may send one short note when its task is
+done ([MCP](mcp.md#feedback-only-when-the-user-turned-it-on)). You do not need `provider: "cloud"`,
+only a login (`tapdance login` or `TAPDANCE_API_KEY`).
+
+What is sent, and where: one `POST /feedback` to the Tapdance Cloud API (`TAPDANCE_CLOUD_URL`), with
+your API key as for every other call, and a JSON body with these keys only:
+
+| Key | Content |
+| --- | --- |
+| `sentiment` | `positive`, `neutral` or `negative`. |
+| `message` | The note, 1 to 2000 characters. |
+| `feature` | Only when given: the command or MCP tool the note is about, at most 100 characters. |
+| `context` | Only when given: what you were doing, at most 1000 characters. |
+| `version` | The Tapdance version. |
+
+What is never sent: logs, screenshots, recordings, `doctor` output, the host name, the operating
+system, device details, file paths, or anything from your app. Tapdance sends a note only when
+`tapdance feedback` or `send_feedback` is called, never on its own.
+
+Before anything is sent, Tapdance checks the message, the feature and the context on this computer. A
+field that looks like it holds a secret (anything Tapdance would redact from its own output: a token,
+key or password) or an email address is refused, and nothing is sent. The check also looks for other
+services' keys (payment `sk_live_…` and `pk_test_…` keys, AWS, Google, `sk-…` and Slack keys), the
+first line of a private key, and any run of 32 or more letters, digits, `-` and `_` that mixes letters
+and digits, which is what a key or a hash with no known prefix looks like. Tapdance does not clean the
+text and send it anyway, and the refusal names the field, never the text. The service runs the same
+check again and stores nothing it refuses. The check matches patterns, so it cannot know every secret:
+leave out personal data, app data, customer details and URLs too.
+
+| What you see | What happened | What to do |
+| --- | --- | --- |
+| `FORBIDDEN` "Sending feedback is off on this computer" | `feedback.enabled` is not `true` in your user config. Nothing was sent. | Run `tapdance config set --global feedback.enabled true` if you want to send feedback. |
+| `USAGE` "The feedback … looks like it holds a secret (a token, key or password)" or "… an email address" | The named field failed the check on this computer. Nothing was sent. | Remove it and send again. |
+| `USAGE` "The feedback … is longer than … characters", "The feedback message is empty" or "The feedback sentiment must be positive, neutral or negative" | A field is outside its limits. Nothing was sent. | Shorten or fix it and send again. |
+| `AUTH_FAILED` "Not logged in to Tapdance Cloud" | No key is saved and `TAPDANCE_API_KEY` is not set. Nothing was sent. | Run `tapdance login`. Without an account, `tapdance report` writes a report you can post as an issue. |
+| `NOT_SUPPORTED` "Tapdance Cloud: …" with the hint "Tapdance Cloud does not take feedback right now. Nothing was sent." | The service has feedback switched off. | Nothing to do; `tapdance report` writes a report you can post as an issue. |
+| `USAGE` "Tapdance Cloud refused the request: …" | The service refused a field, for example because it found a secret or an email address the check here did not. | Follow the message and send again. |
+| `PROVIDER_UNAVAILABLE` "Tapdance Cloud answered HTTP 429: …" | The account has sent its limit of notes for now. | Wait the time the hint says. Retryable. |
+
+Feedback is unit-tested against a mock of the API only. It has never run against the Tapdance Cloud
+service.
+
 ## Errors and what to do
 
 Every error has a code, a message and a hint. `--json` shows them as `error.code`, `error.message` and
@@ -163,7 +217,10 @@ Every error has a code, a message and a hint. `--json` shows them as `error.code
   guard: `packages/sdk/src/cloud/cloud.test.ts`, `packages/sdk/src/tapdance.test.ts`,
   `packages/cli/src/cloud-login.test.ts`, `packages/cli/src/cli.test.ts` and
   `packages/core/src/core.test.ts`.
+- [Feedback](#feedback) has unit tests against a mock of the API only
+  (`packages/sdk/src/cloud/feedback.test.ts`, `packages/cli/src/feedback.test.ts`,
+  `packages/mcp/src/feedback.test.ts`). It was not part of the run above.
 - Never run against the deployed Tapdance Cloud service, which is not open yet. Buying credit and
   credit running out on a real machine have not run either.
 - The waits above follow the service's API contract. Create and start times come from that one run.
-- [STATUS.md](../STATUS.md) rows M-08 and C-08 track this.
+- [STATUS.md](../STATUS.md) rows M-08 and C-08 track this; C-09 and S-08 track feedback.

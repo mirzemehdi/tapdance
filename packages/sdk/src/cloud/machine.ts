@@ -53,7 +53,7 @@ export function guardLabel(name: string): string {
 }
 
 let clientVersion: string | undefined | null = null;
-function version(): string | undefined {
+export function version(): string | undefined {
   if (clientVersion === null) {
     try {
       clientVersion = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version?: string }).version;

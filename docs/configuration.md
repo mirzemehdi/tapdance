@@ -55,6 +55,7 @@ These keys decide which programs run as you and where Simlock is reached, so Tap
 | `ios.axePath` | Could point the AXe backend at any program. |
 | `simlock.profilePath` | Could redirect the local worker profile, and with it where device calls and the local token go. |
 | `viewer.host` | Could make `tapdance view` listen on every network interface. `tapdance view --host` still sets it. |
+| `feedback.enabled` | Could make this computer send feedback notes from your Tapdance Cloud account. No environment variable sets it. |
 
 `provider: "cloud"` is the user's choice too, because it uses the Tapdance Cloud account's credit. A
 project file that sets it is refused with `CONFIG_INVALID` unless the user config or
@@ -162,6 +163,12 @@ All three are read only from the user config or the environment
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `simlock.profilePath` | `$SIMLOCK_HOME/agent-device-profile.json` (`~/.simlock/…`) | Local mode only: where the local Simlock worker writes the agent-device URL and token Tapdance connects with. User config or `TAPDANCE_SIMLOCK_PROFILE` only ([why](#security-settings-are-user-only)). |
+
+### Feedback
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `feedback.enabled` | `false` | Lets `tapdance feedback` and the MCP tool `send_feedback` send a short note to Tapdance Cloud for the logged-in account ([what is sent](cloud.md#feedback)). While it is `false` nothing is sent, and the MCP server does not list the tool. User config only ([why](#security-settings-are-user-only)): `tapdance config set --global feedback.enabled true`. |
 
 ## Credentials
 

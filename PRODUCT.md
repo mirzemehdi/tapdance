@@ -88,6 +88,7 @@ phase by phase (§19).
 | C-06 | Device output shows which worker and machine provide the device (device, platform, provider, worker, status, connection). | D6 |
 | C-07 | `init` offers: local device, self-hosted remote worker, Tapdance Cloud. | W7 |
 | C-08 | `login` checks a Tapdance Cloud API key with the service and saves it in the credentials file (mode 600); `logout` removes it. The key is never printed. | W7 |
+| C-09 | `feedback` sends one short note (a sentiment, a message, an optional feature and context, and the Tapdance version) to Tapdance Cloud for the logged-in account. Off by default: nothing is sent until `feedback.enabled` is `true` in the user config, and a project file cannot turn it on. A note that looks like it holds a secret or an email address is refused, never cleaned and sent. | C |
 
 ## 6. MCP server
 
@@ -100,6 +101,7 @@ phase by phase (§19).
 | S-05 | Every action scoped to the session's lease; agents need not know ADB, simctl, Xcode, SSH, networking or worker processes. | B6, D7 |
 | S-06 | No unrestricted shell or raw adb/simctl as default tools; never return worker enrollment secrets or SSH credentials. | B6, D11, I12 |
 | S-07 | The MCP server routes through the gateway to the correct worker. | D7 |
+| S-08 | MCP tool `send_feedback` with the same inputs and checks as `tapdance feedback` (C-09). The server lists it, and adds one line about it to its instructions, only when `feedback.enabled` is `true` in the user config. | C |
 
 ## 7. Platforms
 

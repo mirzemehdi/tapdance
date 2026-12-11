@@ -100,6 +100,12 @@ export const ConfigSchema = z
         profilePath: z.string().optional(),
       })
       .default({}),
+    feedback: z
+      .object({
+        /** Lets `tapdance feedback` and the MCP tool send_feedback send a note to Tapdance Cloud. Read only from ~/.tapdance/config.json. */
+        enabled: z.boolean().default(false),
+      })
+      .default({ enabled: false }),
   })
   .strict();
 
@@ -179,6 +185,8 @@ export const USER_ONLY_CONFIG_KEYS: ReadonlyArray<readonly [string, string]> = [
   ["simlock", "profilePath"],
   // Which interface `tapdance view` listens on: a repository must not open it to the network.
   ["viewer", "host"],
+  // Whether feedback may be sent from this computer: only its user decides that.
+  ["feedback", "enabled"],
 ];
 
 /** Removes the user-only keys from a project file's contents, returning what was there. */

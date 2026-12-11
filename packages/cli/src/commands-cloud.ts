@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import { CloudApi, cloudUrl, credentialsPath, loadCredentials, PROFILE_PROVIDER, saveCredentials, SessionStore, tapdanceHome, TapdanceError, urlOrigin } from "@tapdance/sdk";
+import { CloudApi, cloudUrl, credentialsPath, loadConfig, loadCredentials, PROFILE_PROVIDER, saveCredentials, sendFeedback, SessionStore, tapdanceHome, TapdanceError, urlOrigin } from "@tapdance/sdk";
 import { readSecret, tokenOrigin } from "./commands-setup.js";
 import { open, output, type GlobalOptions } from "./context.js";
 import { bold, green, type Output } from "./output.js";
@@ -118,6 +118,26 @@ export function registerCloudCommands(program: Command, globals: () => GlobalOpt
             ...(guardTokenRemoved ? ["Removed this computer's guard token for the Tapdance Cloud machine; the next lease after `tapdance login` makes a new one."] : []),
           ].join("\n"),
         );
+      } catch (error) {
+        process.exitCode = out.error(error);
+      }
+    });
+
+  program
+    .command("feedback")
+    .description(
+      "Send one short note about Tapdance to its makers, through your Tapdance Cloud account. Off until you run `tapdance config set --global feedback.enabled true`. Say in one or two sentences what worked, or what failed or confused you. Leave out secrets, personal data, app data, customer details and URLs: a note that looks like it holds a secret or an email address is refused",
+    )
+    .requiredOption("--sentiment <sentiment>", "positive, neutral or negative")
+    .requiredOption("--message <text>", "the note, at most 2000 characters")
+    .option("--feature <name>", "the command or MCP tool the note is about, at most 100 characters")
+    .option("--context <text>", "what you were doing, at most 1000 characters")
+    .action(async (o: { sentiment: string; message: string; feature?: string; context?: string }) => {
+      const out = output(globals());
+      try {
+        const { config } = await loadConfig(globals().config ? { configPath: globals().config! } : {});
+        await sendFeedback(config, { sentiment: o.sentiment, message: o.message, ...(o.feature ? { feature: o.feature } : {}), ...(o.context ? { context: o.context } : {}) });
+        out.result({ sent: true }, () => "Feedback sent. Thank you.");
       } catch (error) {
         process.exitCode = out.error(error);
       }
