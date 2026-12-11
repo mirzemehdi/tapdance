@@ -771,6 +771,37 @@ describe("device file paths", () => {
     expect(android.pullShared("/sdcard/Download/a b (1).png").args).toEqual(["shell", "base64", "'/sdcard/Download/a b (1).png'"]);
     expect(android.pushShared("/sdcard/Download/a b (1).png", "YQ==").args).toEqual(["shell", "base64 -d > '/sdcard/Download/a b (1).png'"]);
   });
+
+  // MOCKED device exec answering with the device shell's own words for a folder or file that is not there.
+  it("says in plain words that a push's folder, or a pulled file, does not exist", async () => {
+    const { runDeviceOperation } = await import("./device-operations.js");
+    const dir = await mkdtemp(join(tmpdir(), "td-files-"));
+    const local = join(dir, "note.txt");
+    await writeFile(local, "x");
+    const handle = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "android", deviceId: "e" } as never;
+    const failing = (stderr: string) => ({ client: {} as never, scope: {}, exec: (async () => ({ exitCode: 1, stdout: "", stderr })) as never, local: true });
+    const error = async (stderr: string, op: Record<string, unknown>) => (await runDeviceOperation(failing(stderr), handle, op as never).catch((e: unknown) => e)) as TapdanceError;
+
+    const pushed = await error("sh: can't create files/fieldtest/note.txt: No such file or directory\n", { kind: "push-file", localPath: local, destination: "app_sandbox", appId: "com.example", name: "files/fieldtest/note.txt" });
+    expect(pushed).toMatchObject({ code: "USAGE", message: "push file failed: the folder files/fieldtest does not exist in com.example's sandbox; push does not create folders" });
+    expect(pushed.hint).toContain("tapdance device shell -- run-as com.example mkdir -p files/fieldtest");
+    const shared = await error("/system/bin/sh: can't create /sdcard/Download/reports/note.txt: No such file or directory\n", { kind: "push-file", localPath: local, destination: "downloads", name: "reports/note.txt" });
+    expect(shared).toMatchObject({ code: "USAGE", message: "push file failed: the folder /sdcard/Download/reports does not exist on the device; push does not create folders" });
+
+    const pulled = await error("base64: files/datastore/x: No such file or directory\n", { kind: "pull-file", appId: "com.example", relativePath: "files/datastore/x", outPath: join(dir, "out") });
+    expect(pulled).toMatchObject({ code: "USAGE", message: "pull file failed: files/datastore/x does not exist in com.example's sandbox" });
+    const pulledShared = await error("base64: /sdcard/Download/x.json: No such file or directory\n", { kind: "pull-file", devicePath: "/sdcard/Download/x.json", outPath: join(dir, "out") });
+    expect(pulledShared).toMatchObject({ code: "USAGE", message: "pull file failed: /sdcard/Download/x.json does not exist on the device" });
+    for (const e of [pushed, shared, pulled, pulledShared]) expect(`${e.message} ${e.hint ?? ""}`).not.toMatch(/sh:|base64:|No such file/);
+
+    // "No such file" about anything but the path that was sent (run-as cannot find the app's data folder)
+    // keeps the device's own words, as before: the folder or file may well exist.
+    const stat = "run-as: couldn't stat /data/user/0/com.example: No such file or directory";
+    expect(await error(`${stat}\n`, { kind: "push-file", localPath: local, destination: "app_sandbox", appId: "com.example", name: "files/fieldtest/note.txt" })).toMatchObject({ code: "USAGE", message: `push file failed: ${stat}` });
+    expect(await error(`${stat}\n`, { kind: "pull-file", appId: "com.example", relativePath: "files/datastore/x", outPath: join(dir, "out") })).toMatchObject({ code: "USAGE", message: `pull file failed: ${stat}` });
+    // Another failure keeps the device's own words.
+    expect(await error("base64: files/x: Permission denied\n", { kind: "pull-file", appId: "com.example", relativePath: "files/x", outPath: join(dir, "out") })).toMatchObject({ code: "DEVICE_ERROR", message: "pull file failed: base64: files/x: Permission denied" });
+  });
 });
 
 describe("iOS gaps (#48-#50)", () => {
@@ -834,6 +865,27 @@ describe("iOS gaps (#48-#50)", () => {
     expect(e.code).toBe("LEASE_LOST");
     expect(e.hint).toMatch(/lease again/);
   });
+  // MOCKED agent-device client answering a stop the way 0.21.36 does for an Android recording of four chunks.
+  it("passes on the video length and the warning of a recording that came back in several parts", async () => {
+    const handle = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "android", deviceId: "emulator-5554", providerData: { baseUrl: "http://x", agentDeviceSession: "td-x", deviceKey: "android:mobile:emulator-5554", tenant: "local", runId: "r", clientId: "c" } } as never;
+    const warning = "Android screenrecord encodes a frame only when the screen changes, so this video ends at the last frame it encoded: it covers 520 s of the 553 s recording window.";
+    const stop = {
+      outPath: "/tmp/rec.mp4",
+      durationMs: 553_000,
+      capturedDurationMs: 519_900,
+      chunks: [1, 2, 3, 4].map((index) => ({ index, path: index === 1 ? "/tmp/rec.mp4" : `/tmp/rec.part-00${index}.mp4` })),
+      warning,
+    };
+    const answers: unknown[] = [stop, { outPath: "/tmp/short.mp4", durationMs: 9_000 }];
+    const p = new (class extends SimlockProvider {
+      protected override agentClient() {
+        return { recording: { record: async () => answers.shift() } } as never;
+      }
+    })({ kind: "local", baseUrl: "http://x", token: "t", tenant: "local", runId: "r", clientId: "c", source: "test" });
+    expect(await p.stopRecording(handle)).toEqual({ path: "/tmp/rec.mp4", durationMs: 553_000, capturedDurationMs: 519_900, warning, extraPaths: ["/tmp/rec.part-002.mp4", "/tmp/rec.part-003.mp4", "/tmp/rec.part-004.mp4"] });
+    expect(await p.stopRecording(handle)).toEqual({ path: "/tmp/short.mp4", durationMs: 9_000, extraPaths: [] });
+  });
+
   it("reads a filled field back and fills it slower when characters were dropped (#58)", async () => {
     const handle = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "ios", deviceId: "U", providerData: { baseUrl: "http://x", agentDeviceSession: "td-x", deviceKey: "ios:mobile:U", tenant: "local", runId: "r", clientId: "c" } } as never;
     const make = (shown: string[]) => {
@@ -1437,6 +1489,17 @@ describe("leases on a slow or just-started host (#79, #92, #94, #101, #102; MOCK
       message: expect.stringMatching(/a system dialog "System UI isn't responding" is in front/),
       hint: expect.stringMatching(/aerr_wait/),
     });
+  });
+
+  // MOCKED agent-device client: only which taps carry the notice is under test.
+  it("a tap by a ref with no snapshot suffix says that it was matched on the current screen", async () => {
+    const { p, pressed } = fakeHost({ allocate: async () => granted, press: async () => ({ message: "Tapped @e3" }) });
+    const said = "@e3 has no snapshot suffix, so it was matched on the current screen. A ref as inspect prints it (@e3~s…) is refused once the screen has changed.";
+    expect(await p.tap(androidHandle, { kind: "ref", ref: "e3" })).toMatchObject({ ok: true, message: "Tapped @e3", warning: said });
+    expect((await p.tap(androidHandle, { kind: "ref", ref: "@e3" })).warning).toBe(said);
+    expect((await p.tap(androidHandle, { kind: "ref", ref: "e3~s4" })).warning).toBeUndefined();
+    expect((await p.tap(androidHandle, { kind: "text", text: "Next" })).warning).toBeUndefined();
+    expect(pressed.map((c) => c["ref"])).toEqual(["@e3", "@e3", "@e3~s4", undefined]);
   });
 });
 

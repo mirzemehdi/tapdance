@@ -241,6 +241,32 @@ function fingerprintOf(elements: Array<{ role: string; label?: string; value?: s
     .join("\n");
 }
 
+/** Whether the element at `index` of a pre-order list with depths, or an element it sits inside, is disabled. */
+function disabledAt(elements: Array<{ enabled?: boolean; depth?: number }>, index: number): boolean {
+  if (elements[index]?.enabled === false) return true;
+  let depth = elements[index]?.depth;
+  for (let i = index - 1; i >= 0 && depth !== undefined; i -= 1) {
+    const above = elements[i]!.depth;
+    if (above === undefined || above >= depth) continue;
+    if (elements[i]!.enabled === false) return true;
+    depth = above;
+  }
+  return false;
+}
+
+/**
+ * A tap's change lines (`+ @e7~s4 [button] "Next"`) with each ref pinned to the snapshot `elements` came
+ * from, when that snapshot has exactly one element with that role and label and it has that ref. Other
+ * lines are left as they are: with two rows alike, the ref could now be the other row.
+ */
+function repinned(lines: string[], elements: Array<{ ref: string; role: string; label?: string }>): string[] {
+  return lines.map((line) => {
+    const m = /^(.*?)(@e\d+)~s\d+ (.*)$/.exec(line);
+    const alike = m ? elements.filter((e) => m[3] === `[${e.role}]${e.label ? ` "${e.label}"` : ""}`) : [];
+    return m && alike.length === 1 && alike[0]!.ref.startsWith(`${m[2]}~s`) ? `${m[1]}${alike[0]!.ref} ${m[3]}` : line;
+  });
+}
+
 /** A screen read still running after this long sends a progress message, and again at each interval. */
 const SLOW_READ_NOTICE_MS = 15_000;
 /** A screen read that took this long says so in its warnings. */
@@ -812,8 +838,9 @@ export class Tapdance {
       try {
         const stopped = await provider.stopRecording(record.handle, record.recording.token);
         const base = { kind: "recording" as const, sessionId: this.session.id, leaseId: record.handle.leaseId, note: "stopped at release" };
-        artifacts.push(await this.artifacts.record({ ...base, path: stopped.path }));
-        for (const p of stopped.extraPaths) if (existsSync(p)) artifacts.push(await this.artifacts.record({ ...base, path: p }));
+        const main = await this.artifacts.record({ ...base, path: stopped.path });
+        artifacts.push(main);
+        for (const p of stopped.extraPaths) if (existsSync(p)) artifacts.push(await this.artifacts.record({ ...base, path: p, partOf: main.id }));
       } catch (error) {
         this.progress(`Could not stop the recording before release: ${(error as Error).message}`);
       }
@@ -1041,19 +1068,26 @@ export class Tapdance {
     await this.guardHuman();
     const tapOptions = { ...(options.settle !== undefined ? { settle: options.settle } : {}), ...(options.inject ? { inject: true } : {}) };
     if (!options.settleMs) return this.onDevice((handle, provider) => provider.tap(handle, target, tapOptions));
-    const beforeElements = (await this.inspect({ interactiveOnly: false })).elements;
-    const before = fingerprintOf(beforeElements);
+    // A pinned ref belongs to the snapshot it came from, and every read starts a new snapshot: a read
+    // before the tap would make the ref stale. For such a ref the first read comes right after the tap,
+    // and the tap's own change list says what the tap itself did. Only a settled, uninjected tap has that
+    // list; every other tap is read before, as the only way to see a tap that navigates at once.
+    const byRef = target.kind === "ref" && target.ref.includes("~s") && !options.inject && options.settle !== false;
+    const beforeElements = byRef ? [] : (await this.inspect({ interactiveOnly: false })).elements;
     const result = await this.onDevice((handle, provider) => provider.tap(handle, target, tapOptions));
+    const before = fingerprintOf(byRef ? (await this.inspect({ interactiveOnly: false })).elements : beforeElements);
     await this.waitFor({ kind: "stable" }, Math.min(options.settleMs, 30_000)).catch(() => undefined);
     const after = await this.inspect({ interactiveOnly: false });
-    const changed = fingerprintOf(after.elements) !== before;
+    const changed = fingerprintOf(after.elements) !== before || (byRef && (result.changes ?? []).some((c) => !c.startsWith("=")));
     const screen = after.elements.filter((e) => e.label && !isStatusBar(e)).slice(0, 5).map((e) => e.label!);
     // A tap on a disabled control does nothing and looks like any other tap that changed nothing: say so,
     // when the target names exactly one element of the screen read before the tap.
     const named = beforeElements.filter((e) => (target.kind === "id" ? e.identifier === target.id : target.kind === "text" && (e.label === target.text || e.value === target.text)));
     // The label is the app's text: quoted and cut short.
-    const disabled = !changed && result.screenChanged !== true && named.length === 1 && named[0]!.enabled === false ? `${named[0]!.label ? JSON.stringify(named[0]!.label.slice(0, 80)) : describeTarget(target)} is disabled; the tap had no effect` : undefined;
-    return { ...result, screenChanged: changed || result.screenChanged === true, screen, ...(disabled ? { warning: result.warning ? `${result.warning} ${disabled}` : disabled } : {}) };
+    const disabled = !changed && result.screenChanged !== true && named.length === 1 && disabledAt(beforeElements, beforeElements.indexOf(named[0]!)) ? `${named[0]!.label ? JSON.stringify(named[0]!.label.slice(0, 80)) : describeTarget(target)} is ${named[0]!.enabled === false ? "disabled" : "inside a disabled element"}; the tap had no effect` : undefined;
+    // The reads above started new snapshots: the refs the tap listed are pinned to the last one.
+    const lists = { ...(result.changes ? { changes: repinned(result.changes, after.elements) } : {}), ...(result.stillOnScreen ? { stillOnScreen: repinned(result.stillOnScreen, after.elements) } : {}) };
+    return { ...result, ...lists, screenChanged: changed || result.screenChanged === true, screen, ...(disabled ? { warning: result.warning ? `${result.warning} ${disabled}` : disabled } : {}) };
   }
 
   async swipe(
@@ -1136,7 +1170,12 @@ export class Tapdance {
     });
   }
 
-  async stopRecording(): Promise<ArtifactRef & { extra: ArtifactRef[]; durationMs?: number }> {
+  /**
+   * One recording. A long Android recording comes back as several MP4 files: the first is the recording,
+   * the others are its parts in `extra`, each naming it in `partOf`. `durationMs` is how long it ran,
+   * `capturedDurationMs` how much video the files hold.
+   */
+  async stopRecording(): Promise<ArtifactRef & { extra: ArtifactRef[]; durationMs?: number; capturedDurationMs?: number; warning?: string }> {
     return this.onDevice(async (handle, provider, record) => {
       if (!record.recording) {
         throw new TapdanceError("USAGE", "No recording is running", { hint: "Start one with `tapdance record start` (MCP: start_recording)." });
@@ -1190,9 +1229,15 @@ export class Tapdance {
       const main = await this.artifacts.record({ kind: "recording", path: stopped.path, sessionId: this.session.id, leaseId: handle.leaseId });
       const extra: ArtifactRef[] = [];
       for (const p of stopped.extraPaths) {
-        if (existsSync(p)) extra.push(await this.artifacts.record({ kind: "recording", path: p, sessionId: this.session.id, leaseId: handle.leaseId, note: "continuation chunk" }));
+        if (existsSync(p)) extra.push(await this.artifacts.record({ kind: "recording", path: p, sessionId: this.session.id, leaseId: handle.leaseId, note: "continuation chunk", partOf: main.id }));
       }
-      return { ...main, extra, ...(stopped.durationMs ? { durationMs: stopped.durationMs } : {}) };
+      return {
+        ...main,
+        extra,
+        ...(stopped.durationMs ? { durationMs: stopped.durationMs } : {}),
+        ...(stopped.capturedDurationMs ? { capturedDurationMs: stopped.capturedDurationMs } : {}),
+        ...(stopped.warning ? { warning: stopped.warning } : {}),
+      };
     });
   }
 

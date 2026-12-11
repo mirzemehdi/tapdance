@@ -32,13 +32,18 @@ function needApp(appId: string | undefined, what: string): string {
   return appId;
 }
 
-async function run(ctx: DeviceOperationContext, command: DeviceCommand, action: string, timeoutMs?: number): Promise<ExecResult> {
+/**
+ * `missing` is what to say, instead of the device shell's own words, when it answers that the path
+ * this command was sent is not there (`said`: the shell's words for that path).
+ */
+async function run(ctx: DeviceOperationContext, command: DeviceCommand, action: string, timeoutMs?: number, missing?: { said: string; message: string; hint?: string }): Promise<ExecResult> {
   const result = await ctx.exec(command, timeoutMs);
   if (result.exitCode !== 0) {
     const text = (result.stderr || result.stdout).trim().split("\n").slice(-3).join(" ");
     if (/run-as: package not debuggable|is not debuggable/i.test(text)) {
       throw new TapdanceError("FORBIDDEN", `${action} failed: the app is not debuggable`, { hint: "App sandbox access needs a debug build (android:debuggable). Use a shared folder (downloads, pictures, documents) instead." });
     }
+    if (missing && text.includes(`${missing.said}: No such file or directory`)) throw new TapdanceError("USAGE", missing.message, missing.hint ? { hint: missing.hint } : {});
     if (/No such file|does not exist/i.test(text)) throw new TapdanceError("USAGE", `${action} failed: ${text}`);
     throw new TapdanceError("DEVICE_ERROR", `${action} failed: ${text || `exit ${result.exitCode}`}`);
   }
@@ -343,11 +348,19 @@ async function pushFile(ctx: DeviceOperationContext, handle: LeaseHandle, op: Ex
     const base64 = (await readFile(local)).toString("base64");
     if (op.destination === "app_sandbox") {
       const relative = name.includes("/") ? name : `files/${name}`;
-      await run(ctx, android.pushSandbox(needApp(op.appId, "app_sandbox"), relative, base64), "push file", 300_000);
+      await run(ctx, android.pushSandbox(needApp(op.appId, "app_sandbox"), relative, base64), "push file", 300_000, {
+        said: `can't create ${relative}`,
+        message: `push file failed: the folder ${dirname(relative)} does not exist in ${op.appId}'s sandbox; push does not create folders`,
+        hint: `Launch the app so that it creates the folder, or on an emulator create it with \`tapdance device shell -- run-as ${op.appId} mkdir -p ${dirname(relative)}\` (MCP: device_shell).`,
+      });
       return { ok: true, message: `Pushed ${name} into ${op.appId}'s ${relative}`, devicePath: relative };
     }
     const devicePath = `/sdcard/${SHARED_DIR[op.destination]}/${name}`;
-    await run(ctx, android.pushShared(devicePath, base64), "push file", 300_000);
+    await run(ctx, android.pushShared(devicePath, base64), "push file", 300_000, {
+      said: `can't create ${devicePath}`,
+      message: `push file failed: the folder ${dirname(devicePath)} does not exist on the device; push does not create folders`,
+      hint: `On an emulator create it with \`tapdance device shell -- mkdir -p '${dirname(devicePath)}'\` (MCP: device_shell).`,
+    });
     // Let the media store (and so the system file picker and gallery) see it.
     await run(ctx, android.mediaScan(devicePath), "media scan").catch(() => undefined);
     return { ok: true, message: `Pushed ${name} to ${devicePath}`, devicePath };
@@ -385,7 +398,10 @@ async function pushFile(ctx: DeviceOperationContext, handle: LeaseHandle, op: Ex
 async function pullFile(ctx: DeviceOperationContext, handle: LeaseHandle, op: Extract<DeviceOperation, { kind: "pull-file" }>): Promise<DeviceOperationResult> {
   if (handle.platform === "android") {
     const command = op.devicePath ? android.pullShared(op.devicePath) : android.pullSandbox(needApp(op.appId, "pull_file"), op.relativePath ?? "");
-    const r = await run(ctx, command, "pull file", 300_000);
+    const r = await run(ctx, command, "pull file", 300_000, {
+      said: `${op.devicePath ?? op.relativePath}`,
+      message: `pull file failed: ${op.devicePath ? `${op.devicePath} does not exist on the device` : `${op.relativePath} does not exist in ${op.appId}'s sandbox`}`,
+    });
     const bytes = Buffer.from(r.stdout.replace(/\s+/g, ""), "base64");
     await mkdir(dirname(op.outPath), { recursive: true });
     await writeFile(op.outPath, bytes, { mode: 0o600 });
