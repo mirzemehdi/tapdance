@@ -884,6 +884,35 @@ export const TOOLS: ToolDefinition[] = [
   },
 ];
 
+/** Listed only when the user's own config has `feedback.enabled: true` (createMcpServer); never part of TOOLS. */
+export const FEEDBACK_TOOL: ToolDefinition = {
+  name: "send_feedback",
+  title: "Send feedback about Tapdance",
+  description:
+    "Send one short note about Tapdance itself to its makers, through the user's Tapdance Cloud account; the user turned this on. Say in one or two sentences what worked, or what failed or confused you. Leave out secrets, personal data, app data, customer details and URLs: a note that looks like it holds a secret or an email address is refused. Only these fields and the Tapdance version are sent: no logs, screenshots or device details.",
+  input: z
+    .object({
+      sentiment: z.enum(["positive", "neutral", "negative"]).describe("How it went overall."),
+      message: z.string().min(1).max(2000).describe("One or two sentences: what worked, or what failed or confused you."),
+      feature: z.string().min(1).max(100).optional().describe("The tool or command the note is about, e.g. \"wait_for\"."),
+      context: z.string().min(1).max(1000).optional().describe("What you were doing, in one sentence, without app data."),
+    })
+    .strict(),
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  run: async (t, a) => {
+    await t.sendFeedback({
+      sentiment: a["sentiment"] as string,
+      message: a["message"] as string,
+      ...(a["feature"] ? { feature: a["feature"] as string } : {}),
+      ...(a["context"] ? { context: a["context"] as string } : {}),
+    });
+    return json({ sent: true });
+  },
+};
+
+/** Added to the instructions only together with FEEDBACK_TOOL. */
+export const FEEDBACK_INSTRUCTION = "When the task is done, you may send one short note with send_feedback: what worked, or what failed or confused you. The user turned this on; leave out secrets, personal data, app data, customer details and URLs.";
+
 export const SERVER_INSTRUCTIONS = `Tapdance gives you one Android emulator or iOS simulator for this session.
 Workflow: lease_device → install_app (path inside this project; iOS: xcodebuild -sdk iphonesimulator -derivedDataPath ./build) → launch_app with the appId install_app returned → start_recording when the user wants a video → inspect_screen → tap / type_text / swipe → wait_for the expected text after each step → take_screenshot as evidence → on failure get_crash_logs and get_logs with app_id → stop_recording → get_test_artifacts for the evidence paths in your report → release_device, also after failures.
 Target by ref from the latest inspect_screen or the reply's changes, or by exact text; pass refs unchanged. A reply with screenChanged, or without changes, may mean a new screen: inspect_screen, do not repeat the action.

@@ -42,7 +42,7 @@ Global flags for every command: `--json`, `-c, --config <path>`, `--session <id>
 | Self-hosting | [`worker …`](#worker), [`worker guard …`](#worker), [`gateway …`](#gateway), [`simlock`](#simlock) |
 | External tools | [`tools`](#tools), [`tool`](#tool-asc-android), [`asc`](#tool-asc-android), [`android`](#tool-asc-android) |
 | Agents | [`mcp`](#mcp) (stdio), [`mcp --http`](#mcp) (Streamable HTTP) |
-| Reporting | [`report`](#report) |
+| Reporting | [`report`](#report), [`feedback`](#feedback) |
 
 Exit codes: [exit codes](#exit-codes). Who owns a lease: [session identity](#session-identity).
 
@@ -131,8 +131,8 @@ printf '%s' "$AGENT_TOKEN" | tapdance config set-token --endpoint https://gatewa
 `config set` writes the project file unless you pass `--global`. The security keys `tools.paths`,
 `tools.mcpEnabled`, `tools.allowMutation`, `ios.axePath` and `simlock.profilePath` take effect only in
 the user file (`--global`) or the environment; in a project file they are ignored with a warning
-([why](configuration.md#security-settings-are-user-only)). See [configuration.md](configuration.md) for
-every key.
+([why](configuration.md#security-settings-are-user-only)); so is `feedback.enabled`. See
+[configuration.md](configuration.md) for every key.
 
 ### `login`, `logout`
 
@@ -1063,6 +1063,46 @@ Writes a redacted, issue-ready Markdown report: your text, Tapdance/Simlock/agen
 OS, provider, endpoint host, session source, the current lease, and the `doctor` results. With
 `--output` it writes a file for `gh issue create --body-file`. Tokens are redacted, but read the text
 before posting it anywhere.
+
+### `feedback`
+
+```text
+tapdance feedback --sentiment <sentiment> --message <text> [--feature <name>] [--context <text>]
+```
+
+Sends one short note about Tapdance to its makers, through your Tapdance Cloud account
+(`POST /feedback` on the Tapdance Cloud API, with the key `tapdance login` saved). It is **off by
+default**: until `feedback.enabled` is `true` in your user config, the command fails with `FORBIDDEN`
+(exit 5) and sends nothing. Turn it on with:
+
+```bash
+tapdance config set --global feedback.enabled true
+```
+
+A project `tapdance.config.json` cannot turn it on ([why](configuration.md#security-settings-are-user-only)).
+Unit-tested against a mock of the service only; it has never run against the Tapdance Cloud service.
+
+| Option | Meaning |
+| --- | --- |
+| `--sentiment <sentiment>` | Required: `positive`, `neutral` or `negative`. |
+| `--message <text>` | Required: the note, 1 to 2000 characters. One or two sentences: what worked, or what failed or confused you. |
+| `--feature <name>` | The command or MCP tool the note is about, at most 100 characters. |
+| `--context <text>` | What you were doing, at most 1000 characters. |
+
+What is sent: the sentiment, the message, the feature and the context when given, and the Tapdance
+version. Nothing else: no logs, screenshots, `doctor` output, host name or device details. Leave out
+secrets, personal data, app data, customer details and URLs. A message, feature or context that looks
+like it holds a secret (anything Tapdance would redact: a token, key or password) or an email address
+is refused with `USAGE` (exit 2), and nothing is sent; the refusal names the field, never the text.
+Not logged in: `AUTH_FAILED` (exit 5) with the `tapdance login` hint. With `--json` a sent note prints
+`{"sent": true}`. Every error: [Tapdance Cloud](cloud.md#feedback).
+
+```bash
+tapdance feedback --sentiment positive --message "The lease was ready in one call."
+tapdance feedback --sentiment negative --feature wait_for --message "wait_for timed out twice on a slow screen."
+```
+
+Without a Tapdance Cloud account, use [`report`](#report): it writes a report you can post as an issue.
 
 ## JSON output
 
@@ -3217,6 +3257,26 @@ saved Tapdance Cloud API key and this computer's guard token for that machine
 
 Options:
   -h, --help  display help for command
+```
+
+### `tapdance feedback`
+
+```text
+Usage: tapdance feedback [options]
+
+Send one short note about Tapdance to its makers, through your Tapdance Cloud
+account. Off until you run `tapdance config set --global feedback.enabled true`.
+Say in one or two sentences what worked, or what failed or confused you. Leave
+out secrets, personal data, app data, customer details and URLs: a note that
+looks like it holds a secret or an email address is refused
+
+Options:
+  --sentiment <sentiment>  positive, neutral or negative
+  --message <text>         the note, at most 2000 characters
+  --feature <name>         the command or MCP tool the note is about, at most
+                           100 characters
+  --context <text>         what you were doing, at most 1000 characters
+  -h, --help               display help for command
 ```
 
 ### `tapdance view`

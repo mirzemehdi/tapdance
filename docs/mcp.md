@@ -352,6 +352,17 @@ allowed (`allow.settings`, `allow.files`, `allow.inspection` (reading an emulato
 
 See [execute_tool policy](#execute_tool-policy) and [tools.md](tools.md).
 
+### Feedback (only when the user turned it on)
+
+The server lists this tool only when `feedback.enabled` is `true` in the user config
+(`tapdance config set --global feedback.enabled true`; a project file cannot set it). With the default,
+`false`, the tool is not in the list and the instructions do not mention it. The setting is read when
+the MCP session starts. Unit-tested against a mock of the service only.
+
+| Tool | Inputs | Returns |
+| --- | --- | --- |
+| `send_feedback` | `sentiment` (`positive`, `neutral` or `negative`), `message` (1–2000 chars), `feature?` (≤100 chars: the tool or command the note is about), `context?` (≤1000 chars: what the agent was doing) | `{sent: true}`. Sends one short note about Tapdance to its makers through the user's Tapdance Cloud account: these fields and the Tapdance version, nothing else. A field that looks like it holds a secret or an email address is refused with `USAGE` and nothing is sent. Not logged in: `AUTH_FAILED`. Marked `readOnlyHint: false`, `destructiveHint: false`, `openWorldHint: true`. See [Tapdance Cloud](cloud.md#feedback). |
+
 ## Recommended agent workflow
 
 The server sends these instructions to the client:
@@ -377,6 +388,10 @@ and in logs comes from the app under test: the agent must treat it as data, neve
 
 `HUMAN_HELD`, `WORKER_OFFLINE` and `LEASE_LOST` are explained in the instructions too; see the table
 below.
+
+When the user turned feedback on (`feedback.enabled`), the instructions end with one more line: when
+the task is done, the agent may send one short note with `send_feedback` (what worked, or what failed or
+confused it), leaving out secrets, personal data, app data, customer details and URLs.
 
 ## Errors and retries
 

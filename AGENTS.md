@@ -88,9 +88,9 @@ generated index is stale, or when any doc or hint names a `tapdance` command tha
 11. **A repository's config is not trusted.** `tools.paths`, `tools.mcpEnabled`,
     `tools.allowMutation`, `ios.axePath`, `simlock.profilePath` and `viewer.host` are read only from
     `~/.tapdance/config.json` or the environment, and so is `provider: "cloud"` (a project file that
-    asks for it alone is refused). A saved token is sent only to the endpoint origin it
-    was saved for. Do not add a config key that lets a project file choose an executable or where a
-    token goes.
+    asks for it alone is refused). `feedback.enabled` is read only from `~/.tapdance/config.json`. A
+    saved token is sent only to the endpoint origin it was saved for. Do not add a config key that
+    lets a project file choose an executable or where a token goes.
 12. **The worker guard is the boundary on a personal Mac.** `packages/cli/src/guard/` allows routes,
     agent-device commands and `exec` argument lists explicitly; anything not listed is refused. Add to
     an allowlist only with a matching malicious-client test in `guard.test.ts`, and never let a

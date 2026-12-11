@@ -10,6 +10,17 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in feedback, off by default. `tapdance feedback --sentiment <sentiment> --message <text>
+  [--feature <name>] [--context <text>]` and the MCP tool `send_feedback` send one short note to
+  Tapdance Cloud for the logged-in account: the sentiment, the message, the feature and context when
+  given, and the Tapdance version. Nothing is sent until `feedback.enabled` is `true` in the user config
+  (`tapdance config set --global feedback.enabled true`); a project file cannot turn it on, and until
+  then the MCP server does not list the tool. A note that looks like it holds a secret or an email
+  address is refused, not cleaned and sent. Unit-tested against a mock of the service only
+  ([Tapdance Cloud](docs/cloud.md#feedback)).
+
 ## [0.4.2] - 2026-12-10
 
 One fix to `scripts/host-setup.sh`, found when a new Tapdance Cloud machine's setup ended on a dropped

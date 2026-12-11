@@ -34,6 +34,15 @@ export interface CloudEnsureRequest {
   client_version?: string;
 }
 
+/** What `POST /feedback` takes: these keys and no others. */
+export interface CloudFeedback {
+  sentiment: "positive" | "neutral" | "negative";
+  message: string;
+  feature?: string;
+  context?: string;
+  version?: string;
+}
+
 /** Where a retry hint sends the person ("run `tapdance login` again", "lease again"). */
 export type AgainPhrase = string;
 
@@ -83,6 +92,11 @@ export class CloudApi {
   /** Deletes the machine now (the service answers 202). */
   async remove(platform: "android"): Promise<void> {
     await this.call("DELETE", `/machines/current?platform=${platform}`);
+  }
+
+  /** Sends one feedback note (the service answers 201). */
+  async feedback(note: CloudFeedback): Promise<void> {
+    await this.call("POST", "/feedback", note);
   }
 
   private async call(method: string, path: string, json?: unknown): Promise<{ res: Response; body: unknown }> {
@@ -155,6 +169,8 @@ export function cloudError(status: number, body: ErrorBody | undefined, again: A
         ...(topUp ? { details: { topUpUrl: topUp } } : {}),
       });
     }
+    case "feedback_disabled":
+      return new TapdanceError("NOT_SUPPORTED", `Tapdance Cloud: ${message}`, { hint: "Tapdance Cloud does not take feedback right now. Nothing was sent." });
     case "platform_unavailable":
       return new TapdanceError("NOT_SUPPORTED", `Tapdance Cloud: ${message}`, {
         hint: "Tapdance Cloud runs Android devices only for now. For iOS, use a Mac of your own: provider local, or self-hosted with `tapdance connect`.",
