@@ -39,8 +39,8 @@ export type ToolResult = {
   isError?: boolean;
 };
 
-export function json(value: unknown): ToolResult {
-  return { content: [{ type: "text", text: JSON.stringify(redactObject(value), null, 1) }] };
+export function json(value: unknown, indent = 1): ToolResult {
+  return { content: [{ type: "text", text: JSON.stringify(redactObject(value), null, indent) }] };
 }
 
 export function errorResult(error: unknown): ToolResult {
@@ -233,7 +233,7 @@ export const TOOLS: ToolDefinition[] = [
     name: "install_app",
     title: "Install an app",
     description:
-      "Upload and install an app onto the leased device: an .apk or .aab for Android (an .aab becomes a universal APK with bundletool on this machine), a simulator .app bundle for iOS (or a .zip/.tar holding one; .ipa is refused). The path must be inside the project directory this server runs in. For iOS build with `xcodebuild -sdk iphonesimulator -derivedDataPath ./build ...` and pass ./build/Build/Products/Debug-iphonesimulator/<App>.app; for Android pass app/build/outputs/apk/debug/app-debug.apk. Returns the appId for launch_app; if it is missing, call list_apps. launch: an app id to relaunch once installed (saves a launch_app call). Instead of path: from_ci {repo, artifact, run?, branch?} has the device's host download the app the user's CI built (a GitHub Actions artifact: an APK, or for iOS a simulator .app or a zip of one) with the host's own read-only GitHub credentials and install it; you never need a GitHub token and the app does not travel through this machine. The reply names the installed package (appId) and whether the host reused an earlier download (cached). The host's owner allow-lists the repository; a refusal names what to ask for.",
+      "Upload and install an app onto the leased device: an .apk or .aab for Android (an .aab becomes a universal APK with bundletool on this machine), a simulator .app bundle for iOS (or a .zip/.tar holding one; .ipa is refused). The path must be inside the directory this server was started in, or a directory listed in TAPDANCE_ALLOWED_ROOTS. For iOS build with `xcodebuild -sdk iphonesimulator -derivedDataPath ./build ...` and pass ./build/Build/Products/Debug-iphonesimulator/<App>.app; for Android pass app/build/outputs/apk/debug/app-debug.apk. Returns the appId for launch_app; if it is missing, call list_apps. launch: an app id to relaunch once installed (saves a launch_app call). Instead of path: from_ci {repo, artifact, run?, branch?} has the device's host download the app the user's CI built (a GitHub Actions artifact: an APK, or for iOS a simulator .app or a zip of one) with the host's own read-only GitHub credentials and install it; you never need a GitHub token and the app does not travel through this machine. The reply names the installed package (appId) and whether the host reused an earlier download (cached). The host's owner allow-lists the repository; a refusal names what to ask for.",
     input: z
       .object({
         path: z.string().min(1).max(4096).optional().describe("Absolute or working-directory-relative path to the .apk or .app. Give path or from_ci."),
@@ -331,7 +331,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "clipboard",
     title: "Read or write the clipboard",
-    description: "Read the device clipboard (action get: what a Copy button or share sheet copied) or set it (action set with text) before a paste test.",
+    description: "Read the device clipboard (action get: what a Copy button or share sheet copied) or set it (action set with text) before a paste test. Some Android emulator images have no clipboard shell command and answer NOT_SUPPORTED.",
     input: z.object({ action: z.enum(["get", "set"]), text: z.string().max(65_536).optional() }).strict(),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     run: async (t, a) => {
@@ -489,7 +489,7 @@ export const TOOLS: ToolDefinition[] = [
     name: "pull_file",
     title: "Get a file from the device",
     description:
-      "Copy a file from the leased device into this session's artifacts (listed by get_test_artifacts). Android: device_path in /sdcard/{Download,Pictures,DCIM,Documents,Movies,Music}/, or app_id + relative_path (files/…, debuggable builds). iOS: app_id + relative_path inside its container, e.g. Documents/export.json, or files_name for a file in the Files app's On My iPhone (a remote simulator needs a worker guard).",
+      "Copy a file from the leased device into this session's artifacts (listed by get_test_artifacts). Android: device_path in /sdcard/{Download,Pictures,DCIM,Documents,Movies,Music}/, or app_id + relative_path (files/…, debuggable builds); the file may sit one subfolder down, no deeper. iOS: app_id + relative_path inside its container, e.g. Documents/export.json, or files_name for a file in the Files app's On My iPhone (a remote simulator needs a worker guard).",
     input: z.object({ device_path: z.string().max(512).optional(), app_id: appId.optional(), relative_path: z.string().max(512).optional(), files_name: z.string().max(160).optional() }).strict(),
     annotations: { readOnlyHint: true },
     run: async (t, a) =>
@@ -582,7 +582,7 @@ export const TOOLS: ToolDefinition[] = [
     name: "run_scenario",
     title: "Run a scenario",
     description:
-      "Replay a saved scenario on this session's device and return a PASS/FAIL report. A scenario is YAML or JSON: name, optional device (leased when the session holds none) and app, and steps named like these tools with the same arguments (launch_app, type_text, tap, swipe, press_key, wait_for, handle_alert, take_screenshot, start_recording, stop_recording) plus sleep, expect_visible, expect_not_visible and expect_app. A failed step gets a screenshot and the UI tree in the evidence folder, and later steps are skipped unless continue_on_failure. Give path (a file inside the project) or scenario (the same shape inline). A device the scenario leased is released at the end unless keep_lease. A FAIL is an answer, not an error: read steps[].error and the evidence paths.",
+      "Replay a saved scenario on this session's device and return a PASS/FAIL report. A scenario is YAML or JSON: name, optional device (leased when the session holds none) and app, and steps named like these tools with the same arguments (launch_app, clear_app_data, type_text, tap, swipe, press_key, wait_for, handle_alert, take_screenshot, start_recording, stop_recording) plus sleep, expect_visible, expect_not_visible and expect_app. A failed step gets a screenshot and the UI tree in the evidence folder, and later steps are skipped unless continue_on_failure. Give path (a file inside the project) or scenario (the same shape inline). A device the scenario leased is released at the end unless keep_lease. A FAIL is an answer, not an error: read steps[].error and the evidence paths.",
     input: z
       .object({
         path: z.string().min(1).max(4096).optional().describe("Scenario file (.yaml, .yml or .json) inside the project directory."),
@@ -633,7 +633,8 @@ export const TOOLS: ToolDefinition[] = [
       })
       .strict(),
     annotations: { readOnlyHint: true },
-    run: async (t, a) => json(await t.inspect({ interactiveOnly: a["all"] !== true, ...(a["compact"] ? { compact: true } : {}), ...(a["system"] ? { system: true } : {}), ...(a["app_id"] ? { appId: a["app_id"] as string } : {}) })),
+    // One line: a screen is the longest reply, and indentation was about a third of it.
+    run: async (t, a) => json(await t.inspect({ interactiveOnly: a["all"] !== true, ...(a["compact"] ? { compact: true } : {}), ...(a["system"] ? { system: true } : {}), ...(a["app_id"] ? { appId: a["app_id"] as string } : {}) }), 0),
   },
   {
     name: "tap",

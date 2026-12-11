@@ -19,7 +19,7 @@ export const CLOUD_TOKEN_DAYS = 7;
 const TOKEN_RENEW_MARGIN_MS = 24 * 3_600_000;
 /** After the API says ready, a guard that refuses the token is asked again for this long (the machine applies new hashes with a delay). */
 export const GUARD_ACCEPT_MS = 90_000;
-/** One lease waits this long for a machine being created or started, then reports its progress as retryable. */
+/** One lease waits this long for a machine being created or started, unless the caller gives another time (`MachineAutoInput.waitMs`), then reports its progress as retryable. */
 export const CLOUD_WAIT_MS = 120_000;
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const AGAIN = "lease again";
@@ -106,7 +106,7 @@ export class CloudMachines {
       if (r && s && this.now() - Date.parse(r.issuedAt) < CLOUD_TOKEN_DAYS * 86_400_000 - TOKEN_RENEW_MARGIN_MS) return { rec: r, secret: s };
       return this.renew(r);
     });
-    const machine = await this.waitReady(api, secret, rec.label, progress);
+    const machine = await this.waitReady(api, secret, rec.label, progress, input.waitMs);
     const endpoint = machine.endpoint!;
     await this.locked((now) => this.bind(now, secret, endpoint));
     if (!(await this.guardAccepts(endpoint, secret, progress))) {
@@ -124,7 +124,7 @@ export class CloudMachines {
       });
     }
     const secs = Math.round((this.now() - started) / 1000);
-    return secs > 5 ? { notice: `Tapdance Cloud: the Android machine was made ready for this lease in ${secs} s.` } : {};
+    return secs > 5 ? { notice: `Tapdance Cloud: this call waited ${secs} s for the Android machine.` } : {};
   }
 
   private request(secret: string, label: string) {
@@ -173,9 +173,9 @@ export class CloudMachines {
     await saveCredentials({ tokens: { [origin]: secret, ...(oldIsOurs ? { [old]: "" } : {}) }, cloudMachines: { android: { ...kept, endpoint } } }, this.o.env);
   }
 
-  /** Polls `ensure` while the machine is on its way, up to CLOUD_WAIT_MS, then reports its progress as retryable. */
-  private async waitReady(api: CloudApi, secret: string, label: string, progress: (message: string) => void): Promise<CloudMachine> {
-    const deadline = this.now() + CLOUD_WAIT_MS;
+  /** Polls `ensure` while the machine is on its way, up to `maxWaitMs`, then reports its progress as retryable. */
+  private async waitReady(api: CloudApi, secret: string, label: string, progress: (message: string) => void, maxWaitMs = CLOUD_WAIT_MS): Promise<CloudMachine> {
+    const deadline = this.now() + maxWaitMs;
     for (;;) {
       const { machine } = await api.ensure(this.request(secret, label));
       if (machine.state === "ready") return machine;

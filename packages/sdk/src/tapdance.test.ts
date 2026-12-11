@@ -47,6 +47,46 @@ describe("Tapdance session scoping", () => {
     await expect(t.status()).rejects.toMatchObject({ code: "NO_ACTIVE_LEASE" });
   });
 
+  // MOCKED (FakeProvider): which taps get the warning, not how a real disabled control behaves.
+  it("a settled tap on the one disabled element it names, with the screen unchanged, says the element is disabled", async () => {
+    const { t, provider } = await setup();
+    await t.lease({ platform: "android" });
+    const sameLabel = { ref: "@e3", role: "button", label: "Skip" };
+    provider.screen = {
+      ...provider.screen,
+      elements: [{ ref: "@e1", role: "button", label: "Continue", identifier: "continue", enabled: false }, { ref: "@e2", role: "button", label: "Skip", enabled: false }, sameLabel],
+    };
+    const said = '"Continue" is disabled; the tap had no effect';
+    expect(await t.tap({ kind: "text", text: "Continue" }, { settleMs: 100 })).toMatchObject({ screenChanged: false, warning: said });
+    expect((await t.tap({ kind: "id", id: "continue" }, { settleMs: 100 })).warning).toBe(said);
+    // A ref is pinned to the snapshot it came from, so it is not matched against the screen read before the tap.
+    expect((await t.tap({ kind: "ref", ref: "e1" }, { settleMs: 100 })).warning).toBeUndefined();
+    // Several elements match: which one was tapped is not known.
+    expect((await t.tap({ kind: "text", text: "Skip" }, { settleMs: 100 })).warning).toBeUndefined();
+    // An enabled element, and a point.
+    expect((await t.tap({ kind: "ref", ref: "e3" }, { settleMs: 100 })).warning).toBeUndefined();
+    expect((await t.tap({ kind: "point", x: 1, y: 1 }, { settleMs: 100 })).warning).toBeUndefined();
+    // The label is the app's text: quoted as JSON and cut at 80 characters.
+    const long = `Pay\nnow ${"x".repeat(500)}`;
+    provider.screen = { ...provider.screen, elements: [...provider.screen.elements, { ref: "@e4", role: "button", label: long, identifier: "pay", enabled: false }] };
+    const warned = (await t.tap({ kind: "id", id: "pay" }, { settleMs: 100 })).warning;
+    expect(warned).toBe(`${JSON.stringify(long.slice(0, 80))} is disabled; the tap had no effect`);
+    expect(warned).not.toContain("\n");
+    // Without settleMs the screen is not read at all.
+    const reads = provider.calls.filter((c) => c.method === "inspect").length;
+    expect((await t.tap({ kind: "text", text: "Continue" })).warning).toBeUndefined();
+    expect(provider.calls.filter((c) => c.method === "inspect")).toHaveLength(reads);
+    // The screen changed: the tap did something.
+    const tap = provider.tap.bind(provider);
+    provider.tap = async (handle, target) => {
+      provider.screen = { ...provider.screen, elements: [sameLabel] };
+      return tap(handle, target);
+    };
+    const moved = await t.tap({ kind: "text", text: "Continue" }, { settleMs: 100 });
+    expect(moved.screenChanged).toBe(true);
+    expect(moved.warning).toBeUndefined();
+  });
+
   it("allows one lease per session", async () => {
     const { t } = await setup();
     await t.lease({ platform: "android" });
@@ -195,6 +235,63 @@ describe("Tapdance session scoping", () => {
     provider.failNext("stopRecording", new TapdanceError("DEVICE_ERROR", "recorder crashed"));
     await expect(t.stopRecording()).rejects.toMatchObject({ code: "DEVICE_ERROR", hint: expect.stringMatching(/start_recording/) });
     await expect(t.startRecording()).resolves.toMatchObject({ path: expect.any(String) });
+  });
+
+  // FakeProvider (mocked): its failed stop leaves the recording open, as the device daemon does.
+  it("a stop after a failed stop still reaches the provider", async () => {
+    const { t, provider } = await setup();
+    await t.lease({ platform: "android" });
+    await t.startRecording();
+    provider.failNext("stopRecording", new TapdanceError("DEVICE_ERROR", "recorder crashed"));
+    await expect(t.stopRecording()).rejects.toMatchObject({ code: "DEVICE_ERROR" });
+    const stopped = await t.stopRecording();
+    expect(stopped.kind).toBe("recording");
+    expect(provider.calls.filter((c) => c.method === "stopRecording")).toHaveLength(1);
+    await expect(t.stopRecording()).rejects.toMatchObject({ code: "USAGE", message: "No recording is running" });
+  });
+
+  // FakeProvider (mocked): a stop that failed (or hung) is not tried again at release, which wipes the device anyway.
+  it("a release after a failed stop does not stop the recording again, and status says the stop failed", async () => {
+    const { t, provider } = await setup();
+    await t.lease({ platform: "android" });
+    const started = await t.startRecording();
+    expect((await t.status()).recording).toBe(started.path);
+    provider.failNext("stopRecording", new TapdanceError("DEVICE_ERROR", "recorder crashed"));
+    await expect(t.stopRecording()).rejects.toMatchObject({ code: "DEVICE_ERROR" });
+    expect((await t.status()).recording).toBe(`${started.path} (stop failed)`);
+    const released = await t.release();
+    expect(released).toMatchObject({ released: true });
+    expect(released.artifacts).toBeUndefined();
+    expect(provider.calls.filter((c) => c.method === "stopRecording")).toHaveLength(0);
+    expect(provider.calls.filter((c) => c.method === "release")).toHaveLength(1);
+  });
+
+  // FakeProvider (mocked) in the mode where the backend refuses a start while its recording is open.
+  it("a start after a failed stop stops the backend's recording once and retries", async () => {
+    const { t, provider } = await setup();
+    provider.refuseStartWhileRecording = true;
+    await t.lease({ platform: "android" });
+    await t.startRecording();
+    provider.failNext("stopRecording", new TapdanceError("DEVICE_ERROR", "recorder crashed"));
+    await expect(t.stopRecording()).rejects.toMatchObject({ code: "DEVICE_ERROR" });
+    await expect(t.startRecording()).resolves.toMatchObject({ path: expect.any(String) });
+    expect(provider.calls.filter((c) => c.method === "stopRecording")).toHaveLength(1);
+    expect(provider.calls.filter((c) => c.method === "startRecording")).toHaveLength(2);
+    expect((await t.stopRecording()).kind).toBe("recording");
+  });
+
+  // FakeProvider (mocked), same mode: the retried stop fails too, so the backend stays busy.
+  it("a start the backend refuses twice throws the backend's error", async () => {
+    const { t, provider } = await setup();
+    provider.refuseStartWhileRecording = true;
+    await t.lease({ platform: "android" });
+    await t.startRecording();
+    provider.failNext("stopRecording", new TapdanceError("DEVICE_ERROR", "recorder crashed"));
+    await expect(t.stopRecording()).rejects.toMatchObject({ code: "DEVICE_ERROR" });
+    provider.failNext("stopRecording", new TapdanceError("DEVICE_ERROR", "recorder crashed"));
+    await expect(t.startRecording()).rejects.toMatchObject({ code: "USAGE", message: "start recording failed: recording already in progress" });
+    // The start spent the armed failure on its one stop, so this stop goes through.
+    expect((await t.stopRecording()).kind).toBe("recording");
   });
 
   it("LEASE_LOST from a device call releases the lease before forgetting it", async () => {

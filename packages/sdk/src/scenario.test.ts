@@ -4,9 +4,17 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
-import { Tapdance, TapdanceError, describeStep, loadScenario, parseScenario, runScenario, scenarioFromToolCalls, validateScenario, type StepReport } from "./index.js";
+import { describe, expect, it, vi } from "vitest";
+import { Tapdance, TapdanceError, describeStep, loadScenario, parseScenario, runScenario, scenarioFromToolCalls, validateScenario, type DeviceOperation, type DeviceOperationResult, type LeaseHandle, type StepReport } from "./index.js";
 import { FakeProvider } from "./testing.js";
+
+/** FakeProvider has no device-level operations; this one records them. Still not a device. */
+class FakeDeviceOpsProvider extends FakeProvider {
+  async device(_handle: LeaseHandle, operation: DeviceOperation): Promise<DeviceOperationResult> {
+    this.calls.push({ method: "device", args: [operation] });
+    return { ok: true, message: "done" };
+  }
+}
 
 async function setup(provider = new FakeProvider()) {
   const home = await mkdtemp(join(tmpdir(), "td-scn-"));
@@ -153,12 +161,44 @@ describe("scenario files (FakeProvider)", () => {
     expect(bad.steps[0]!.error).toMatchObject({ code: "ASSERTION_FAILED", message: "The foreground app is dev.tapdance.demo, not com.other" });
   });
 
+  it("clear_app_data: parses, and clears the app's data through the device operation the MCP tool uses", async () => {
+    const scenario = parseScenario("name: Fresh start\nsteps:\n  - clear_app_data: { app_id: dev.tapdance.demo }\n  - launch_app: { app_id: dev.tapdance.demo }\n");
+    expect(scenario.steps[0]).toEqual({ action: "clear_app_data", args: { app_id: "dev.tapdance.demo" } });
+    expect(describeStep(scenario.steps[0]!)).toBe("clear_app_data dev.tapdance.demo");
+    expect(() => validateScenario({ name: "x", steps: [{ clear_app_data: {} }] })).toThrow(/steps\[0\]\.clear_app_data\.app_id/);
+    const { t, provider } = await setup(new FakeDeviceOpsProvider());
+    await t.lease({ platform: "android" });
+    const report = await runScenario(t, scenario);
+    expect(report.steps.map((s) => s.status)).toEqual(["pass", "pass"]);
+    expect(provider.calls.filter((c) => c.method === "device").map((c) => c.args[0])).toEqual([{ kind: "clear-app-data", appId: "dev.tapdance.demo" }]);
+  });
+
+  it("an invalid scenario points at the scenario docs by their full address (docs are not in the npm package)", () => {
+    try {
+      validateScenario({ name: "x", steps: [{ tapp: {} }] });
+      throw new Error("expected a rejection");
+    } catch (error) {
+      expect((error as TapdanceError).hint).toContain("https://github.com/mirzemehdi/tapdance/blob/main/docs/scenarios.md");
+    }
+  });
+
   it("refuses to start without a device or on the wrong platform", async () => {
     const { t } = await setup();
     await expect(runScenario(t, validateScenario({ name: "x", steps: ["stop_recording"] }))).rejects.toMatchObject({ code: "NO_ACTIVE_LEASE" });
     await t.lease({ platform: "android" });
     await expect(runScenario(t, validateScenario({ name: "x", platform: "ios", steps: ["stop_recording"] }))).rejects.toMatchObject({ code: "USAGE" });
     await expect(runScenario(t, validateScenario({ name: "x", device: { platform: "ios" }, steps: ["stop_recording"] }))).rejects.toMatchObject({ code: "USAGE" });
+  });
+
+  // MOCKED (FakeProvider): what the scenario's own lease is asked for.
+  it("leases with the caller's wait for a Tapdance Cloud machine, and with none by default", async () => {
+    const scenario = validateScenario({ name: "x", device: { platform: "android" }, steps: [{ press_key: { key: "home" } }] });
+    const { t } = await setup();
+    const lease = vi.spyOn(t, "lease");
+    await runScenario(t, scenario);
+    expect(lease.mock.calls[0]![0]).not.toHaveProperty("machineWaitSeconds");
+    await runScenario(t, scenario, { machineWaitSeconds: 600 });
+    expect(lease.mock.calls[1]![0]).toMatchObject({ platform: "android", machineWaitSeconds: 600 });
   });
 
   it("uses the device the session already holds, even when the device block names another model", async () => {

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SessionStore, TapdanceError } from "@tapdance/core";
 import { SimlockProvider } from "@tapdance/provider-simlock";
-import { CLOUD_WAIT_MS, GUARD_ACCEPT_MS, cloudMachineHook, guardHash, guardLabel } from "./machine.js";
+import { CLOUD_WAIT_MS, CloudMachines, GUARD_ACCEPT_MS, cloudMachineHook, guardHash, guardLabel } from "./machine.js";
 import { Tapdance, type MachineAutoInput } from "../tapdance.js";
 
 // The cloud provider's ensure hook against a MOCKED Tapdance Cloud API and a FAKE worker guard (both
@@ -163,6 +163,26 @@ describe("Tapdance Cloud ensure hook (mocked API, fake guard)", () => {
     await expect(s.ensure()).rejects.toMatchObject({ code: "PROVIDER_UNAVAILABLE" });
     expect(new Set(ensureBodies(api.seen).map((b) => b.guard_token_hash))).toEqual(hashes);
     expect(hashes.size).toBe(1);
+  });
+
+  it("waits past 120 s for a machine being created when the caller gives a longer wait, and still gives up at 120 s without one", async () => {
+    const guard = await fakeGuard();
+    const creating = machine("creating", { progress: { step: "installing", percent: 40 }, retry_after_s: 30 });
+    const api = await mockApi([...Array.from({ length: 10 }, () => creating), ready(guard.url)]);
+    const s = setup(api.url);
+    await s.ensure({ ...input, waitMs: 600_000 });
+    expect(s.sleeps.reduce((a, b) => a + b, 0)).toBe(300_000);
+    expect(s.progress.filter((m) => m.includes("creating (installing, 40%)"))).toHaveLength(10);
+    const short = await mockApi([...Array.from({ length: 10 }, () => creating), ready(guard.url)]);
+    const d = setup(short.url);
+    await expect(d.ensure()).rejects.toMatchObject({ code: "PROVIDER_UNAVAILABLE", retryable: true, message: expect.stringContaining("still creating") });
+    expect(d.sleeps.reduce((a, b) => a + b, 0)).toBe(CLOUD_WAIT_MS);
+  });
+
+  it("says how long this call waited for the machine, not how long the machine took", async () => {
+    const guard = await fakeGuard();
+    const api = await mockApi([machine("starting", { retry_after_s: 10 }), ready(guard.url)]);
+    expect(await setup(api.url).ensure()).toEqual({ notice: "Tapdance Cloud: this call waited 10 s for the Android machine." });
   });
 
   it("passes on the server's hint for a refused request (the guard-token limit), and keeps its own when the server gives none", async () => {
@@ -373,7 +393,7 @@ describe("Tapdance Cloud guard calls outside the lease (mocked API, fake guard)"
       const home = mkdtempSync(join(tmpdir(), "td-cloud-"));
       const credentials = { cloud: { apiKey: KEY, url: api.url }, tokens: { [endpoint]: TOKEN }, cloudMachines: { android: { endpoint, issuedAt: "2026-12-09T10:00:00Z", label: "x" } } };
       writeFileSync(join(home, "credentials.json"), JSON.stringify(credentials), { mode: 0o600 });
-      const handle = { provider: "simlock", leaseId: "l1", sessionId: "s1", platform: "android", model: "Pixel 8", osVersion: "15", physical: false, deviceId: "emulator-5554", location: {}, ttlMs: 60_000, createdAt: "2026-12-09T10:00:00Z", expiresAt: "2026-12-09T11:00:00Z", providerData: {} };
+      const handle = { provider: "simlock", leaseId: "l1", sessionId: "s1", platform: "android", model: "Pixel 8", osVersion: "15", physical: false, deviceId: "emulator-5554", location: {}, ttlMs: 60_000, createdAt: "2026-12-09T10:00:00Z", expiresAt: "2026-12-09T11:00:00Z", providerData: { agentDeviceSession: "td-x", deviceKey: "android:mobile:emulator-5554", tenant: "t", runId: "r", clientId: "c" } };
       await new SessionStore(home).put({ sessionId: "s1", handle, updatedAt: "2026-12-09T10:00:00Z" } as never);
       const env = { TAPDANCE_HOME: home, TAPDANCE_PROVIDER: "cloud", TAPDANCE_CLOUD_URL: api.url };
       const t = await Tapdance.create({ cwd: mkdtempSync(join(tmpdir(), "td-proj-")), env, session: { id: "s1", source: "test" }, fleet: true });
@@ -391,7 +411,9 @@ describe("Tapdance Cloud guard calls outside the lease (mocked API, fake guard)"
         fix: "The next `tapdance device lease --platform android` starts the machine and gives a new lease.",
       });
     }
-    expect(await doctorLease(ready(endpoint), endpoint)).toEqual({ id: "lease", title: "Device lease", status: "pass", detail: "holding Pixel 8 (android) lease l1" });
+    // A ready machine is asked for the lease: the fake guard still lists it.
+    const guardUrl = await listen((_req, _body, res) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ lease: { id: "l1" } })));
+    expect(await doctorLease(ready(guardUrl), guardUrl)).toEqual({ id: "lease", title: "Device lease", status: "pass", detail: "holding Pixel 8 (android) lease l1" });
   });
 
   it("points a refused guard token at the lease, which sends it again and makes a new one", async () => {
@@ -430,6 +452,18 @@ describe("a session lease this computer has no guard token for any more (mocked 
     expect(lease).toHaveBeenCalledTimes(1);
     expect(ensureBodies(api.seen)).toHaveLength(1);
     expect((await t.current())?.handle.leaseId).toBe("new");
+  });
+
+  it("lease hands the caller's machine wait to ensure, and none by default", async () => {
+    const guard = await fakeGuard();
+    const { t } = await stuck([ready(guard.url)]);
+    vi.spyOn(SimlockProvider.prototype, "lease").mockImplementation(async () => handle("new", guard.url) as never);
+    const ensure = vi.spyOn(CloudMachines.prototype, "ensure");
+    await t.lease({ platform: "android", waitSeconds: 0, settleSeconds: 0, machineWaitSeconds: 600 });
+    expect(ensure.mock.calls[0]![0]).toMatchObject({ reason: "no-target", waitMs: 600_000 });
+    await t.release();
+    await t.lease({ platform: "android", waitSeconds: 0, settleSeconds: 0 });
+    expect(ensure.mock.calls.at(-1)![0]).not.toHaveProperty("waitMs");
   });
 
   it("says a refused lease the Tapdance Cloud way when another lease still runs on the machine, and leaves other full-machine answers alone", async () => {

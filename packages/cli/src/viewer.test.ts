@@ -1,5 +1,5 @@
 import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Tapdance } from "@tapdance/sdk";
 import { FakeProvider } from "../../sdk/src/testing.js";
 import { Script } from "node:vm";
-import { parseTailnetNames, startViewer, waitForStop } from "./viewer.js";
+import { parseTailnetNames, sshTarget, startViewer, waitForStop } from "./viewer.js";
 import { VIEWER_PAGE } from "./viewer-page.js";
 
 /** MOCKED provider (FakeProvider): proves the viewer's own HTTP rules, not a real device stream. */
@@ -133,5 +133,17 @@ describe("tapdance view (MOCKED device)", () => {
     const raw = JSON.stringify({ Self: { DNSName: "my-vps.tail1234.ts.net.", TailscaleIPs: ["100.74.77.19", "fd7a:115c:a1e0::1"] } });
     expect(parseTailnetNames(raw)).toEqual({ dnsName: "my-vps.tail1234.ts.net", names: ["my-vps.tail1234.ts.net", "my-vps", "100.74.77.19", "fd7a:115c:a1e0::1"] });
     expect(parseTailnetNames("")).toEqual({ names: [] });
+  });
+
+  it("names this computer as user@host in the ssh -L line, or the placeholder where the user is not known", () => {
+    // userInfo() throws for a uid with no passwd entry (some containers): there the placeholder is right.
+    let expected = "<this-host>";
+    try {
+      const user = userInfo().username;
+      if (user && hostname()) expected = `${user}@${hostname()}`;
+    } catch {
+      // No passwd entry: the placeholder.
+    }
+    expect(sshTarget()).toBe(expected);
   });
 });

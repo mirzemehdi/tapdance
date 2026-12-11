@@ -7,6 +7,7 @@ import {
   SessionStore,
   TapdanceError,
   compactElements,
+  describeTarget,
   loadConfig,
   resolveSessionIdentity,
   type ActionResult,
@@ -105,6 +106,8 @@ export interface MachineAutoInput {
   localWorker: boolean;
   /** The connect target the lease error came from, when the SDK can tell. */
   failedTarget?: string;
+  /** How long `ensure` may wait for a machine being created or started (`LeaseOptions.machineWaitSeconds`); the hook's own default when absent. */
+  waitMs?: number;
 }
 
 /** Lease errors after which auto mode is asked; it brings a host up and retries once, or rethrows. */
@@ -133,6 +136,11 @@ export interface LeaseOptions {
   profile?: string;
   ttlMinutes?: number;
   waitSeconds?: number;
+  /**
+   * Tapdance Cloud: how long the lease may wait for the machine to be created or started before it
+   * fails as retryable with the machine's progress. Default 120.
+   */
+  machineWaitSeconds?: number;
   /**
    * Android emulators: how long to check the guest's CPU after boot and dialog checks before handing
    * the device out, 0-300 (0 = skip the CPU check). Default `session.settleSeconds` (15).
@@ -179,7 +187,7 @@ export function summarize(record: SessionRecord, status?: LeaseStatus, holdUntil
     location: h.location,
     expiresAt: status?.expiresAt ?? h.expiresAt,
     state: status?.state ?? "unknown",
-    ...(record.recording ? { recording: record.recording.path } : {}),
+    ...(record.recording ? { recording: `${record.recording.path}${record.recording.stopFailed ? " (stop failed)" : ""}` } : {}),
     ...(holdUntil ? { humanHoldUntil: holdUntil } : {}),
     ...(record.owner ? { owner: `${record.owner.kind} (pid ${record.owner.pid})` } : {}),
     ...(status?.endReason && status.state !== "active" ? { note: status.endReason } : {}),
@@ -400,15 +408,30 @@ export class Tapdance {
     }
     // Tapdance Cloud: a machine that is not running took the session's lease with it.
     let cloudStopped = false;
+    let cloudReady = false;
     try {
       // Tapdance Cloud: the login, balance and machine, from GET calls only (nothing is started).
-      if (config.provider === "cloud") checks.push(...(await cloudDoctor(this.options.env ?? process.env, (m) => (cloudStopped = m?.state !== "ready"))));
+      if (config.provider === "cloud") checks.push(...(await cloudDoctor(this.options.env ?? process.env, (m) => (cloudStopped = !(cloudReady = m?.state === "ready")))));
       else checks.push(...(await (await this.provider()).doctor()));
     } catch (error) {
       const e = error instanceof TapdanceError ? error : new TapdanceError("INTERNAL", String(error));
       checks.push({ id: "provider", title: "Device provider", status: "fail", detail: e.message, ...(e.hint ? { fix: e.hint } : {}) });
     }
     const record = await this.store.get(this.session.id);
+    // Tapdance Cloud: a running machine is asked whether it still has the lease this computer recorded (as `status` asks).
+    let onMachine: LeaseStatus["state"] | "unchecked" | undefined;
+    if (record && cloudReady && record.handle.provider !== PROFILE_PROVIDER && !this.cloudForgotten(record.handle)) {
+      try {
+        const status = await (await this.provider()).status(record.handle);
+        onMachine = status.state;
+        if (status.state === "ended") {
+          await this.store.delete(this.session.id, record.handle.leaseId);
+          await this.noteEnded(record.handle, status.endReason ?? "the lease ended on the worker");
+        }
+      } catch {
+        onMachine = "unchecked";
+      }
+    }
     checks.push(
       record && this.cloudForgotten(record.handle)
         ? {
@@ -426,11 +449,27 @@ export class Tapdance {
             detail: `this session's lease on ${record.handle.model} (${record.handle.platform}) was on the Tapdance Cloud machine, which is not running`,
             fix: "The next `tapdance device lease --platform android` starts the machine and gives a new lease.",
           }
+        : record && onMachine === "ended"
+        ? {
+            id: "lease",
+            title: "Device lease",
+            status: "warn",
+            detail: `this session's lease on ${record.handle.model} (${record.handle.platform}) has ended on the Tapdance Cloud machine`,
+            fix: "Lease a new device with `tapdance device lease --platform android`. Anything installed on the old one was wiped.",
+          }
+        : record && onMachine === "unknown"
+        ? {
+            id: "lease",
+            title: "Device lease",
+            status: "warn",
+            detail: `the Tapdance Cloud machine does not list this session's lease on ${record.handle.model} (${record.handle.platform}) right now, so it may have ended`,
+            fix: "`tapdance device release` forgets it; then lease again with `tapdance device lease --platform android`.",
+          }
         : {
             id: "lease",
             title: "Device lease",
             status: "pass",
-            detail: record ? `holding ${record.handle.model} (${record.handle.platform}) lease ${record.handle.leaseId}` : "none held by this session",
+            detail: record ? `holding ${record.handle.model} (${record.handle.platform}) lease ${record.handle.leaseId}${onMachine === "unchecked" ? "; it could not be checked on the Tapdance Cloud machine" : ""}` : "none held by this session",
           },
     );
     return checks;
@@ -612,8 +651,9 @@ export class Tapdance {
     // A lease this computer has no guard token for any more is gone for it: a new one is made.
     const forgotten = held !== undefined && this.cloudForgotten(held.handle) ? held.handle.leaseId : undefined;
     const holds = held !== undefined && forgotten === undefined;
+    const machineWait = options.machineWaitSeconds !== undefined ? { waitMs: options.machineWaitSeconds * 1000 } : {};
     if (auto && options.target === undefined && !holds && !this.targetServes(options.platform)) {
-      const r = await auto.ensure(this.autoInput(options.platform, "no-target"), (m) => this.progress(m));
+      const r = await auto.ensure({ ...this.autoInput(options.platform, "no-target"), ...machineWait }, (m) => this.progress(m));
       if (r.notice) autoNotices.push(r.notice);
       await this.reloadTargets();
     }
@@ -680,7 +720,7 @@ export class Tapdance {
       } catch (error) {
         const e = error instanceof TapdanceError ? error : undefined;
         if (!auto || !e || !AUTO_RETRY_CODES.has(e.code)) throw error;
-        const r = await auto.ensure(this.autoInput(options.platform, "unreachable", e, options.target), (m) => this.progress(m));
+        const r = await auto.ensure({ ...this.autoInput(options.platform, "unreachable", e, options.target), ...machineWait }, (m) => this.progress(m));
         if (r.notice) autoNotices.push(r.notice);
         await this.reloadTargets();
         provider = await this.provider();
@@ -766,8 +806,9 @@ export class Tapdance {
     const forgotten = this.cloudForgotten(record.handle);
     const provider = forgotten ? undefined : await this.providerFor(record.handle);
     // A recording still running is evidence: stop it and keep the video before the device goes away.
+    // Not one whose stop already failed: that stop can hang, and the release wipes the device anyway.
     const artifacts: ArtifactRef[] = [];
-    if (record.recording && provider) {
+    if (record.recording && !record.recording.stopFailed && provider) {
       try {
         const stopped = await provider.stopRecording(record.handle, record.recording.token);
         const base = { kind: "recording" as const, sessionId: this.session.id, leaseId: record.handle.leaseId, note: "stopped at release" };
@@ -1000,13 +1041,19 @@ export class Tapdance {
     await this.guardHuman();
     const tapOptions = { ...(options.settle !== undefined ? { settle: options.settle } : {}), ...(options.inject ? { inject: true } : {}) };
     if (!options.settleMs) return this.onDevice((handle, provider) => provider.tap(handle, target, tapOptions));
-    const before = fingerprintOf((await this.inspect({ interactiveOnly: false })).elements);
+    const beforeElements = (await this.inspect({ interactiveOnly: false })).elements;
+    const before = fingerprintOf(beforeElements);
     const result = await this.onDevice((handle, provider) => provider.tap(handle, target, tapOptions));
     await this.waitFor({ kind: "stable" }, Math.min(options.settleMs, 30_000)).catch(() => undefined);
     const after = await this.inspect({ interactiveOnly: false });
     const changed = fingerprintOf(after.elements) !== before;
     const screen = after.elements.filter((e) => e.label && !isStatusBar(e)).slice(0, 5).map((e) => e.label!);
-    return { ...result, screenChanged: changed || result.screenChanged === true, screen };
+    // A tap on a disabled control does nothing and looks like any other tap that changed nothing: say so,
+    // when the target names exactly one element of the screen read before the tap.
+    const named = beforeElements.filter((e) => (target.kind === "id" ? e.identifier === target.id : target.kind === "text" && (e.label === target.text || e.value === target.text)));
+    // The label is the app's text: quoted and cut short.
+    const disabled = !changed && result.screenChanged !== true && named.length === 1 && named[0]!.enabled === false ? `${named[0]!.label ? JSON.stringify(named[0]!.label.slice(0, 80)) : describeTarget(target)} is disabled; the tap had no effect` : undefined;
+    return { ...result, screenChanged: changed || result.screenChanged === true, screen, ...(disabled ? { warning: result.warning ? `${result.warning} ${disabled}` : disabled } : {}) };
   }
 
   async swipe(
@@ -1074,11 +1121,16 @@ export class Tapdance {
 
   async startRecording(outPath?: string): Promise<{ path: string }> {
     return this.onDevice(async (handle, provider, record) => {
-      if (record.recording) {
+      if (record.recording && !record.recording.stopFailed) {
         throw new TapdanceError("USAGE", `A recording is already running (${record.recording.path})`, { hint: "Stop it with `tapdance record stop` (MCP: stop_recording)." });
       }
       const path = await this.artifacts.allocate(this.session.id, "recording", "mp4", outPath);
-      const started = await provider.startRecording(handle, path);
+      const started = await provider.startRecording(handle, path).catch(async (error: unknown) => {
+        // The device still holds a recording Tapdance does not (a stop that failed): stop it once, start once more.
+        if (!(error instanceof TapdanceError) || !/already in progress/i.test(error.message)) throw error;
+        await provider.stopRecording(handle, record.recording?.token).catch(() => undefined);
+        return provider.startRecording(handle, path);
+      });
       await this.store.update(this.session.id, (r) => ({ ...r, recording: { path: started.path, startedAt: new Date().toISOString(), ...(started.token ? { token: started.token } : {}) } }));
       return started;
     });
@@ -1114,12 +1166,11 @@ export class Tapdance {
           this.progress(`The stop reported "${(error as Error).message}", but the video was saved; check it plays to the end`);
           return { ...kept, extra: [] };
         }
-        // Forget the recording, or start_recording would be refused for the rest of the lease.
+        // Keep the recording, marked, so a later stop still reaches the device; start_recording goes past the mark.
         await this.store
           .update(this.session.id, (r) => {
-            if (r.handle.leaseId !== handle.leaseId) return undefined;
-            const { recording: _, ...rest } = r;
-            return rest;
+            if (r.handle.leaseId !== handle.leaseId || !r.recording) return undefined;
+            return { ...r, recording: { ...r.recording, stopFailed: true } };
           })
           .catch(() => undefined);
         const e = error instanceof TapdanceError ? error : new TapdanceError("DEVICE_ERROR", `Stopping the recording failed: ${(error as Error).message}`, { cause: error });

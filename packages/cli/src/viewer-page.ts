@@ -206,7 +206,7 @@ async function refresh() {
   state = b; const d = b.device || {};
   if (d.error) { info.innerHTML = '<dt>Status</dt><dd class="err">' + esc(d.error) + "</dd>"; return; }
   const where = d.location ? (d.location.kind === "local" ? "this machine" : (d.location.workerLabel || d.location.workerId || d.location.endpoint)) : "";
-  const rows = [["Device", d.model], ["Platform", (d.platform === "ios" ? "iOS " : "Android ") + d.osVersion], ["Worker", where], ["Lease", d.leaseId], ["Expires", d.expiresAt && new Date(d.expiresAt).toLocaleTimeString()], ["Control", b.takeover ? "you (agent paused)" : d.humanHoldUntil ? "you, briefly" : "agent"], ["Recording", b.recording ? "on" : "off"]];
+  const rows = [["Device", d.model], ["Platform", (d.platform === "ios" ? "iOS " : "Android ") + d.osVersion], ["Worker", where], ["Lease", d.leaseId], ["Expires", d.expiresAt && new Date(d.expiresAt).toLocaleTimeString()], ["Control", b.takeover ? "you (agent paused)" : d.humanHoldUntil ? "you, briefly" : "agent"], ["Recording", b.recording ? (b.recording.stopFailed ? "on (stop failed)" : "on") : "off"]];
   info.innerHTML = rows.filter((x) => x[1]).map((x) => "<dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1]) + "</dd>").join("");
   document.getElementById("rec").textContent = b.recording ? "Stop recording" : "Start recording";
   // Simlock acts on Home only for iOS simulators; Back and Apps are Android keys.

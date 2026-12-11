@@ -193,7 +193,9 @@ and `host up --idle-stop` commands write them.
   `dumpsys window displays` (which app is in front), `dumpsys notification`, the notification shade, a
   shell test notification, and files: base64 on stdin or stdout to `/sdcard/{Download,
   Pictures,DCIM,Documents,Movies,Music}/<name>` or a debuggable app's own `files/`, `cache/`,
-  `databases/`, `shared_prefs/`, `no_backup/` (24 MB at most). Values that reach the emulator's own
+  `databases/`, `shared_prefs/`, `no_backup/` (24 MB at most; the file may sit in one subfolder, such as
+  `files/exports/a.json`, and no deeper; a name in an app's folders has only letters, digits and `_`,
+  `.`, `+`, `-`). Values that reach the emulator's own
   shell are validated and single-quoted. No `adb push`/`pull` of host paths, no `simctl addmedia` or
   `spawn` of anything else, no host shell.
 - **Files for leased iOS simulators** (`allow.files`): `POST/GET /v1/leases/<id>/files` with a

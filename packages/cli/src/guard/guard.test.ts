@@ -756,6 +756,40 @@ describe("worker guard: hardening", () => {
     expect(() => dc.android.pushShared("/sdcard/Download/../x", "")).toThrow();
   });
 
+  it("14b. a pulled file may sit one subfolder deep, and no deeper or stranger (malicious client)", async () => {
+    const { deviceCommands: dc } = await import("@tapdance/provider-simlock");
+    // The device shell is off, so only the file rules can let these through.
+    const filesOnly = GuardPolicySchema.parse({ allow: { deviceShell: false } });
+    expect(execOf(dc.android.pullShared("/sdcard/Download/reports/a.json"), filesOnly)).toMatchObject({ ok: true });
+    expect(execOf(dc.android.pullSandbox("com.example", "files/exports/a.json"), filesOnly)).toMatchObject({ ok: true });
+    const refused = ["a/b/c.json", "../a.json", "./a.json", ".../a.json", "/a.json", "reports/", "reports/..", "-x/a.json", "a;b/c.json", "a b/c.json", "$(id)/c.json", "`id`/c.json", "a\nb/c.json", "a\0b/c.json", "reports/a.json\n"];
+    for (const rest of refused) {
+      expect(execOf({ tool: "adb", args: ["shell", "base64", `'/sdcard/Download/${rest}'`] }, filesOnly).ok, JSON.stringify(rest)).toBe(false);
+      expect(execOf({ tool: "adb", args: ["shell", "run-as", "com.example", "base64", `files/${rest}`] }, filesOnly).ok, JSON.stringify(rest)).toBe(false);
+      expect(() => dc.android.pullShared(`/sdcard/Download/${rest}`), JSON.stringify(rest)).toThrow();
+      expect(() => dc.android.pullSandbox("com.example", `files/${rest}`), JSON.stringify(rest)).toThrow();
+    }
+  });
+
+  it("14c. an app-sandbox name the unquoted device shell would split is refused (malicious client)", async () => {
+    const { deviceCommands: dc } = await import("@tapdance/provider-simlock");
+    // The device shell is off, so only the file rules can let these through.
+    const filesOnly = GuardPolicySchema.parse({ allow: { deviceShell: false } });
+    for (const relative of ["files/a b", "files/a(b)", "files/sub/a b"]) {
+      expect(execOf({ tool: "adb", args: ["shell", "run-as", "com.example", "base64", relative] }, filesOnly).ok, relative).toBe(false);
+      expect(execOf({ tool: "adb", args: ["shell", "run-as", "com.example", "sh", "-c", `'base64 -d > ${relative}'`], stdin: "YQ==" }, filesOnly).ok, relative).toBe(false);
+      expect(() => dc.android.pullSandbox("com.example", relative), relative).toThrow();
+      expect(() => dc.android.pushSandbox("com.example", relative, "YQ=="), relative).toThrow();
+    }
+    for (const relative of ["files/a-b_c.1+2.json", "files/exports/a.json"]) {
+      expect(execOf(dc.android.pullSandbox("com.example", relative), filesOnly), relative).toMatchObject({ ok: true });
+      expect(execOf(dc.android.pushSandbox("com.example", relative, "YQ=="), filesOnly), relative).toMatchObject({ ok: true });
+    }
+    // Shared storage is single-quoted, so a space and parentheses stay allowed there.
+    expect(execOf(dc.android.pullShared("/sdcard/Download/a b (1).png"), filesOnly)).toMatchObject({ ok: true });
+    expect(execOf(dc.android.pushShared("/sdcard/Download/a b (1).png", "YQ=="), filesOnly)).toMatchObject({ ok: true });
+  });
+
   it("16d. builds: off by default, allow-listed repos only, streamed log, installed on the lease (#45)", async () => {
     const { mkdir: mk } = await import("node:fs/promises");
     const off = await setup();

@@ -31,7 +31,8 @@ export interface SessionRecord {
   renewer?: Renewer;
   /** Process renewing the lease for the CLI, when one runs. */
   keepalivePid?: number;
-  recording?: { path: string; startedAt: string; token?: Record<string, unknown> };
+  /** `stopFailed`: a stop was tried and failed, so the device may still hold the recording. */
+  recording?: { path: string; startedAt: string; token?: Record<string, unknown>; stopFailed?: boolean };
   /** Last time any command used the device; the keepalive releases after an idle period. */
   lastUsedAt?: string;
   generation?: number;

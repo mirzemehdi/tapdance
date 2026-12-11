@@ -206,7 +206,7 @@ tapdance device lease -p <android|ios> [-d <model>] [--os <version>] [--image-ta
                       [--no-keepalive] [--hold]
 tapdance device status
 tapdance device renew [--ttl <minutes>]
-tapdance device release
+tapdance device release [--stop-machine]
 tapdance device request-human --reason <text> [--wait <seconds> | --no-wait]
 tapdance device request-human --cancel
 tapdance device clipboard <get | set <text>>
@@ -225,7 +225,7 @@ tapdance device done
 | `--profile <name>` | Boot a [device profile](#device-profiles) from this machine instead of a Simlock device. |
 | `--target <name>` | With several [connect targets](#connect): lease from this one (name or endpoint). See [routing](#routing) for what happens without it. `USAGE` when no targets are configured. |
 | `--ttl <minutes>` | Lease TTL, 1–240. Default `session.defaultTtlMinutes` (30). |
-| `--wait <seconds>` | How long to wait in the queue, 0–3600. Default `session.leaseWaitSeconds` (330). The Simlock provider waits at most 330 s. |
+| `--wait <seconds>` | How long to wait in the queue, 0–3600. Default `session.leaseWaitSeconds` (330). The Simlock provider waits at most 330 s. On Tapdance Cloud the command also waits for the machine to be created or started: 600 s, or this value when it is larger. |
 | `--settle <seconds>` | Android emulators: how long to check the guest's CPU after it has booted with no dialog in front, 0–300. Default `session.settleSeconds` (15). `0` skips the CPU check. |
 | `--no-keepalive` | Do not renew in the background. The lease ends after its TTL unless you run `device renew`. |
 | `--hold` | Stay in the foreground, renew, and release on Ctrl-C. |
@@ -278,6 +278,17 @@ from the viewer. If the lease has ended it fails with `LEASE_LOST` and clears th
 session's device; it is wiped. Releasing when nothing is held is not an error. When the worker cannot
 be reached, `release` says so, exits 4 and keeps the lease record: run it again once the worker answers
 (otherwise the worker frees the device when the lease expires).
+
+`device release --stop-machine` is for [Tapdance Cloud](cloud.md) only (`USAGE`, exit 2, with any
+other provider). After the release it asks the service to stop the account's machine now, instead of
+leaving it to stop when idle, and prints "The Tapdance Cloud machine is stopping"; with `--json` the
+result has `machine: "stopping"`. It also works when the session holds no device. The machine is not
+stopped when the lease could not be released. The machine belongs to the account, so stopping it ends
+every session's device on it. The command does not stop it when it can see another lease from this
+computer; leases from other computers are not visible to it, so stop only when nothing else uses the
+machine. When the stop is refused or fails, the release has still happened: the release result is
+printed (with `--json`, `machine: "not-stopped"`), the reason is a warning, and the exit code is 4. The
+next lease starts the machine again.
 
 `device request-human` is the CLI form of the MCP tool `request_human`: it shows `--reason` in the
 viewer's banner (and on stderr), then waits until the person presses **Hand back** in `tapdance view` or
@@ -377,9 +388,10 @@ notification permission, so on emulator images, which allow it). Other Android s
   `--to files` (the Files app's On My iPhone, which every app's document picker sees: use it for import
   tests), or an app's Documents (a remote simulator needs a worker guard).
 - `pull`: Android shared storage (`/sdcard/Download/…` and the other media folders) or `--app` with
-  `--path`; iOS `--app` with `--path` inside its container, or `--files <name>` from On My iPhone
-  (remote: through a worker guard). Saved as an
-  artifact.
+  `--path`, the file in the folder itself or one subfolder down (`/sdcard/Download/reports/a.json`,
+  `files/exports/a.json`), no deeper (with `--app`, a name has only letters, digits and `_`, `.`, `+`,
+  `-`: no space or parentheses); iOS `--app` with `--path` inside its container, or
+  `--files <name>` from On My iPhone (remote: through a worker guard). Saved as an artifact.
 - `notifications`: `list` (Android), `open`/`close` the shade (Android) or Notification Center (iOS: a
   swipe from the top-left edge; with the app killed the session switches to SpringBoard, which draws
   it, so `ui inspect --all` reads the notifications), `post` a shell notification (Android) or, with
@@ -498,7 +510,7 @@ tapdance ui key   <back|home|enter|dismiss_keyboard|app_switcher>
 | Command | Notes |
 | --- | --- |
 | `ui inspect` | `--app <id>` switches to that app as it is (no relaunch) and reads it: on iOS every read brings the session's app to the front, so after a link-out use `--app com.apple.mobilesafari`, and for the Home Screen `--app com.apple.springboard`; later reads stay on it until you launch your app. Elements with ref, role, label, value, identifier and state (`[checked]`, `[unchecked]`, `[selected]`, `[focused]`, `[expanded]`), in the default view and with `--all`. `--all` includes non-interactive elements; `--compact` leaves out unlabelled containers (the bulk of a Compose or SwiftUI tree); `--bounds` prints each element's `(x,y w×h)` in pixels, for coordinate taps on canvases (`--json` always includes them as `rect`). `--system` (Android) reads every window with `uiautomator dump` (it stops agent-device's snapshot helper first, which holds the one UiAutomation connection; the next normal inspect starts it again) instead: what the normal view misses, such as a Chrome Custom Tab (a `browser: <url>` note shows its address bar) or a system picker. Its refs are `@u<n>` and cannot be tapped; tap `--x`/`--y` at the centre of the bounds, or `--text … --inject`. On Android the header names the app whose elements are on screen: when none belong to the session's app (the launcher after Back), it names that app instead and a note says the session's app is not in front. On Android, when the automation helper cannot read the screen, Tapdance retries (0.5, 1, 2 s) and then reads a uiautomator dump, with a warning that its refs cannot be tapped. |
-| `ui tap` | A ref from `ui inspect` may be the argument (`ui tap @e3`, the same as `--ref @e3`); other text there is refused with a pointer to `--text`. Waits for the UI to settle and lists what changed. `--no-settle` skips that. `--settle-ms <ms>` also waits up to that long for the UI to come to rest (a tap that auto-advances to the next screen after an animation) and prints `screen changed: <its first labels>` or `same screen`. On Android system screens that ignore the automation helper's touches (the file picker `DocumentsUI`, the share sheet), a settled tap that changed nothing is repeated once as a raw `input tap` and says so. `--inject` (Android) taps with a raw input event at the element's centre from the start. On iOS, a tap on a switch row that changed nothing is repeated at the row's toggle (the row's centre is its label). A `--text` target that is not on screen, or not tappable where it is (under a toolbar), is scrolled into view first (down the list, then up) and tapped where it then is; text that is only part of a label matches too, and the reply says so. On iOS, a settled tap that changed nothing and opened a link in another app (Safari) puts that app back in front (the settle read had brought your app back) and says so. A target that is not found fails naming the labels on screen (`On screen: …`); `ui type` with a target does the same. |
+| `ui tap` | A ref from `ui inspect` may be the argument (`ui tap @e3`, the same as `--ref @e3`); other text there is refused with a pointer to `--text`. Waits for the UI to settle and lists what changed. `--no-settle` skips that. With `--settle-ms`, a tap that leaves the screen unchanged on a disabled element (the one element named by `--text` or `--id`) adds the warning `"<label>" is disabled; the tap had no effect`. `--settle-ms <ms>` also waits up to that long for the UI to come to rest (a tap that auto-advances to the next screen after an animation) and prints `screen changed: <its first labels>` or `same screen`. On Android system screens that ignore the automation helper's touches (the file picker `DocumentsUI`, the share sheet), a settled tap that changed nothing is repeated once as a raw `input tap` and says so. `--inject` (Android) taps with a raw input event at the element's centre from the start. On iOS, a tap on a switch row that changed nothing is repeated at the row's toggle (the row's centre is its label). A `--text` target that is not on screen, or not tappable where it is (under a toolbar), is scrolled into view first (down the list, then up) and tapped where it then is; text that is only part of a label matches too, and the reply says so. On iOS, a settled tap that changed nothing and opened a link in another app (Safari) puts that app back in front (the settle read had brought your app back) and says so. A target that is not found fails naming the labels on screen (`On screen: …`); `ui type` with a target does the same. |
 | `ui audit` | Accessibility check of the screen, from the accessibility tree: controls with nothing to announce (error, exit 1), touch targets under 44 pt (iOS) or 48 dp (Android), several controls announced alike, unlabelled images (info: fine if decorative). The iOS simulator has no VoiceOver, so this is how an agent checks "every control is announced"; it cannot judge colour contrast or clipped text. Controls cut off by a screen or list edge or under a tab/navigation bar are not judged; the summary line names them so you can scroll them into view. |
 | `ui type <text>` | With a target, focuses the field and replaces its content; without one, appends to the focused field. On Android, typing without a target fails (`ELEMENT_NOT_FOUND`) when the screen shows a text field but no focused element and the keyboard is down, instead of reporting characters that went nowhere; pass `--text`, `--ref` or `--id`. `--delay-ms` pauses between keystrokes, for fields that drop fast input (Compose Multiplatform on iOS). After a fill, Tapdance reads the field back: if it does not hold exactly the typed text, it fills again at 80 ms and then 150 ms between keystrokes, and fails with what the field shows if it still differs (secure fields are not read back). |
 | `ui swipe` | `--direction` is the finger's direction: `up` scrolls content down. `--until <text>` scrolls one swipe at a time (at most 10) until an element whose label or value contains the text (any case) is on screen; a list row whose label merges several texts still matches. It stops with `ELEMENT_NOT_FOUND` at the end of the list. `--from`/`--to` take points like `120,640`. |
@@ -529,6 +541,15 @@ Starting twice, or stopping with no recording running, is a `USAGE` error. Relea
 running recording. On a remote worker, agent-device downloads the video within 90 s; a longer download
 (a long recording over a slow link) is retried by Tapdance with up to 30 minutes, so the file is not
 lost. `record stop` gives up after 32 minutes.
+
+When a stop fails on the device, the recording stays on record, and `device status` shows it with
+"(stop failed)". A later `record stop`, or a `record start` (which stops the device's recording once
+and starts a new one), is passed to the device again and may work; if not, release the lease (the video
+is lost). `device release` does not try that stop again. Known issue: on
+Android, agent-device 0.21.36 splits a recording into chunks every 170 s, and in one run on a Tapdance
+Cloud device the stop of a 6-minute recording failed with `DEVICE_ERROR` ("screenrecord ownership
+could not be confirmed") and the video was lost. Until that is fixed, keep an Android recording under
+about 2.5 minutes, or take several.
 
 ### `logs`
 
@@ -572,10 +593,12 @@ Lists this session's screenshots, recordings and logs with their paths, from the
 tapdance run <file> [--keep-lease] [--continue-on-failure]
 ```
 
-Replays a scenario file (YAML or JSON; format in [scenarios.md](scenarios.md)) on this session's
+Replays a scenario file (YAML or JSON; format in [scenarios.md](scenarios.md), and a short example
+and the step types in `tapdance run --help`) on this session's
 device and prints one line per step (✓/✗, name, milliseconds), then PASS or FAIL and the path of
 `report.md`. If the session holds no device and the scenario has a `device:` block, that device is
 leased for the run and released at the end; `--keep-lease` keeps it and renews it in the background.
+On Tapdance Cloud that lease waits up to 10 minutes for the machine to be created or started.
 A failed step gets a screenshot and the full UI tree in the run's evidence folder
 (`<artifacts>/<session>/runs/<time>-<name>/`, listed by `tapdance artifacts`) and stops the run;
 `--continue-on-failure` runs every step anyway. With `--json` the full report goes to stdout and the
@@ -1061,8 +1084,12 @@ tapdance report [--title <text>] [--kind <bug|missing-feature|docs|field-test>] 
 
 Writes a redacted, issue-ready Markdown report: your text, Tapdance/Simlock/agent-device/Node versions,
 OS, provider, endpoint host, session source, the current lease, and the `doctor` results. With
-`--output` it writes a file for `gh issue create --body-file`. Tokens are redacted, but read the text
-before posting it anywhere.
+`--output` it writes a file for `gh issue create --body-file`. Tokens, email addresses, your home
+directory, this computer's user and host name and the worker's label are removed, and on Tapdance
+Cloud the `doctor` rows leave out the account, the balance and the machine's address. IP addresses and
+the names of other computers are not removed. Still read the text before posting it anywhere: your own
+`--title`, `--steps` and `--actual` text is checked only for tokens, email addresses, the home
+directory and those names.
 
 ### `feedback`
 
@@ -1410,7 +1437,7 @@ Commands:
                                     from
   status                            Show this session's device and lease
   renew [options]                   Extend this session's lease now
-  release                           Release this session's device (it is wiped)
+  release [options]                 Release this session's device (it is wiped)
   setting [options] <name> [value]  Change (or, without a value, read) a device
                                     setting: wifi, bluetooth, airplane,
                                     mobile-data, location, animations,
@@ -1434,7 +1461,9 @@ Commands:
                                     opens one the way a person does)
   shell [options] <command...>      Android emulators: run a command with `adb
                                     shell` inside the leased emulator (not on
-                                    this machine)
+                                    this machine). Put `--` before a command
+                                    that has options: `tapdance device shell --
+                                    ls -la /sdcard`
   perf [options] <metric>           Measure frames (frame health since the last
                                     reading) or memory
   help [command]                    display help for command
@@ -1462,7 +1491,9 @@ Options:
                              connect target (`tapdance connect --list`) instead
                              of the first that serves the platform
   --ttl <minutes>            lease time to live in minutes
-  --wait <seconds>           how long to wait in the queue
+  --wait <seconds>           how long to wait in the queue; on Tapdance Cloud
+                             also for the machine to be created or started (at
+                             least 600 there)
   --settle <seconds>         Android emulator: how long to check the guest's CPU
                              after boot before handing it out, 0-300 (0 skips
                              the check)
@@ -1661,7 +1692,9 @@ Usage: tapdance device release [options]
 Release this session's device (it is wiped)
 
 Options:
-  -h, --help  display help for command
+  --stop-machine  Tapdance Cloud: also stop the machine now instead of leaving
+                  it to stop when idle; the next lease starts it again
+  -h, --help      display help for command
 ```
 
 ### `tapdance device setting`
@@ -1741,7 +1774,8 @@ Options:
 Usage: tapdance device shell [options] <command...>
 
 Android emulators: run a command with `adb shell` inside the leased emulator
-(not on this machine)
+(not on this machine). Put `--` before a command that has options: `tapdance
+device shell -- ls -la /sdcard`
 
 Options:
   --stdin <file>       pass this text file on stdin (binary: base64 it and
@@ -2225,6 +2259,21 @@ Options:
                          it at the end
   --continue-on-failure  run every step even after one fails
   -h, --help             display help for command
+
+A scenario file is YAML or JSON, for example:
+
+  name: Sign in
+  device: { platform: android }   # leased when this session holds no device
+  app: { path: build/app.apk, id: com.example.app }   # path: installed first, relative to this file
+  steps:
+    - clear_app_data: { app_id: com.example.app }
+    - launch_app: { app_id: com.example.app }
+    - type_text: { text: ada@example.com, into_text: Email }
+    - tap: { text: Sign in }
+    - expect_visible: { text: Welcome, timeout_ms: 10000 }
+
+Step types: install_app, launch_app, stop_app, clear_app_data, tap, type_text, swipe, press_key, wait_for, handle_alert, take_screenshot, start_recording, stop_recording, sleep, expect_visible, expect_not_visible, expect_app
+Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main/docs/scenarios.md
 ```
 
 ### `tapdance worker`

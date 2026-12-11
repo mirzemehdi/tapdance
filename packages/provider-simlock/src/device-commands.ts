@@ -25,8 +25,8 @@ export const PLAIN = /^[A-Za-z0-9_.:/=+@,%-]{1,512}$/;
 /** A value single-quoted for the Android device shell: no quote, newline or NUL inside. */
 export const QUOTED = /^'[^'\n\r\0]{0,2048}'$/;
 export const SHARED_DIRS = ["Download", "Pictures", "DCIM", "Documents", "Movies", "Music"] as const;
-export const SHARED_PATH = /^\/sdcard\/(Download|Pictures|DCIM|Documents|Movies|Music)\/(?!\.{1,2}$)[A-Za-z0-9 _.()+-]{1,128}$/;
-export const SANDBOX_PATH = /^(files|cache|databases|shared_prefs|no_backup)\/(?!\.{1,2}$)[A-Za-z0-9 _.()+-]{1,128}$/;
+export const SHARED_PATH = /^\/sdcard\/(Download|Pictures|DCIM|Documents|Movies|Music)\/(?:[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}\/)?(?!\.{1,2}$)[A-Za-z0-9 _.()+-]{1,128}$/;
+export const SANDBOX_PATH = /^(files|cache|databases|shared_prefs|no_backup)\/(?:[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}\/)?(?!\.{1,2}$)[A-Za-z0-9_.+-]{1,128}$/;
 export const CLOCK = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 export const INTENT_FLAG = /^(0x[0-9a-fA-F]{1,8}|[0-9]{1,10})$/;
 export const EXTRA_KEY = /^[A-Za-z][A-Za-z0-9_.]{0,127}$/;
@@ -214,19 +214,19 @@ export const android = {
     return { tool: "adb", args: ["shell", "cmd", "notification", "post", "-t", quote(title, "title"), "tapdance", quote(text, "text")] };
   },
   pushShared(path: string, base64: string): DeviceCommand {
-    if (!SHARED_PATH.test(path)) throw usage(`Files go to /sdcard/{${SHARED_DIRS.join(",")}}/<name>; "${path}" is not allowed`);
+    if (!SHARED_PATH.test(path)) throw usage(`Files go to /sdcard/{${SHARED_DIRS.join(",")}}/[<folder>/]<name>; "${path}" is not allowed`);
     return { tool: "adb", args: ["shell", `base64 -d > '${path}'`], stdin: base64 };
   },
   pushSandbox(appId: string, relative: string, base64: string): DeviceCommand {
-    if (!SANDBOX_PATH.test(relative)) throw usage(`App files go to files/, cache/, databases/, shared_prefs/ or no_backup/; "${relative}" is not allowed`);
+    if (!SANDBOX_PATH.test(relative)) throw usage(`App files go to files/, cache/, databases/, shared_prefs/ or no_backup/, with a name of letters, digits and _ . + - only; "${relative}" is not allowed`);
     return { tool: "adb", args: ["shell", "run-as", app(appId), "sh", "-c", `'base64 -d > ${relative}'`], stdin: base64 };
   },
   pullShared(path: string): DeviceCommand {
-    if (!SHARED_PATH.test(path)) throw usage(`Only files in /sdcard/{${SHARED_DIRS.join(",")}}/ can be pulled; "${path}" is not allowed`);
+    if (!SHARED_PATH.test(path)) throw usage(`Only files in /sdcard/{${SHARED_DIRS.join(",")}}/, at most one folder deep, can be pulled; "${path}" is not allowed`);
     return { tool: "adb", args: ["shell", "base64", `'${path}'`] };
   },
   pullSandbox(appId: string, relative: string): DeviceCommand {
-    if (!SANDBOX_PATH.test(relative)) throw usage(`"${relative}" is not under files/, cache/, databases/, shared_prefs/ or no_backup/`);
+    if (!SANDBOX_PATH.test(relative)) throw usage(`"${relative}" is not under files/, cache/, databases/, shared_prefs/ or no_backup/, at most one folder deep, with a name of letters, digits and _ . + - only`);
     return { tool: "adb", args: ["shell", "run-as", app(appId), "base64", relative] };
   },
   mediaScan(path: string): DeviceCommand {

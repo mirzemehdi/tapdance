@@ -104,6 +104,7 @@ platform and answers; a host that is down is skipped fast; `--target` picks one.
 | `device release` says it could not reach the worker (exit 4) | The worker or guard did not answer; the lease still stands there. | Run `tapdance device release` again once `tapdance doctor` passes; otherwise the device is freed when the lease expires. |
 | The first command after a cold iOS lease: "Daemon request timed out" or "Runner command deadline exceeded" (`PROVIDER_UNREACHABLE`, retryable) | agent-device starts its test runner on the first command; on a busy 8 GB Mac that took over 90 s once. A read that meets "Runner command deadline exceeded" is retried once by itself. | Run it again. After an action (a tap, typing, an install), read the screen first (`tapdance ui inspect`): it may have acted. |
 | `record stop` fails with `TIMEOUT` (after 32 min) or "Remote artifact download timed out" | The recording could not be fetched: a lost lease, a worker restarting, or a very slow link (Tapdance retries agent-device's 90 s download for up to 30 minutes). | Check `tapdance device status`. On a slow link prefer several shorter recordings over one long one. |
+| `record stop` fails with `DEVICE_ERROR` "Android screenrecord ownership could not be confirmed" | A known issue in agent-device 0.21.36 with Android recordings longer than about 170 s (seen once, on a Tapdance Cloud device). The video is lost. | A later `tapdance record stop` or `record start` is passed to the device again and may work, but with agent-device 0.21.36 a second stop usually fails the same way; if it does, release the lease with `tapdance device release` (the video is lost). Keep Android recordings under about 2.5 minutes. |
 | A tap from a second shell waits until `ui wait` ends | A session's device calls run one at a time. | Run the tap first, or put timed taps in one `ui sequence`. |
 
 ### Apps and UI
@@ -320,5 +321,8 @@ tapdance report --title "lease times out on N2 host" --kind bug \
 ```
 
 This writes a Markdown report with versions, OS, provider, session source, the current lease and the
-`doctor` results. Tokens are redacted, but read it before posting. Attach screenshots or logs with
+`doctor` results. Tokens, email addresses, the home directory, this computer's user and host name and
+the worker's label are removed, and on Tapdance Cloud the `doctor` rows leave out the account, the
+balance and the machine's address. IP addresses and the names of other computers are not removed, so
+read it before posting. Attach screenshots or logs with
 `--evidence <comma-separated paths>`.

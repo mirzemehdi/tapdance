@@ -41,7 +41,7 @@ async function autoOption(out: Output): Promise<{ machineAuto?: import("@tapdanc
  * `device lease` and `host up`'s self-test.
  */
 /** Auto mode's notices say what it did for the lease ("Started machine android …"): information, not a warning (#169). */
-const INFO_NOTICE = /^(Started machine |Waited \d+ s for machine )/;
+const INFO_NOTICE = /^(Started machine |Waited \d+ s for machine |Tapdance Cloud: this call waited \d+ s for )/;
 
 export async function leaseWithNotices(t: Pick<Tapdance, "lease">, options: Omit<LeaseOptions, "onNotice">, out: Pick<Output, "warn" | "progress">): ReturnType<Tapdance["lease"]> {
   const printed = new Set<string>();

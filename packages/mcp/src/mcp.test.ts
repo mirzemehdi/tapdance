@@ -163,6 +163,22 @@ describe("MCP agent flow", () => {
     expect((await call("release_device")).json).toMatchObject({ released: true });
   });
 
+  // MOCKED (FakeProvider): the reply's text, not a real screen.
+  it("inspect_screen answers compact JSON that holds every field of the screen; other tools keep their indented JSON", async () => {
+    const { call, provider } = await connect();
+    await call("lease_device", { platform: "android" });
+    provider.screen = {
+      ...provider.screen,
+      viewport: { width: 393, height: 852 },
+      elements: [{ ref: "@e1", role: "button", label: "Sign in", identifier: "sign-in", enabled: false, states: ["focused"], rect: { x: 16, y: 640, width: 361, height: 48 }, depth: 3 }],
+    };
+    const text = (await call("inspect_screen", { all: true })).content.find((c) => c.type === "text")!.text!;
+    expect(JSON.parse(text)).toEqual(provider.screen);
+    expect(text).toBe(JSON.stringify(provider.screen));
+    expect(text).not.toContain("\n");
+    expect((await call("get_device_status")).content.find((c) => c.type === "text")!.text).toContain('{\n "device": {\n');
+  });
+
   it("install_app from_ci: exactly one of path and from_ci, strict inside, passed to the provider (FakeProvider, mocked)", async () => {
     const input = TOOLS.find((t) => t.name === "install_app")!.input;
     expect(input.safeParse({ from_ci: { repo: "acme/app", artifact: "app-debug", run: "42" } }).success).toBe(true);
