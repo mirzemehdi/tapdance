@@ -578,6 +578,16 @@ in DNS and that has ports 80 and 443 open. Without the flag nothing changes.
   asks again every 10 seconds; the setup does not fail. A hash that leaves the list is not revoked
   yet: use `tapdance worker guard revoke <id>`. Anyone who may set this VM's metadata can grant access
   to its guard.
+- It turns on share links: `allow.shareLinks` in the guard's `policy.json`, which
+  `tapdance view --share` needs ([what a link can do](../security/threat-model.md#share-links-tapdance-view---share)).
+  Every other setting in the file stays. A guard that is already running uses it after its next
+  restart. A `policy.json` that already sets `allow.shareLinks`, to `true` or `false`, is left as it
+  is: to keep share links off, set it to `false` and restart the guard, and later runs of the script
+  keep your `false`. When it finds `false` the script prints "share links stay off: …" with the file
+  and the way to turn them on (set it to `true` there, then
+  `systemctl --user restart tapdance-guard.service`). A `policy.json` that Tapdance itself wrote
+  before this setup ran holds `false` too, so on a new machine the script writes the one-switch file
+  before it starts `tapdance-guard-hashes.service`, the first thing that would run the CLI.
 - From a root startup script (no terminal, no sudo prompt), run the downloaded script as
   `bash host-setup.sh --public-https <hostname> --yes …`. It creates the standard account `tapdance`
   (or uses it, refusing it if it is in `sudo`, `wheel`, `admin`, `google-sudoers`, `docker`, `lxd`,

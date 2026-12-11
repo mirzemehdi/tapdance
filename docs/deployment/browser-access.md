@@ -73,6 +73,11 @@ normal. Tap something: the device should react.
 
 The viewer runs on the agent's machine, not on the host. Reach it in one of three ways.
 
+To let someone else only watch, without reaching the agent's machine at all, there is a separate
+view-only link that the device's host serves: `tapdance view --share`
+([CLI reference](../cli-reference.md#share-links-view---share---list---stop)). It needs a host with
+its own `https://` name and the owner's switch `allow.shareLinks`, and it is unit-tested only.
+
 ### SSH port forwarding (recommended)
 
 On your own computer:

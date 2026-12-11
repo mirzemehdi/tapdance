@@ -4,6 +4,53 @@
  * serve-sim's input messages (tag byte + JSON; positions are 0–1 fractions). Both formats are from
  * Simlock's public docs and `src/core/screen.ts` / `src/core/input.ts` (MIT, callstackincubator/simlock).
  */
+
+/**
+ * The page's H.264 decoder: codec string, painting, the WebCodecs decoder and the JPEG path. Shared
+ * with the guard's share-link page (`guard/share-page.ts`). The script around it declares `canvas`,
+ * `ctx`, `decoder`, `configured`, `waitingKey` and `setBanner`.
+ */
+export const VIEWER_DECODER_JS = String.raw`function codecString(avcc) {
+  const hex = (n) => n.toString(16).padStart(2, "0");
+  return "avc1." + hex(avcc[1]) + hex(avcc[2]) + hex(avcc[3]);
+}
+function paint(frame, w, h) {
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  ctx.drawImage(frame, 0, 0, w, h);
+}
+function configure(avcc) {
+  if (typeof VideoDecoder === "undefined") { setBanner("This browser has no WebCodecs; use a recent Chrome, Edge or Safari.", "human"); return; }
+  if (decoder && decoder.state !== "closed") decoder.close();
+  decoder = new VideoDecoder({
+    output: (f) => { paint(f, f.displayWidth, f.displayHeight); f.close(); },
+    error: (e) => { console.warn(e); waitingKey = true; },
+  });
+  decoder.configure({ codec: codecString(avcc), description: avcc, optimizeForLatency: true });
+  configured = true; waitingKey = true;
+}
+async function jpeg(bytes) {
+  const bmp = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
+  paint(bmp, bmp.width, bmp.height); bmp.close();
+}`;
+
+/**
+ * One frame of Simlock's lease stream (tag byte, payload) into the decoder. Shared like
+ * `VIEWER_DECODER_JS`; it also needs `TAG`, `meta`, `frames` and `stats` from the script around it.
+ */
+export const VIEWER_FRAMES_JS = String.raw`function onFrame(tag, payload) {
+  if (tag === TAG.keyframe || tag === TAG.delta || tag === TAG.seed) stats.frames += 1;
+  if (tag === TAG.meta) { meta = JSON.parse(new TextDecoder().decode(payload)); canvas.width = meta.width; canvas.height = meta.height; return; }
+  if (tag === TAG.description) { configure(payload.slice()); return; }
+  if (tag === TAG.seed || (tag === TAG.delta && meta && meta.codec === "mjpeg")) { jpeg(payload.slice()); return; }
+  if (tag === TAG.ended) { const r = JSON.parse(new TextDecoder().decode(payload)); setBanner("The lease ended (" + r.reason + "). This device is gone.", "human"); return; }
+  if ((tag === TAG.keyframe || tag === TAG.delta) && configured) {
+    if (tag === TAG.delta && waitingKey) return;
+    if (tag === TAG.keyframe) waitingKey = false;
+    try { decoder.decode(new EncodedVideoChunk({ type: tag === TAG.keyframe ? "key" : "delta", timestamp: frames++ * 33333, data: payload.slice() })); }
+    catch (e) { waitingKey = true; }
+  }
+}`;
+
 export const VIEWER_PAGE = String.raw`<!doctype html>
 <html lang="en">
 <head>
@@ -71,28 +118,7 @@ let state = { takeover: false, recording: null };
 
 function setBanner(text, cls) { banner.textContent = text; banner.className = "banner" + (cls ? " " + cls : ""); }
 
-function codecString(avcc) {
-  const hex = (n) => n.toString(16).padStart(2, "0");
-  return "avc1." + hex(avcc[1]) + hex(avcc[2]) + hex(avcc[3]);
-}
-function paint(frame, w, h) {
-  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-  ctx.drawImage(frame, 0, 0, w, h);
-}
-function configure(avcc) {
-  if (typeof VideoDecoder === "undefined") { setBanner("This browser has no WebCodecs; use a recent Chrome, Edge or Safari.", "human"); return; }
-  if (decoder && decoder.state !== "closed") decoder.close();
-  decoder = new VideoDecoder({
-    output: (f) => { paint(f, f.displayWidth, f.displayHeight); f.close(); },
-    error: (e) => { console.warn(e); waitingKey = true; },
-  });
-  decoder.configure({ codec: codecString(avcc), description: avcc, optimizeForLatency: true });
-  configured = true; waitingKey = true;
-}
-async function jpeg(bytes) {
-  const bmp = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
-  paint(bmp, bmp.width, bmp.height); bmp.close();
-}
+${VIEWER_DECODER_JS}
 // What the host sends, so "network vs encoder" can be told apart at a glance (#130): the picture size
 // is the host's encoder setting (capabilities.stream.maxDimension), the rate what arrived here.
 const stats = { bytes: 0, frames: 0, since: performance.now() };
@@ -102,19 +128,7 @@ setInterval(() => {
   document.getElementById("stats").textContent = "Stream: " + meta.width + "×" + meta.height + " " + meta.codec + ", " + (stats.frames / secs).toFixed(1) + " fps, " + Math.round((stats.bytes * 8) / 1000 / secs) + " kbit/s from the host";
   stats.bytes = 0; stats.frames = 0; stats.since = performance.now();
 }, 2000);
-function onFrame(tag, payload) {
-  if (tag === TAG.keyframe || tag === TAG.delta || tag === TAG.seed) stats.frames += 1;
-  if (tag === TAG.meta) { meta = JSON.parse(new TextDecoder().decode(payload)); canvas.width = meta.width; canvas.height = meta.height; return; }
-  if (tag === TAG.description) { configure(payload.slice()); return; }
-  if (tag === TAG.seed || (tag === TAG.delta && meta && meta.codec === "mjpeg")) { jpeg(payload.slice()); return; }
-  if (tag === TAG.ended) { const r = JSON.parse(new TextDecoder().decode(payload)); setBanner("The lease ended (" + r.reason + "). This device is gone.", "human"); return; }
-  if ((tag === TAG.keyframe || tag === TAG.delta) && configured) {
-    if (tag === TAG.delta && waitingKey) return;
-    if (tag === TAG.keyframe) waitingKey = false;
-    try { decoder.decode(new EncodedVideoChunk({ type: tag === TAG.keyframe ? "key" : "delta", timestamp: frames++ * 33333, data: payload.slice() })); }
-    catch (e) { waitingKey = true; }
-  }
-}
+${VIEWER_FRAMES_JS}
 async function stream() {
   const res = await fetch("/stream");
   if (!res.ok) { const b = await res.json().catch(() => ({})); setBanner(b.error || "No live stream.", "human"); return; }

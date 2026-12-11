@@ -133,7 +133,8 @@ ends on its own at its time limit. Then `logout` removes the API key, the guard 
 `cloudMachines` record from this computer. Tokens for your other hosts stay. The API key still works until you revoke it in your
 Tapdance Cloud account, and `TAPDANCE_API_KEY`, when set, is not touched.
 
-All `tdc_` API keys and `tdg_` guard tokens are redacted from output, logs and errors.
+All `tdc_` API keys, `tdg_` guard tokens and `tdv_` share link secrets are redacted from output, logs
+and errors.
 
 ## Feedback
 
@@ -189,6 +190,41 @@ leave out personal data, app data, customer details and URLs too.
 Feedback is unit-tested against a mock of the API only. It has never run against the Tapdance Cloud
 service.
 
+## Share a live view
+
+**Unit-tested only. This has never run on a real machine or in a real browser.**
+
+`tapdance view --share` prints a link to a page that shows this session's device live. The machine
+serves the page itself, at `https://<machine address>/view/`. Send the link to the person who should
+watch. They open it, press **Open live view** and see the screen. They cannot tap, type or take over.
+
+```bash
+tapdance view --share                        # one browser, 30 minutes
+tapdance view --share --viewers 2 --ttl 15   # two browsers, 15 minutes
+tapdance view --list                         # this session's links and who opened them
+tapdance view --stop                         # revoke them all; open pages close at once
+```
+
+- The link's secret is made on this computer. The machine gets only its SHA-256, and the Tapdance
+  Cloud API gets nothing. The link is printed once; `tdv_` secrets are redacted everywhere else.
+- A link works in one browser unless you pass `--viewers` (3 at most). A second open is refused, and
+  the link plays in one tab of that browser, the one loaded last: an older tab says "This link is
+  already open in another tab."
+- A link ends at its time limit, 10 minutes after it was made if nobody opened it, when the lease is
+  released or ends, and on `tapdance view --stop`. Open pages close at once.
+- Anyone who opens the link sees everything on the device's screen. Send it over a channel you trust.
+- The page says above the screen: "This is a test device. Do not type real passwords unless you own
+  it."
+
+The machine's guard must allow share links (`allow.shareLinks` in its policy).
+`scripts/host-setup.sh --public-https` turns it on when it sets a machine up, unless the machine's
+policy already sets the switch. A machine set up with an
+older Tapdance answers `NOT_SUPPORTED` "This host's guard does not have share links yet", and one with
+the switch off answers `FORBIDDEN` "Share links are off on this host (allow.shareLinks)". The
+[CLI reference](cli-reference.md#share-links-view---share---list---stop) lists every flag and error,
+and the [threat model](security/threat-model.md#share-links-tapdance-view---share) says what a link
+can and cannot do.
+
 ## Errors and what to do
 
 Every error has a code, a message and a hint. `--json` shows them as `error.code`, `error.message` and
@@ -234,6 +270,9 @@ Every error has a code, a message and a hint. `--json` shows them as `error.code
 - [Feedback](#feedback) has unit tests against a mock of the API only
   (`packages/sdk/src/cloud/feedback.test.ts`, `packages/cli/src/feedback.test.ts`,
   `packages/mcp/src/feedback.test.ts`). It was not part of the run above.
+- [Share links](#share-a-live-view) have unit tests against a fake Simlock and a mocked host only
+  (`packages/cli/src/guard/share.test.ts`, `packages/cli/src/view-share.test.ts`). They have never run
+  on a real machine or in a real browser.
 - Never run against the deployed Tapdance Cloud service, which is not open yet. Buying credit and
   credit running out on a real machine have not run either.
 - The waits above follow the service's API contract. Create and start times come from that one run.

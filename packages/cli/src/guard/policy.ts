@@ -5,6 +5,9 @@ import { join } from "node:path";
 import { z } from "zod";
 import { TapdanceError, redactSecrets, tapdanceHome } from "@tapdance/sdk";
 
+/** The longest lease TTL a policy can allow, in minutes. A share link never lasts longer either. */
+export const MAX_LEASE_MINUTES = 240;
+
 /**
  * The Mac owner's local policy for the worker guard. It lives on the worker, is edited only on the
  * worker, and nothing the guard serves can change it: remote clients get no route to it.
@@ -54,6 +57,12 @@ export const GuardPolicySchema = z
          * scope: a token also needs `install`.
          */
         artifacts: z.boolean().default(false),
+        /**
+         * Shareable live-view links (`tapdance view --share`): the guard serves a view-only page under
+         * `/view/` to whoever holds a link a lease's owner made. It also needs `streaming`. Off by
+         * default. Not a token scope.
+         */
+        shareLinks: z.boolean().default(false),
       })
       .default({
         install: true,
@@ -72,6 +81,7 @@ export const GuardPolicySchema = z
         physicalDevices: false,
         builds: false,
         artifacts: false,
+        shareLinks: false,
       }),
     /** Builds on this machine (`allow.builds`): which repositories, which refs, how to reach them. */
     builds: z
@@ -104,7 +114,7 @@ export const GuardPolicySchema = z
     limits: z
       .object({
         maxSessions: z.number().int().min(1).max(16).default(1),
-        maxLeaseMinutes: z.number().int().min(1).max(240).default(60),
+        maxLeaseMinutes: z.number().int().min(1).max(MAX_LEASE_MINUTES).default(60),
         maxUploadMB: z.number().int().min(1).max(4096).default(512),
         tokenDays: z.number().int().min(1).max(90).default(7),
       })
@@ -175,10 +185,10 @@ export function scopedPolicy(policy: GuardPolicy, token: GuardToken | undefined)
 }
 
 /**
- * Switches only the host owner sets, never a token scope: physical phones, and installs from CI (which
- * a token reaches through its `install` scope).
+ * Switches only the host owner sets, never a token scope: physical phones, installs from CI (which
+ * a token reaches through its `install` scope), and share links (which also need `streaming`).
  */
-const OWNER_ONLY_SWITCHES = ["physicalDevices", "artifacts"];
+const OWNER_ONLY_SWITCHES = ["physicalDevices", "artifacts", "shareLinks"];
 
 /** The scope names a token can be issued with: the policy's allow switches except the owner-only ones. */
 export function scopeNames(): string[] {
@@ -186,6 +196,16 @@ export function scopeNames(): string[] {
 }
 
 const hash = (secret: string) => createHash("sha256").update(secret).digest("hex");
+
+/** The SHA-256 of a secret as hex: what the guard keeps instead of the secret. */
+export const hashSecret = hash;
+
+/** Compares two stored hashes in constant time. */
+export function sameHash(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
 
 /** Revocable credentials the guard issues after the owner approves locally (`worker guard pair`). */
 export class GuardTokens {
@@ -303,10 +323,9 @@ export class GuardTokens {
 
   /** Read on every request, so a revocation takes effect immediately. */
   async verify(secret: string): Promise<GuardToken | undefined> {
-    const digest = Buffer.from(hash(secret));
+    const digest = hash(secret);
     for (const t of await this.all()) {
-      const candidate = Buffer.from(t.hash);
-      if (candidate.length === digest.length && timingSafeEqual(candidate, digest)) {
+      if (sameHash(t.hash, digest)) {
         if (t.revokedAt || Date.parse(t.expiresAt) <= Date.now()) return undefined;
         return t;
       }

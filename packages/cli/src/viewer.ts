@@ -9,7 +9,8 @@ import { WebSocket, WebSocketServer } from "ws";
 import { TapdanceError, isPrivateHost, type Tapdance } from "@tapdance/sdk";
 import { run, type GlobalOptions } from "./context.js";
 import { VIEWER_PAGE } from "./viewer-page.js";
-import { bold, dim } from "./output.js";
+import { createShare, listShares, shareModeOf, stopShares, type ShareMode } from "./view-share.js";
+import { bold, dim, type Output } from "./output.js";
 import { TAILSCALE_DNS_ADMIN, findTailscale, parseTailscaleStatus, tailscaleServeArgs, tailscaleServeOffArgs } from "./host/plan.js";
 
 /**
@@ -28,8 +29,15 @@ export function registerViewerCommand(program: Command, globals: () => GlobalOpt
     .option("--port <port>", "port to listen on")
     .option("--allow-host <name>", "another name the page may be opened by (repeatable); this machine's Tailscale names are allowed already", (v: string, prev: string[] = []) => [...prev, v])
     .option("--tailscale", "serve the page over https on this machine's tailnet name (tailscale serve), for live video; needs HTTPS Certificates on the tailnet")
-    .action(async (o: { host?: string; port?: string; allowHost?: string[]; tailscale?: boolean }) =>
+    .option("--share", "instead of a local viewer: print a view-only link served by the device's host, for someone else to watch (the host's owner must allow share links)")
+    .option("--ttl <minutes>", "with --share: how long the link works (default 30; it also ends with the lease)")
+    .option("--viewers <n>", "with --share: how many browsers may open the link, 1 to 3 (default 1)")
+    .option("--stop", "revoke every share link of this session's device and close their viewers")
+    .option("--list", "list this session's share links and who opened them")
+    .action(async (o: { host?: string; port?: string; allowHost?: string[]; tailscale?: boolean; share?: boolean; ttl?: string; viewers?: string; stop?: boolean; list?: boolean }) =>
       run(globals(), async (t, out) => {
+        const shareMode = shareModeOf(o);
+        if (shareMode) return runShareMode(t, out, shareMode);
         const cfg = t.resolved.config.viewer;
         if (o.tailscale && o.host) throw new TapdanceError("USAGE", "--tailscale listens on loopback behind tailscale serve; leave out --host");
         if (o.port !== undefined && (!/^\d+$/.test(o.port) || Number(o.port) > 65535)) throw new TapdanceError("USAGE", `--port must be an integer from 0 to 65535, not "${o.port}"`);
@@ -95,6 +103,36 @@ export function sshTarget(): string {
   } catch {
     return "<this-host>";
   }
+}
+
+/** `view --share`, `--list` and `--stop`: links served by the device's host, not by this process. */
+async function runShareMode(t: Tapdance, out: Output, shareMode: ShareMode): Promise<void> {
+  const { endpoints } = await t.viewer(); // fails with a clear error when no device is leased
+  if (shareMode.mode === "stop") {
+    const revoked = await stopShares(endpoints);
+    out.result({ revoked }, () => (revoked === 0 ? "This session has no share links." : `Stopped ${revoked} share link${revoked === 1 ? "" : "s"}; their viewers are closed.`));
+    return;
+  }
+  if (shareMode.mode === "list") {
+    const shares = await listShares(endpoints);
+    out.result({ shares }, () =>
+      shares.length === 0
+        ? "This session has no share links."
+        : shares
+            .map((s) => [`${bold(s.id)}  view only  opened ${s.viewers.used} of ${s.viewers.allowed}  until ${s.expiresAt}`, ...s.sessions.map((x) => dim(`  opened ${x.openedAt} from ${x.address}`))].join("\n"))
+            .join("\n"),
+    );
+    return;
+  }
+  const { url, share } = await createShare(endpoints, shareMode.options);
+  // The link's `#s=` secret is the one thing this command exists to hand the person: not redacted.
+  out.secretResult({ url, share }, () =>
+    [
+      bold(`Live view: ${url}`),
+      dim(`View only: whoever opens it can watch this device, not control it. It works in ${share.viewers.allowed === 1 ? "one browser" : `${share.viewers.allowed} browsers`}, until ${share.expiresAt} or until the lease ends, and it must be opened within 10 minutes.`),
+      dim("Stop it early: tapdance view --stop"),
+    ].join("\n"),
+  );
 }
 
 /**

@@ -612,6 +612,9 @@ codes when the run cannot start (3 when there is no device and nothing to lease)
 ```text
 tapdance view [--host <host>] [--port <port>] [--allow-host <name>]...
 tapdance view --tailscale [--port <port>]
+tapdance view --share [--ttl <minutes>] [--viewers <n>]
+tapdance view --list
+tapdance view --stop
 ```
 
 Serves a live view of this session's device on `127.0.0.1:4710` (from `viewer.host` and `viewer.port`)
@@ -646,6 +649,52 @@ otherwise run `sudo tailscale set --operator=$USER` once.
 Behind a `tailscale serve` (or another proxy) you set up yourself on another port, the page answers
 to this machine's tailnet names on any port; `--allow-host` names are compared without a port too. A
 refused name gets `403` with the `Host` it saw and the `--allow-host` to add.
+
+#### Share links: `view --share`, `--list`, `--stop`
+
+**Unit-tested only. Never run on a real machine or in a real browser.**
+
+`--share` starts no local viewer. It prints a link, `https://<host>/view/#s=tdv_…`, to a page the
+device's host serves itself, and returns at once. Whoever opens the link and presses **Open live view**
+watches this session's device. The page is view only: no tap, no typing, no take over. Above the screen
+it says "This is a test device. Do not type real passwords unless you own it."
+
+| Flag | Meaning |
+| --- | --- |
+| `--share` | Make a link. Its secret is made on this computer and the host gets only its SHA-256. It is printed once and is not redacted, like the viewer link. |
+| `--ttl <minutes>` | How long the link works, 1 to 240. Default 30. |
+| `--viewers <n>` | How many browsers may open it, 1 to 3. Default 1: a second open is refused. |
+| `--list` | This session's links: id, expiry, how many browsers opened each, and each open's time and address. Never the secret. |
+| `--stop` | Revoke every link of this session's device. Open pages close at once. |
+
+A link also ends when the lease is released or ends, when nobody opened it within 10 minutes, when this
+computer's token for the host is revoked or expires, when the host's guard restarts, and when the
+host's Simlock does not answer ten checks of the lease in a row. A lease holds at most 3 links that
+still have a free place (a link every browser has opened does not count), and at most 3 browsers watch
+one device at once. A link plays in one tab per browser, the one loaded last: a reload or a second tab takes
+the stream over, and the older tab says "This link is already open in another tab." A second link to
+the same host opened in the same browser replaces the first one's session, and the first tab stops
+with "This tab stopped: another live view was opened in this browser." Links are for emulators and simulators, not for a physical phone's lease.
+
+`--share`, `--list` and `--stop` do not go with each other or with `--host`, `--port`, `--allow-host`
+and `--tailscale`. With `--json`, `--share` prints `url` and `share` (id, expiry, viewers).
+
+It needs a host that serves its guard over `https://` under its own name, such as one set up with
+`scripts/host-setup.sh --public-https`, and the owner's switch `allow.shareLinks`, which that mode
+turns on unless the policy file already sets it ([policy file](security/device-only-mode.md#the-policy-file),
+[what a link can and cannot do](security/threat-model.md#share-links-tapdance-view---share)).
+
+| What you see | What happened | What to do |
+| --- | --- | --- |
+| `USAGE` "A share link is served by the device's host over https, and this session's device is reached at …" | The device is on this computer, or its host is reached over plain HTTP, a loopback name or address, or a private address (`10.x`, `192.168.x`, `100.64.x` and the like). A host name is accepted. Nothing was sent. | Run `tapdance view` and open its link yourself. |
+| `NOT_SUPPORTED` "This host's guard does not have share links yet" | The host runs a Tapdance from before share links. | The host's owner updates Tapdance there and restarts the guard. |
+| `NOT_SUPPORTED` "This host does not serve share links" | The address answered `404`, and not as a Tapdance guard does. | Check that this session's device is on a Tapdance host reached under its own `https://` name. |
+| `FORBIDDEN` "Share links are for emulators and simulators, not for physical phones" | This session's device is a physical phone. | Run `tapdance view` and open its link yourself. |
+| `FORBIDDEN` "Share links are off on this host (allow.shareLinks)" | The owner's switch is off. | The owner sets `allow.shareLinks` to `true` in `~/.tapdance/worker/policy.json` on the host and restarts the guard. |
+| `FORBIDDEN` "… disabled by the local policy (streaming) …" or "Refused: this token is limited to …" | The host's policy, or this token's scopes, do not allow the live stream. | The owner allows `streaming`, or pairs a token that includes it. |
+| `NO_CAPACITY` "This lease already has 3 share links that can still be opened …" or "This token has made 10 share links in the last hour …" | A limit was reached. | Run `tapdance view --stop`, or wait. |
+| `PROVIDER_UNAVAILABLE` "The device's host sent an answer this Tapdance cannot read" or "… an answer that is too large" | The host's answer was not what a guard sends. Nothing from it was printed. | Check the host's Tapdance version; try again. |
+| `NO_ACTIVE_LEASE` | This session holds no device. | Lease one first. |
 
 ## Self-hosting
 
@@ -3345,6 +3394,16 @@ Options:
   --tailscale          serve the page over https on this machine's tailnet name
                        (tailscale serve), for live video; needs HTTPS
                        Certificates on the tailnet
+  --share              instead of a local viewer: print a view-only link served
+                       by the device's host, for someone else to watch (the
+                       host's owner must allow share links)
+  --ttl <minutes>      with --share: how long the link works (default 30; it
+                       also ends with the lease)
+  --viewers <n>        with --share: how many browsers may open the link, 1 to 3
+                       (default 1)
+  --stop               revoke every share link of this session's device and
+                       close their viewers
+  --list               list this session's share links and who opened them
   -h, --help           display help for command
 ```
 

@@ -159,6 +159,7 @@ phase by phase (§19).
 | V-03 | Take over from the agent and hand back, without conflicting simultaneous input; human and agent share the same authorized session. | D8, I8 |
 | V-04 | No direct browser connection to ADB; authenticated streaming/control endpoint through the gateway or a secure proxy; video separate from API traffic where possible. | W5 |
 | V-05 | Verify what Simlock's console/streaming actually supports; evaluate DeviceDeck, Loupe and AXe streaming; build only the missing parts; do not claim the Android CLI or AXe alone provide a multi-user browser console. | W5, X, N |
+| V-06 | A view-only link to a leased device's live screen, served by the device's host over HTTPS to a person who has no token: made by the lease's owner, single use unless the owner allows up to 3 browsers, time-limited, revocable, ending with the lease, and off unless the host's owner turns it on. No input of any kind. | C |
 
 ## 11. Artifacts and transfer
 

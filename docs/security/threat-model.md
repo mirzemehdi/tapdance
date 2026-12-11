@@ -129,6 +129,7 @@ redirect a saved token to another server ([token binding](../configuration.md#to
 | Simlock agent token (`slk_…`) | An agent's machine in gateway mode, or one talking to a worker directly | `~/.tapdance/credentials.json` (mode 600, bound to its endpoint), or `TAPDANCE_TOKEN` | Close to shell access on the host or on every worker of that gateway. Revoke it ([gateway mode](../deployment/gateway-mode.md)). |
 | Operator and worker join tokens | You, and each joined worker | See [gateway mode](../deployment/gateway-mode.md) | See gateway mode. |
 | Viewer key | One browser | URL fragment, then an `HttpOnly` cookie; dies with `tapdance view` | Control of that one leased device until the viewer stops. |
+| Share link secret (`tdv_…`) | Whoever the lease's owner sent the link to | URL fragment of the link; only its SHA-256 on the host, in the guard's memory | Watching that one leased device, with no input, in as many browsers as the link allows (1 by default), until it is spent, expires or is revoked: `tapdance view --stop` ([share links](#share-links-tapdance-view---share)). |
 | MCP HTTP bearer | Remote MCP clients | `TAPDANCE_MCP_TOKEN`, or printed once at start | Acts as an agent through that MCP server. |
 
 Rules Tapdance enforces:
@@ -138,7 +139,8 @@ Rules Tapdance enforces:
   (hidden input or stdin) store tokens; environment variables work too.
 - A saved token is sent only to the origin it was saved for.
 - Error messages, `tapdance report` and tool output (including saved output files) redact Simlock
-  secrets (`slk_…`), pairing tokens (`tdg_…`), bearer headers, JWTs, private keys and viewer keys.
+  secrets (`slk_…`), pairing tokens (`tdg_…`), share link secrets (`tdv_…`), bearer headers, JWTs,
+  private keys and viewer keys.
 - The operator token is loaded only for fleet views (`tapdance workers list`, `doctor`); MCP tools and
   device commands never get it.
 - MCP tools never return enrollment secrets, and there is no MCP tool for a shell on the host, `adb` or
@@ -158,6 +160,73 @@ on the gateway.
   details; treat the directory as sensitive and keep it out of git.
 - The viewer controls the leased device while it runs: anyone with its link who can reach its port can
   drive it ([browser viewer](../deployment/browser-access.md#how-the-link-is-protected)).
+- A share link shows the leased device's screen to whoever opens it first, without input
+  ([share links](#share-links-tapdance-view---share)).
+
+## Share links (`tapdance view --share`)
+
+**Unit-tested only, with a fake Simlock and no browser. Never run on a real machine.**
+
+A share link lets a person without a token watch one leased device in a browser. The guard serves the
+page itself, at `https://<host>/view/`. It is off unless the host's owner sets `allow.shareLinks`
+([policy file](device-only-mode.md#the-policy-file)); `scripts/host-setup.sh --public-https` sets it
+when the policy file does not set it already.
+
+What a person with a link can do: watch that one device's screen while the link and the lease last.
+What they cannot do: tap, type, take over, install, read logs or files, see another lease, or reach
+any `/v1` route. The page has no input code and the guard has no input route under `/view/`.
+
+Links are for emulators and simulators. The guard refuses to make one for a physical phone's lease
+(`403` "Share links are for emulators and simulators, not for physical phones").
+
+| Threat | Control |
+| --- | --- |
+| Someone other than the lease's owner makes or reads links | Create, list and revoke are `/v1` routes with the same check as every lease route: the pairing token must own the lease, or the answer is `404`. The token also needs `streaming`. |
+| The host, or a copy of its memory or logs, gives a link away | The secret (`tdv_` and 32 random bytes) is made on the agent's machine. The host gets only its SHA-256 and keeps it in memory, never on disk. The secret, its hash and the session cookie are never logged. A guard restart ends every link. |
+| The link leaks through a server log, a `Referer` header or a link preview | The secret is in the URL fragment, which browsers do not send. The page sends it only after a person presses the button, so fetching the URL spends nothing. The page then removes it from the address bar. Every answer carries `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. |
+| A second person uses a link after the first | A link admits one browser unless its owner asked for more (3 at most). Later opens are refused. `tapdance view --list` shows each open with its time and address. |
+| A link outlives its purpose | It ends at its time limit (30 minutes by default, 240 at most), 10 minutes after it was made if nobody opened it, when the lease is released or ends, when the owner's token is revoked or expires, on `tapdance view --stop`, and when the guard stops. Open streams are closed in the same step. A lease that ends at Simlock without a release, and a token that is revoked or expires, are noticed within about 2 seconds. The time limit and the token check do not wait for Simlock: a Simlock that is slow or does not answer cannot hold them up. A lease check waits at most 2 seconds, and after three in a row with no usable answer the lease's links end ("lease could not be checked"). |
+| Guessing a secret | 256 random bits. Wrong secrets are limited to 5 a minute per address and 30 a minute for the whole guard; further wrong ones get `429`. Hashes are compared in constant time. Unknown, spent, expired and revoked links get the same answer. |
+| Someone keeps a link's holder out by sending wrong secrets | The limit counts and refuses only secrets that match no live link. A secret that matches a live link is looked up first and is never answered `429`, and its own refusals (wrong `Origin`, wrong host, no place left) are not counted. |
+| The browser session is used as a token | The session is a random 256-bit cookie (`__Host-td_view`; `Secure`, `HttpOnly`, `SameSite=Strict`) that only the `/view/` paths read. No `/v1` route reads cookies. A request to `/view/` that carries an `Authorization` header is refused. |
+| A viewer asks for another device | Nothing in a `/view/` request names a lease, a host or a URL. The lease is the one the link was made for. |
+| Another website acts through the viewer's browser | `POST` requests need an `Origin` equal to `https://` plus the `Host` header, `Sec-Fetch-Site: same-origin` when the browser sends it, and the `Host` the link was made under. The cookie is `SameSite=Strict`. The page cannot be framed (`frame-ancestors 'none'`, `X-Frame-Options: DENY`). |
+| A page on another host of the same site (a sibling machine's name) reads the stream with the viewer's cookie | `SameSite` does not stop a sibling host. The stream and the status read are refused unless `Sec-Fetch-Site` is absent or `same-origin`, so a same-site or cross-site page's request gets `403`. Every `/view/` answer carries `Cross-Origin-Resource-Policy: same-origin`. A session's stream goes only to a request that carries the id the page's script made for its page load (32 hex characters in the `X-View-Page` header, `400` without it), which a plain cross-site request cannot send. |
+| Script injection in the page | The Content-Security-Policy allows scripts, styles and connections from the same origin only, and no inline script or style. The page loads nothing from other sites. Text that comes from the stream is written as text, never as markup. |
+| Many viewers slow the device down, or hold the host's memory | At most 3 open streams per lease across its links, and one per browser session. The newest page load has it: a reload, or a reconnect after a connection that died without closing, takes the stream over, and the tab it replaced gets `409` and says "This link is already open in another tab." It does not get the stream back, so two tabs do not take turns. A session starts at most one stream a second. A viewer whose connection takes no bytes for 30 seconds is dropped. Simlock gets 15 seconds to start a stream. A lease holds at most 3 links that still have a free place, and a token makes at most 10 links an hour. |
+| The host sends the agent's terminal hostile text | `tapdance view --share`, `--list` and `--stop` read at most 64 KB of the host's answer, refuse one that is not in the expected shape, and replace control characters in everything the host sent before printing it. |
+| A viewer types a real password into an app on the device | The page shows a fixed notice above the screen: "This is a test device. Do not type real passwords unless you own it." Viewers cannot type through the page at all. |
+| Nobody can tell what happened | The audit log records each link made, each open (allowed, or refused with the reason), a stream's start and its end with its length in seconds and bytes (at most one of each a minute for a browser session, so a page that reconnects all day cannot fill the log), and each link's end with its cause. Entries name the link's id, never the secret, its hash or the cookie. Refusals anyone can repeat without a link (no session, an unknown path, the switch off, a token on a `/view/` path) and the repeated refusals of one link are written once a minute for each kind, so such requests cannot fill the log. |
+
+What remains:
+
+- Whoever holds an unspent link can watch. Everything on the screen is visible to them, and they can
+  record their own screen. Send links over a channel you trust, and stop them when done.
+- The address shown by `--list` is the one the TLS proxy on the host reports. A process on the host
+  itself can claim any address, so the per-address limit does not bind it; the limit for the whole
+  guard does.
+- The guard cannot see TLS. A process on the host that already holds a link's secret can open it over
+  loopback, with the headers a browser would send, and claim any address.
+- After a lease ends at Simlock without a release, its viewers keep watching until the next check:
+  about 2 seconds, or up to ten checks of 2 seconds each when Simlock does not answer.
+- A Simlock that does not answer ten checks in a row (about 20 to 40 seconds) ends the links of its leases, even if the leases
+  survive. Their owner makes new ones.
+- The same-site check relies on `Sec-Fetch-Site`. A browser too old to send it is not covered against
+  a page on a sibling host.
+- A link with a secret is always opened as that link. Opening a spent link again in the browser that
+  already used it says the link is no longer valid; the tab that is open keeps working, and so does a
+  reload of it.
+- A browser keeps one session for a host. Opening a second link to the same host in it replaces the
+  first link's session: the first tab keeps its stream while the connection lasts, then stops with
+  "This tab stopped: another live view was opened in this browser." and never shows the second
+  link's device. The first link's place is spent.
+- If the guard cannot read its token list, it ends the links ("owner token could not be checked")
+  instead of leaving their streams open.
+- A guard with share links off answers `/view/` with `404` and without `Strict-Transport-Security`.
+  With them on, every `/view/` answer tells the browser to use `https://` for that host name for a
+  year.
+- The cookie needs `https://`. Behind plain HTTP a browser does not keep it, and the page never gets
+  past the button.
 
 ## Not covered yet
 
