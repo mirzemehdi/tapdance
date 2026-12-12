@@ -131,7 +131,9 @@ describe("scenario files (FakeProvider)", () => {
     // Evidence: report.json, report.md and the screenshot, all listed as session artifacts.
     expect(JSON.parse(readFileSync(report.reportPath, "utf8"))).toMatchObject({ status: "pass", scenario: "Sign in" });
     const md = await readFile(report.summaryPath, "utf8");
-    expect(md).toContain("# Sign in: PASS");
+    // Every step passed and nothing failed, but no checkpoint saved a screen: the verdict is unsure, not a pass.
+    expect(report.verdict.status).toBe("unsure");
+    expect(md).toContain("# Sign in: UNSURE");
     expect(md).not.toContain("secret1");
     expect(existsSync(report.steps[5]!.evidence!.screenshot!)).toBe(true);
     const artifacts = await t.listArtifacts();
@@ -382,6 +384,100 @@ describe("scenario files (FakeProvider)", () => {
     expect(crashes).toMatchObject({ status: "fail", details: ["TapdanceDemo-new.ips EXC_CRASH 2026-12-12 10:00:01"] });
     expect(readFileSync(crashes.files![0]!, "utf8")).toBe("fake crash report");
     expect(report.checks.find((c) => c.id === "frames")).toMatchObject({ status: "info", summary: expect.stringContaining("not available") });
+  });
+
+  // MOCKED (FakeChecksProvider): the comparison's rules on trees a test sets, not on a device's screens.
+  describe("baseline", () => {
+    const screenOf = (welcome: string, clock = "10:00") => ({
+      app: "dev.tapdance.demo",
+      elements: [
+        { ref: "@e1", role: "text", label: clock, identifier: "com.android.systemui:id/clock" },
+        { ref: "@e2", role: "text", label: welcome, identifier: "result" },
+        { ref: "@e3", role: "button", label: "Sign out" },
+      ],
+      truncated: false,
+      warnings: [],
+    });
+    const scenario = validateScenario({ name: "Proof", app: { id: "dev.tapdance.demo" }, steps: [{ tap: { text: "Sign in" } }, { checkpoint: { name: "signed in" } }] });
+    async function baselineRun() {
+      const provider = new FakeChecksProvider();
+      const { t, cwd } = await setup(provider);
+      await t.lease({ platform: "android" });
+      provider.screen = screenOf("Welcome, ada@example.com");
+      const out = join(cwd, "baseline");
+      const first = await runScenario(t, scenario, { artifactsDir: out });
+      return { t, provider, cwd, out, first };
+    }
+
+    it("a run without a baseline gets a verdict: one line per step and check, no checkpoint line, frame data left out", async () => {
+      const { first, out } = await baselineRun();
+      expect(first.evidenceDir).toBe(out);
+      expect(first.verdict.status).toBe("pass");
+      expect(first.verdict.criteria.map((c) => [c.kind, c.name, c.status])).toEqual([
+        ["step", '1. tap text "Sign in"', "pass"],
+        ["step", '2. checkpoint "signed in"', "pass"],
+        ["check", "crashes", "pass"],
+        ["check", "fault_logs", "pass"],
+        ["check", "accessibility", "pass"],
+      ]);
+      expect(first.verdict.criteria[1]!.files).toEqual(Object.values(first.steps[1]!.evidence!));
+      expect(first).not.toHaveProperty("baseline");
+      expect(JSON.parse(readFileSync(first.reportPath, "utf8"))).toMatchObject({ verdict: { status: "pass" } });
+    });
+
+    it("the same screens compare as equal, and the status bar's clock does not count", async () => {
+      const { t, provider, out } = await baselineRun();
+      provider.screen = screenOf("Welcome, ada@example.com", "10:01");
+      const again = await runScenario(t, scenario, { baseline: out });
+      expect(again).toMatchObject({ status: "pass", baseline: out, verdict: { status: "pass" } });
+      expect(again.verdict.criteria.at(-1)).toMatchObject({ kind: "checkpoint", name: "signed in", status: "pass", files: [again.steps[1]!.evidence!.tree] });
+    });
+
+    it("a changed element at a checkpoint fails the run though every step and check passed, and is listed", async () => {
+      const { t, provider, out, first } = await baselineRun();
+      provider.screen = screenOf("Welcome, bob@example.com");
+      const changed = await runScenario(t, scenario, { baseline: out });
+      expect(changed.steps.map((s) => s.status)).toEqual(["pass", "pass"]);
+      expect(changed.checks.some((c) => c.status === "fail")).toBe(false);
+      expect(changed).toMatchObject({ status: "fail", verdict: { status: "fail" } });
+      const line = changed.verdict.criteria.at(-1)!;
+      expect(line).toMatchObject({ kind: "checkpoint", name: "signed in", status: "fail", reason: "The UI tree differs from the baseline: 1 changed" });
+      expect(line.details).toEqual(['changed: text (id result): label "Welcome, ada@example.com" → "Welcome, bob@example.com"']);
+      const diff = join(changed.evidenceDir, "step-02-diff.json");
+      expect(line.files).toEqual([changed.steps[1]!.evidence!.tree, first.steps[1]!.evidence!.tree, diff]);
+      expect(JSON.parse(readFileSync(diff, "utf8"))).toMatchObject({ checkpoint: "signed in", changed: [expect.stringContaining("bob@example.com")], added: [], removed: [] });
+      const md = await readFile(changed.summaryPath, "utf8");
+      expect(md).toContain("# Proof: FAIL");
+      expect(md).toMatch(/## Baseline[\s\S]*\| signed in \| FAIL \|[\s\S]*- changed: text \(id result\)/);
+
+      // An element that is new and one that is gone are listed as such.
+      provider.screen = { ...screenOf("Welcome, ada@example.com"), elements: [...screenOf("Welcome, ada@example.com").elements.slice(0, 2), { ref: "@e4", role: "button", label: "Retry" }] };
+      const other = await runScenario(t, scenario, { baseline: out });
+      expect(other.verdict.criteria.at(-1)).toMatchObject({ status: "fail", reason: "The UI tree differs from the baseline: 1 added, 1 removed", details: ['added: button "Retry"', 'removed: button "Sign out"'] });
+    });
+
+    it("a checkpoint the baseline does not have is unsure: the run does not fail, the verdict is not a pass", async () => {
+      const { t, out } = await baselineRun();
+      const more = validateScenario({ name: "Proof", app: { id: "dev.tapdance.demo" }, steps: [{ checkpoint: { name: "signed in" } }, { checkpoint: { name: "settings" } }] });
+      const report = await runScenario(t, more, { baseline: out });
+      expect(report).toMatchObject({ status: "pass", verdict: { status: "unsure" } });
+      expect(report.verdict.criteria.filter((c) => c.kind === "checkpoint").map((c) => [c.name, c.status])).toEqual([["signed in", "pass"], ["settings", "unsure"]]);
+      expect(report.verdict.criteria.at(-1)!.reason).toMatch(/baseline has no checkpoint/);
+      expect(await readFile(report.summaryPath, "utf8")).toContain("# Proof: UNSURE");
+
+      // A checkpoint of the baseline this run did not take is unsure too.
+      const fewer = await runScenario(t, validateScenario({ name: "Proof", app: { id: "dev.tapdance.demo" }, steps: [{ checkpoint: { name: "home" } }] }), { baseline: out });
+      expect(fewer.verdict.criteria.filter((c) => c.kind === "checkpoint").map((c) => [c.name, c.status])).toEqual([["home", "unsure"], ["signed in", "unsure"]]);
+    });
+
+    it("refuses a baseline folder without a report before it leases a device, and the run's own folder as the baseline", async () => {
+      const { t, provider, cwd } = await setup();
+      const withDevice = validateScenario({ name: "x", device: { platform: "android" }, steps: [{ press_key: { key: "home" } }] });
+      await expect(runScenario(t, withDevice, { baseline: join(cwd, "nothing-here") })).rejects.toMatchObject({ code: "USAGE", message: expect.stringContaining("report.json") });
+      expect(provider.calls.some((c) => c.method === "lease")).toBe(false);
+      const { t: t2, out } = await baselineRun();
+      await expect(runScenario(t2, scenario, { artifactsDir: out, baseline: out })).rejects.toMatchObject({ code: "USAGE" });
+    });
   });
 
   it("checkpoint: needs a name, and a name is used once per scenario", () => {

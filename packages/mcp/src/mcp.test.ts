@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Tapdance, TapdanceError, type LeaseHandle, type LeaseRequest } from "@tapdance/sdk";
 import { FakeProvider } from "@tapdance/sdk/testing";
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { SERVER_VERSION, TOOLS, createMcpServer, createProgressRouter, runHttp, startRenewal } from "./index.js";
 
 const REQUIRED = [
@@ -143,6 +143,32 @@ describe("MCP tool surface", () => {
 });
 
 describe("MCP agent flow", () => {
+  // MOCKED (FakeProvider): that the two folders reach the runner and obey the project-directory rule.
+  it("run_scenario: out and baseline are folders inside the project; the verdict comes back with the report", async () => {
+    const { call } = await connect();
+    await call("lease_device", { platform: "android" });
+    const scenario = { name: "x", steps: [{ checkpoint: { name: "home" } }] };
+    // The real path: the temp folder is behind a symlink on macOS, and a folder that does not exist yet is not resolved.
+    const outside = realpathSync(await mkdtemp(join(tmpdir(), "td-mcp-out-")));
+    for (const key of ["out", "baseline"]) {
+      const refused = await call("run_scenario", { scenario, [key]: outside });
+      expect(refused.isError).toBe(true);
+      expect(refused.json).toMatchObject({ error: { code: "FORBIDDEN" } });
+    }
+    const roots = process.env["TAPDANCE_ALLOWED_ROOTS"];
+    process.env["TAPDANCE_ALLOWED_ROOTS"] = outside;
+    try {
+      const first = await call("run_scenario", { scenario, out: join(outside, "first") });
+      expect(first.json).toMatchObject({ evidenceDir: expect.stringMatching(/first$/), verdict: { status: "unsure" } });
+      const second = await call("run_scenario", { scenario, out: join(outside, "second"), baseline: join(outside, "first") });
+      expect(second.json).toMatchObject({ baseline: expect.stringMatching(/first$/) });
+      expect((second.json["verdict"] as { criteria: unknown[] }).criteria.at(-1)).toMatchObject({ kind: "checkpoint", name: "home", status: "pass" });
+    } finally {
+      if (roots === undefined) delete process.env["TAPDANCE_ALLOWED_ROOTS"];
+      else process.env["TAPDANCE_ALLOWED_ROOTS"] = roots;
+    }
+  });
+
   it("runs lease → install → launch → inspect → tap → screenshot → release", async () => {
     const { call, provider } = await connect();
     expect((await call("tap", { text: "Sign in" })).json).toMatchObject({ error: { code: "NO_ACTIVE_LEASE" } });

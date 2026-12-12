@@ -233,11 +233,18 @@ export function isStatusBar(e: { label?: string; identifier?: string; depth?: nu
   return (e.identifier ?? "").startsWith("com.android.systemui:") || ((e.depth ?? 0) === 0 && / notification: /.test(e.label ?? ""));
 }
 
+export type FingerprintElement = { role: string; label?: string; value?: string; identifier?: string; states?: string[]; depth?: number };
+
+/** One element's content without its position; the baseline comparison of a scenario run uses it too. */
+export function elementFingerprint(e: FingerprintElement): string {
+  return [e.role, e.label ?? "", e.value ?? "", e.identifier ?? "", (e.states ?? []).join(",")].join("|");
+}
+
 /** The screen's content without positions (see SimlockProvider's stable wait). */
-function fingerprintOf(elements: Array<{ role: string; label?: string; value?: string; identifier?: string; states?: string[]; depth?: number }>): string {
+function fingerprintOf(elements: FingerprintElement[]): string {
   return elements
     .filter((e) => !isStatusBar(e))
-    .map((e) => [e.role, e.label ?? "", e.value ?? "", e.identifier ?? "", (e.states ?? []).join(",")].join("|"))
+    .map(elementFingerprint)
     .join("\n");
 }
 

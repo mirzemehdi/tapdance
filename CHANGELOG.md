@@ -21,12 +21,25 @@ file means the code exists, not that it has been tested on every platform.
   judged). They are in `report.json` (`checks`), `report.md` and the output of `tapdance run`. Only
   what the run added counts: crashes and fault lines are read before the first step and after the
   last. A check that cannot decide is `unsure`. Unit-tested only; not yet run on a device.
+- `tapdance run --out <folder>` writes the report and the evidence to a folder you name, and
+  `tapdance run --baseline <folder>` compares the UI tree of each checkpoint with the checkpoint of
+  the same name in an earlier run's folder: role, label, value, id and states of each element, not
+  positions, order or pixels. Added, removed or changed elements fail the run and are listed in the
+  output, in `report.md` and in `step-NN-diff.json`. MCP `run_scenario` takes `out` and `baseline`;
+  SDK `runScenario` takes `baseline`. Unit-tested only; not yet run on a device.
+- `report.json` has a `verdict`: one criterion per step, per check and per compared checkpoint with
+  `pass`, `fail` or `unsure`, a reason and file paths. `verdict.status` is `fail` if any criterion
+  fails, otherwise `unsure` if any is unsure, otherwise `pass`.
 
 ### Changed
 
 - A scenario run whose steps all pass now ends as FAIL when one of the checks above fails. No option
   switches the checks off, and `continue_on_failure` does not apply to them. Every run makes a few
   more device reads, before the first step and after the last.
+- `tapdance run` ends with PASS, FAIL or UNSURE, and `report.md` is headed by the same word. A run
+  where nothing failed and something could not be decided now says UNSURE where it said PASS: a
+  scenario without a `checkpoint` step, or one that names no app. The exit code is still 0, and
+  `status` in `report.json` is still `pass`.
 
 ## [0.6.2] - 2026-12-12
 

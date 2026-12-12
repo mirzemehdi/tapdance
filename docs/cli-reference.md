@@ -613,24 +613,30 @@ Lists this session's screenshots, recordings and logs with their paths, from the
 ### `run`
 
 ```text
-tapdance run <file> [--keep-lease] [--continue-on-failure]
+tapdance run <file> [--keep-lease] [--continue-on-failure] [--out <folder>] [--baseline <folder>]
 ```
 
 Replays a scenario file (YAML or JSON; format in [scenarios.md](scenarios.md), and a short example
 and the step types in `tapdance run --help`) on this session's
-device and prints one line per step (✓/✗, name, milliseconds), then PASS or FAIL and the path of
-`report.md`. If the session holds no device and the scenario has a `device:` block, that device is
+device and prints one line per step (✓/✗, name, milliseconds), then PASS, FAIL or UNSURE and the path
+of `report.md`. If the session holds no device and the scenario has a `device:` block, that device is
 leased for the run and released at the end; `--keep-lease` keeps it and renews it in the background.
 On Tapdance Cloud that lease waits up to 10 minutes for the machine to be created or started.
 A failed step gets a screenshot and the full UI tree in the run's evidence folder
-(`<artifacts>/<session>/runs/<time>-<name>/`, listed by `tapdance artifacts`) and stops the run;
+(`<artifacts>/<session>/runs/<time>-<name>/`, or the folder `--out` names; listed by
+`tapdance artifacts`) and stops the run;
 `--continue-on-failure` runs every step anyway. A `checkpoint` step saves the screenshot, the UI tree
 and the accessibility audit of a screen the run reached. After the last step every run makes four
 checks (`crashes`, `fault_logs`, `accessibility`, `frames`; see [scenarios.md](scenarios.md)) and
 prints one line for each; a failed check makes the run FAIL even when every step passed, and
-`--continue-on-failure` does not change that. With `--json` the full report goes to stdout and the
-step lines to stderr. Exit code 0 on PASS, 12 on FAIL, 2 for an invalid scenario file, and the usual
-codes when the run cannot start (3 when there is no device and nothing to lease).
+`--continue-on-failure` does not change that. `--baseline <folder>` compares the UI tree of each
+checkpoint with the checkpoint of the same name in an earlier run's folder and prints one line per
+checkpoint; added, removed or changed elements make the run FAIL. UNSURE means nothing failed and
+something could not be decided (no app named, no checkpoint, a checkpoint the baseline lacks). With
+`--json` the full report goes to stdout (its `verdict` lists every step, check and compared
+checkpoint) and the step lines to stderr. Exit code 0 on PASS and on UNSURE, 12 on FAIL, 2 for an
+invalid scenario file or a baseline folder without a run, and the usual codes when the run cannot
+start (3 when there is no device and nothing to lease).
 
 ## People
 
@@ -2328,12 +2334,16 @@ Options:
 Usage: tapdance run [options] <file>
 
 Replay a scenario file (.yaml or .json) on this session's device and report
-PASS/FAIL with evidence
+PASS, FAIL or UNSURE with evidence
 
 Options:
   --keep-lease           keep a device the scenario leased instead of releasing
                          it at the end
   --continue-on-failure  run every step even after one fails
+  --out <folder>         write the report and the evidence to this folder
+                         instead of the session's artifacts
+  --baseline <folder>    compare each checkpoint's UI tree with the same
+                         checkpoint of an earlier run (its --out folder)
   -h, --help             display help for command
 
 A scenario file is YAML or JSON, for example:
