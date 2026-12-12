@@ -20,7 +20,7 @@ export function registerRunCommand(program: Command, globals: () => GlobalOption
     .option("--keep-lease", "keep a device the scenario leased instead of releasing it at the end")
     .option("--continue-on-failure", "run every step even after one fails")
     .option("--out <folder>", "write the report and the evidence to this folder instead of the session's artifacts")
-    .option("--baseline <folder>", "compare each checkpoint's UI tree with the same checkpoint of an earlier run (its --out folder)")
+    .option("--baseline <folder>", "compare each checkpoint's UI tree and screenshot with the same checkpoint of an earlier run (its --out folder)")
     // The docs folder is not in the npm package, so the format is shown here. cli.test.ts parses the example.
     .addHelpText(
       "after",

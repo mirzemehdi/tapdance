@@ -630,8 +630,9 @@ and the accessibility audit of a screen the run reached. After the last step eve
 checks (`crashes`, `fault_logs`, `accessibility`, `frames`; see [scenarios.md](scenarios.md)) and
 prints one line for each; a failed check makes the run FAIL even when every step passed, and
 `--continue-on-failure` does not change that. `--baseline <folder>` compares the UI tree of each
-checkpoint with the checkpoint of the same name in an earlier run's folder and prints one line per
-checkpoint; added, removed or changed elements make the run FAIL. UNSURE means nothing failed and
+checkpoint, and when the trees are equal its screenshot, with the checkpoint of the same name in an
+earlier run's folder and prints one line per checkpoint; added, removed or changed elements, or a
+screenshot that differs, make the run FAIL. UNSURE means nothing failed and
 something could not be decided (no app named, no checkpoint, a checkpoint the baseline lacks). With
 `--json` the full report goes to stdout (its `verdict` lists every step, check and compared
 checkpoint) and the step lines to stderr. Exit code 0 on PASS and on UNSURE, 12 on FAIL, 2 for an
@@ -2344,8 +2345,9 @@ Options:
   --continue-on-failure  run every step even after one fails
   --out <folder>         write the report and the evidence to this folder
                          instead of the session's artifacts
-  --baseline <folder>    compare each checkpoint's UI tree with the same
-                         checkpoint of an earlier run (its --out folder)
+  --baseline <folder>    compare each checkpoint's UI tree and screenshot with
+                         the same checkpoint of an earlier run (its --out
+                         folder)
   -h, --help             display help for command
 
 A scenario file is YAML or JSON, for example:

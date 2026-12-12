@@ -215,6 +215,7 @@ Each run writes an evidence folder in the session's artifacts folder (`artifacts
 | `step-NN-tree.json` | At a `checkpoint` step: the UI tree without unlabelled containers. |
 | `step-NN-audit.json` | At a `checkpoint` step: the accessibility audit of that screen (the report of `tapdance ui audit`). |
 | `step-NN-diff.json` | With `--baseline`, at a `checkpoint` step whose UI tree differs from the baseline's: the added, removed and changed elements. |
+| `step-NN-diff.png` | With `--baseline`, at a `checkpoint` step whose UI tree is the same and whose screenshot differs: this run's screenshot in grey with the changed pixels in red. |
 | `recording.mp4` | A `start_recording` step's video. |
 
 Every file is also recorded in the session's artifact manifest, so `tapdance artifacts` (MCP:
@@ -316,30 +317,48 @@ tapdance run signin.scenario.yaml --out runs/after --baseline runs/before
 ```
 
 With `--baseline <folder>`, each `checkpoint` step that passed is compared with the checkpoint of the
-same name in that folder (its `report.json` and `step-NN-tree.json` files). The folder can be moved
-or committed: the files are looked up by name inside it.
+same name in that folder (its `report.json`, `step-NN-tree.json` and `step-NN-checkpoint.png` files).
+The folder can be moved or committed: the files are looked up by name inside it.
 
-What is compared is the saved UI tree: each element's role, label, value, id and states. Where an
-element sits, its size and the order of the elements are not compared, and neither are pixels; a
-colour or a layout that changed with the same elements compares as equal. Android's status bar
-(clock, battery, notification icons) is left out.
+The comparison has two parts.
+
+1. **The UI tree.** Each element's role, label, value, id and states. Where an element sits, its size
+   and the order of the elements are not compared. Android's status bar (clock, battery, notification
+   icons) is left out.
+2. **The screenshot,** only when the trees are equal. A pixel counts as changed when one of its
+   colour channels differs by more than 32 of 255, and the checkpoint fails when more than 0.020 % of
+   the compared pixels changed. The status bar is not compared: on Android the rows above the bottom
+   of the status-bar elements, on iOS the top 62 points of the screen. This catches what the tree
+   cannot see: a colour, a layout that moved, text drawn in its background colour.
 
 | Result | When |
 | --- | --- |
-| `pass` | The same elements as the baseline. |
-| `fail` | Elements were added, removed or changed. The run is FAIL even when every step and check passed. |
-| `unsure` | The baseline has no checkpoint with this name, a tree file could not be read, or the baseline has a checkpoint this run did not take. |
+| `pass` | The same elements as the baseline, and the same screenshot. |
+| `fail` | Elements were added, removed or changed, or the elements are the same and the screenshot differs. The run is FAIL even when every step and check passed. |
+| `unsure` | The baseline has no checkpoint with this name, a tree file could not be read, the baseline has a checkpoint this run did not take, or the trees are equal and the screenshots could not be compared (one is missing or unreadable, or their sizes differ). |
 
-A failed comparison lists the differences in the output, in `report.md` and in `step-NN-diff.json`:
+A failed comparison lists the differences in the output and in `report.md`. Changed elements are also
+in `step-NN-diff.json`:
 
 ```text
 ✗ checkpoint "signed in": The UI tree differs from the baseline: 1 changed
      changed: text (id result): label "Welcome, ada@example.com" → "Welcome, bob@example.com"
 ```
 
+A changed screenshot is drawn in `step-NN-diff.png`, this run's screenshot in grey with the changed
+pixels in red:
+
+```text
+✗ checkpoint "signed in": The UI tree is the same as the baseline but the screenshot differs: 3.412 % of the pixels (limit 0.020 %); the changed pixels are red in the last file
+```
+
+The two numbers (32 of 255, 0.020 %) and the iOS strip are fixed, and they have not been tuned on a
+device yet. Take both runs on the same device model: screenshots of different sizes are not compared.
+
 An element that is gone and one that is new count as one changed element when they have the same
-role and id, or the same role and label. A screen that shows the time, a counter or other content that
-differs on every run will differ from its baseline; take the checkpoint on a screen that holds still.
+role and id, or the same role and label. A screen that shows the time, a counter, an animation, a
+blinking text cursor or other content that differs on every run will differ from its baseline; take
+the checkpoint on a screen that holds still.
 The run's own folder cannot be its baseline.
 
 ## The verdict

@@ -24,9 +24,14 @@ file means the code exists, not that it has been tested on every platform.
 - `tapdance run --out <folder>` writes the report and the evidence to a folder you name, and
   `tapdance run --baseline <folder>` compares the UI tree of each checkpoint with the checkpoint of
   the same name in an earlier run's folder: role, label, value, id and states of each element, not
-  positions, order or pixels. Added, removed or changed elements fail the run and are listed in the
+  positions or order. Added, removed or changed elements fail the run and are listed in the
   output, in `report.md` and in `step-NN-diff.json`. MCP `run_scenario` takes `out` and `baseline`;
   SDK `runScenario` takes `baseline`. Unit-tested only; not yet run on a device.
+- With `--baseline`, a checkpoint whose UI tree is the same as the baseline's also has its screenshot
+  compared. A pixel counts as changed when one colour channel differs by more than 32 of 255; more
+  than 0.020 % changed pixels fail the run, and `step-NN-diff.png` shows them in red. The status bar
+  is left out (iOS: the top 62 points). Screenshots of different sizes are `unsure`. Unit-tested
+  only; the limits are not tuned on a device yet.
 - `report.json` has a `verdict`: one criterion per step, per check and per compared checkpoint with
   `pass`, `fail` or `unsure`, a reason and file paths. `verdict.status` is `fail` if any criterion
   fails, otherwise `unsure` if any is unsure, otherwise `pass`.
