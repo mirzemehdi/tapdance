@@ -10,6 +10,29 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+Fixes from the third run of the deployed Tapdance Cloud service. Unit-tested only; none has run on a
+device yet. Simlock (0.6.0), agent-device (0.21.36 with its patches), the worker guard and
+`scripts/host-setup.sh` are unchanged.
+
+### Changed
+
+- The warning of `tapdance ui tap` with a ref that has no `~s…` suffix now says that such a ref is
+  accepted only right after an inspect and is not checked against the screen it came from.
+
+### Fixed
+
+- The refs in the list of changes of a tap with `--settle-ms` were still refused by the next tap
+  ("minted from a superseded snapshot generation"). They were compared with a read of the whole
+  screen, which numbers the elements differently from the list. After the settle, the tap now reads
+  the interactive elements once more, as `ui inspect` does, and pins the refs to that read. The rule
+  is the same: a ref is pinned when that read has exactly one element with that role and label and it
+  has that ref.
+- A ref without its `~s…` suffix, used after a tap that listed changes, failed with `DEVICE_ERROR`
+  and a fix that named the ref of another element. It now fails with `ELEMENT_NOT_FOUND` and the fix
+  to inspect again, like any other stale ref.
+- `tapdance artifacts` showed the size of the first part next to a recording in several parts. It now
+  shows the size of all its parts together.
+
 ## [0.6.1] - 2026-12-11
 
 Fixes from the second run of the deployed Tapdance Cloud service. Unit-tested only; none has run on a

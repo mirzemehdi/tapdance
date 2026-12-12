@@ -121,7 +121,7 @@ platform and answers; a host that is down is skipped fast; `--target` picks one.
 | `FORBIDDEN` "… is outside the project directory" (MCP) | `install_app` and `execute_tool` `cwd` are confined to the server's working directory. | Build inside the project, or add the folder to `TAPDANCE_ALLOWED_ROOTS` in the MCP server's environment. |
 | `USAGE` "… is not a valid app id" | Package or bundle id has invalid characters. | Use e.g. `com.example.app`. |
 | `ELEMENT_NOT_FOUND` | No element matches the target, or the ref is stale. | `tapdance ui inspect` (MCP: `inspect_screen`) and target by ref or exact label. |
-| `ELEMENT_NOT_FOUND` "The screen changed since that inspect_screen" | The ref (`@e7~s3`) came from an older snapshot. | Inspect again and use the new ref. |
+| `ELEMENT_NOT_FOUND` "The screen changed since that inspect_screen" | The ref (`@e7~s3`) came from an older snapshot, or a ref without its suffix (`@e7`) was used when the last command was not an inspect. | Inspect again and use the new ref. |
 | `APP_NOT_INSTALLED` | The app is not installed on this device, or (iOS) it has no data container on the simulator. | Install it first (`tapdance app install`, MCP `install_app`); `tapdance app list` (MCP `list_apps`) shows what is installed. |
 | `ELEMENT_NOT_FOUND` "No text field has focus" | `type` without a target and nothing focused. | Pass a field (`--ref`, `--text`, `--id`; MCP `into_ref` …). |
 | `USAGE` "Name one target, not 2 …" / "Name a target: …" | `tap`/`type` need exactly one of text, id, ref, selector, or x and y. | Give exactly one. |
