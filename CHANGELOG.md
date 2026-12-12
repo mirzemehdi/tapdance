@@ -10,6 +10,8 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-12
+
 Fixes from the third run of the deployed Tapdance Cloud service. Unit-tested only; none has run on a
 device yet. Simlock (0.6.0), agent-device (0.21.36 with its patches), the worker guard and
 `scripts/host-setup.sh` are unchanged.

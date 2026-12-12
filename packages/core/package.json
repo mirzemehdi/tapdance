@@ -1,6 +1,6 @@
 {
   "name": "@tapdance/core",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Tapdance core contracts: provider interface, config, sessions, artifacts, errors.",
   "license": "MIT",
   "type": "module",
