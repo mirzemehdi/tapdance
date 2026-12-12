@@ -582,13 +582,15 @@ export const TOOLS: ToolDefinition[] = [
     name: "run_scenario",
     title: "Run a scenario",
     description:
-      "Replay a saved scenario on this session's device and return a PASS/FAIL report. A scenario is YAML or JSON: name, optional device (leased when the session holds none) and app, and steps named like these tools with the same arguments (launch_app, clear_app_data, type_text, tap, swipe, press_key, wait_for, handle_alert, take_screenshot, start_recording, stop_recording) plus sleep, expect_visible, expect_not_visible, expect_app and checkpoint (name: saves the screenshot, UI tree and accessibility audit of a screen the run reached). A failed step gets a screenshot and the UI tree in the evidence folder, and later steps are skipped unless continue_on_failure. Give path (a file inside the project) or scenario (the same shape inline). A device the scenario leased is released at the end unless keep_lease. After the last step every run checks for crashes and fault-level log lines of the app, accessibility errors at the checkpoints and frame data (checks[]: pass, fail, unsure or info); a failed check fails the run even when every step passed, and no option switches the checks off. A FAIL is an answer, not an error: read steps[].error, checks[] and the evidence paths.",
+      "Replay a saved scenario on this session's device and return a PASS/FAIL report. A scenario is YAML or JSON: name, optional device (leased when the session holds none) and app, and steps named like these tools with the same arguments (launch_app, clear_app_data, type_text, tap, swipe, press_key, wait_for, handle_alert, take_screenshot, start_recording, stop_recording) plus sleep, expect_visible, expect_not_visible, expect_app and checkpoint (name: saves the screenshot, UI tree and accessibility audit of a screen the run reached). A failed step gets a screenshot and the UI tree in the evidence folder, and later steps are skipped unless continue_on_failure. Give path (a file inside the project) or scenario (the same shape inline). A device the scenario leased is released at the end unless keep_lease. After the last step every run checks for crashes and fault-level log lines of the app, accessibility errors at the checkpoints and frame data (checks[]: pass, fail, unsure or info); a failed check fails the run even when every step passed, and no option switches the checks off. out writes the run to a folder you name; baseline (the folder of an earlier run) compares each checkpoint's UI tree with that run's checkpoint of the same name, and a difference fails the run. verdict is the run in one list: a line per step, per check and per compared checkpoint with pass, fail or unsure, a reason and file paths; verdict.status is unsure when nothing failed but something could not be decided (no checkpoint, no app named, a checkpoint the baseline lacks). A FAIL is an answer, not an error: read verdict.criteria, steps[].error, checks[] and the evidence paths.",
     input: z
       .object({
         path: z.string().min(1).max(4096).optional().describe("Scenario file (.yaml, .yml or .json) inside the project directory."),
         scenario: z.record(z.string(), z.unknown()).optional().describe('The scenario inline, in the file\'s shape: { name, device?, app?, steps: [{ tap: { text: "Sign in" } }, ...] }.'),
         continue_on_failure: z.boolean().optional().describe("Run every step even after one fails."),
         keep_lease: z.boolean().optional().describe("Keep a device the scenario leased instead of releasing it at the end."),
+        out: z.string().min(1).max(4096).optional().describe("Folder inside the project directory for the report and the evidence; default: the session's artifacts."),
+        baseline: z.string().min(1).max(4096).optional().describe("Folder of an earlier run (its out) inside the project directory to compare the checkpoints with."),
       })
       .strict(),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
@@ -603,6 +605,8 @@ export const TOOLS: ToolDefinition[] = [
         resolvePath: (p) => confinePath(resolve(baseDir, p)),
         ...(a["continue_on_failure"] ? { continueOnFailure: true } : {}),
         ...(a["keep_lease"] ? { keepLease: true } : {}),
+        ...(a["out"] !== undefined ? { artifactsDir: confinePath(a["out"] as string) } : {}),
+        ...(a["baseline"] !== undefined ? { baseline: confinePath(a["baseline"] as string) } : {}),
       });
       return json(report);
     },

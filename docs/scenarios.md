@@ -34,21 +34,32 @@ tapdance run examples/ios-demo/signin.scenario.yaml
 ✓  7 expect_visible text "Welcome, ada@example.com" 300 ms
 ✓  8 take_screenshot "signed in" 520 ms
 
-PASS iOS demo sign-in · 8 passed, 0 failed, 0 skipped · 9.7 s
+✓ check crashes: No crash report of dev.tapdance.demo during the run
+✓ check fault_logs: No fault-level log line of dev.tapdance.demo during the run
+? check accessibility: No checkpoint passed in this run, so no screen was audited; add a checkpoint step
+· check frames: Frame health is not available on iOS simulators
+
+UNSURE iOS demo sign-in · 8 passed, 0 failed, 0 skipped · 9.7 s
 device: iPhone 16 (ios 18.5)  app: dev.tapdance.demo
 report: ./tapdance-artifacts/<session>/runs/<time>-ios-demo-sign-in/report.md
 ```
 
-(The timings above are illustrative.)
+(The timings above are illustrative. This scenario has no `checkpoint` step, so no screen was audited
+and the last line says UNSURE, not PASS; see [The verdict](#the-verdict).)
 
 - `--json` prints the whole report (below) on stdout; the step lines go to stderr.
 - `--continue-on-failure` runs every step even after one fails.
 - `--keep-lease` keeps a device the scenario leased, renewed in the background, instead of releasing
   it at the end. Release it later with `tapdance device release`.
+- `--out <folder>` writes the report and the evidence to a folder you name.
+- `--baseline <folder>` compares each checkpoint with the same checkpoint of an earlier run; see
+  [Compare with a baseline run](#compare-with-a-baseline-run).
 
-Exit codes: `0` when every step passed, `12` (`SCENARIO_FAILED`) when the scenario ran and a step
-failed, `2` for an invalid scenario file, and the usual codes when the run cannot start (for example
-`3` when the session holds no device and the scenario names none to lease).
+The last line says PASS, FAIL or UNSURE. Exit codes: `0` for PASS and for UNSURE (nothing failed),
+`12` (`SCENARIO_FAILED`) when the scenario ran and a step, a check or a checkpoint's comparison
+failed, `2` for an invalid scenario file or a baseline folder that holds no run, and the usual codes
+when the run cannot start (for example `3` when the session holds no device and the scenario names
+none to lease).
 
 ## The device
 
@@ -191,7 +202,7 @@ with `clear_app_data`. On iOS the keychain is shared by every app and there is n
 ## The report and evidence
 
 Each run writes an evidence folder in the session's artifacts folder (`artifacts.directory`, by default
-`./tapdance-artifacts`), at `<session>/runs/<time>-<scenario name>/`:
+`./tapdance-artifacts`), at `<session>/runs/<time>-<scenario name>/`, or the folder `--out` names:
 
 | File | What |
 | --- | --- |
@@ -203,6 +214,7 @@ Each run writes an evidence folder in the session's artifacts folder (`artifacts
 | `step-NN-checkpoint.png` | The screen at a `checkpoint` step. |
 | `step-NN-tree.json` | At a `checkpoint` step: the UI tree without unlabelled containers. |
 | `step-NN-audit.json` | At a `checkpoint` step: the accessibility audit of that screen (the report of `tapdance ui audit`). |
+| `step-NN-diff.json` | With `--baseline`, at a `checkpoint` step whose UI tree differs from the baseline's: the added, removed and changed elements. |
 | `recording.mp4` | A `start_recording` step's video. |
 
 Every file is also recorded in the session's artifact manifest, so `tapdance artifacts` (MCP:
@@ -231,11 +243,13 @@ Every file is also recorded in the session's artifact manifest, so `tapdance art
       "evidence": { "screenshot": "…/step-07-failure.png", "tree": "…/step-07-tree.json" } },
     { "index": 8, "name": "take_screenshot \"signed in\"", "action": "take_screenshot", "status": "skipped", "durationMs": 0 }
   ],
+  "checks": [ … ],
+  "verdict": { "status": "fail", "criteria": [ … ] },
   "evidenceDir": "…", "reportPath": "…/report.json", "summaryPath": "…/report.md"
 }
 ```
 
-(Shortened: `steps` lists every step.) `index` counts from 1, and an `app.path` install is step 1.
+(Shortened: `steps` lists every step; `checks` and `verdict` are described below.) `index` counts from 1, and an `app.path` install is step 1.
 A step that failed has `error.code`: `ASSERTION_FAILED` when an expectation did not hold, or the
 Tapdance error code of the call that failed (`ELEMENT_NOT_FOUND`, `TIMEOUT`, `LEASE_LOST`, …). After
 `LEASE_LOST` the remaining steps are skipped even with `continue_on_failure`. `git` is present when
@@ -291,6 +305,69 @@ end of `tapdance run`:
 `details` holds at most 30 lines; `files` has the full data. The two reads before the first step and
 the reads after the last add device calls to every run; on iOS each log read can take seconds.
 
+## Compare with a baseline run
+
+A checkpoint says "the run reached this screen". A baseline says what that screen held last time.
+Unit-tested only; not yet run on a device.
+
+```bash
+tapdance run signin.scenario.yaml --out runs/before          # the build you trust
+tapdance run signin.scenario.yaml --out runs/after --baseline runs/before
+```
+
+With `--baseline <folder>`, each `checkpoint` step that passed is compared with the checkpoint of the
+same name in that folder (its `report.json` and `step-NN-tree.json` files). The folder can be moved
+or committed: the files are looked up by name inside it.
+
+What is compared is the saved UI tree: each element's role, label, value, id and states. Where an
+element sits, its size and the order of the elements are not compared, and neither are pixels; a
+colour or a layout that changed with the same elements compares as equal. Android's status bar
+(clock, battery, notification icons) is left out.
+
+| Result | When |
+| --- | --- |
+| `pass` | The same elements as the baseline. |
+| `fail` | Elements were added, removed or changed. The run is FAIL even when every step and check passed. |
+| `unsure` | The baseline has no checkpoint with this name, a tree file could not be read, or the baseline has a checkpoint this run did not take. |
+
+A failed comparison lists the differences in the output, in `report.md` and in `step-NN-diff.json`:
+
+```text
+✗ checkpoint "signed in": The UI tree differs from the baseline: 1 changed
+     changed: text (id result): label "Welcome, ada@example.com" → "Welcome, bob@example.com"
+```
+
+An element that is gone and one that is new count as one changed element when they have the same
+role and id, or the same role and label. A screen that shows the time, a counter or other content that
+differs on every run will differ from its baseline; take the checkpoint on a screen that holds still.
+The run's own folder cannot be its baseline.
+
+## The verdict
+
+`report.json` has a `verdict`: the run in one list, with file paths and no images.
+
+```json
+"verdict": {
+  "status": "fail",
+  "criteria": [
+    { "kind": "step", "name": "6. tap text \"Sign in\"", "status": "pass", "reason": "Passed" },
+    { "kind": "step", "name": "7. checkpoint \"signed in\"", "status": "pass", "reason": "Passed", "files": ["…/step-07-checkpoint.png", "…/step-07-tree.json", "…/step-07-audit.json"] },
+    { "kind": "check", "name": "crashes", "status": "pass", "reason": "No crash of dev.tapdance.demo during the run" },
+    { "kind": "checkpoint", "name": "signed in", "status": "fail", "reason": "The UI tree differs from the baseline: 1 changed", "details": ["changed: …"], "files": ["…/step-07-tree.json", "…/before/step-07-tree.json", "…/step-07-diff.json"] }
+  ]
+}
+```
+
+There is one criterion per step, one per check (a check that is only reported, `info`, is left out)
+and, with a baseline, one per checkpoint. Each is `pass`, `fail` or `unsure`. A skipped step is
+`unsure`. `verdict.status` is `fail` if any criterion fails, otherwise `unsure` if any is unsure,
+otherwise `pass`.
+
+UNSURE means nothing failed and something could not be decided, so the run is not proof: the scenario
+names no app, no `checkpoint` step passed, or the baseline lacks a checkpoint. The report's `status`
+stays `pass` or `fail` and matches the exit code; `verdict.status` is the one that also says
+`unsure`. `report.md` is headed by the verdict.
+
 ## From the SDK
 
 ```ts
@@ -301,6 +378,9 @@ const scenario = await loadScenario("examples/android-demo/signin.scenario.yaml"
 const report = await runScenario(tapdance, scenario, { file: "examples/android-demo/signin.scenario.yaml", onStep: (s) => console.log(s.status, s.name) });
 console.log(report.status, report.summaryPath);
 ```
+
+`runScenario` takes `artifactsDir` (the folder `--out` names) and `baseline` (the folder
+`--baseline` names).
 
 `parseScenario(text, { filename })` and `validateScenario(object)` check a scenario without running
 it. `scenarioFromToolCalls(calls)` turns a list of MCP tool calls (`{ tool, arguments, isError? }`) into

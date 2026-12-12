@@ -28,6 +28,7 @@ export {
   type RunScenarioOptions,
   type RecordedToolCall,
 } from "./scenario.js";
+export { type Verdict, type VerdictStatus, type Criterion } from "./baseline.js";
 export * from "@tapdance/core";
 export { TOOLS as TOOL_REGISTRY, findTool, runTool, toolStatus, locate, type ToolSpec, type ToolRun, type ToolStatus } from "./tools.js";
 export { isPrivateHost, TESTED_SIMLOCK_VERSION, readLocalProfile, defaultProfilePath, deviceCommands, withInstallHintFor, type SimlockConnection, type DeviceCommand } from "@tapdance/provider-simlock";

@@ -20,6 +20,7 @@ import {
   type WaitCondition,
 } from "@tapdance/core";
 import { auditScreen } from "./audit.js";
+import { buildVerdict, compareCheckpoints, loadBaseline, type Verdict } from "./baseline.js";
 import { checksBefore, runChecks, type CheckResult, type CheckpointAudit } from "./checks.js";
 import { renewIfDue } from "./keepalive.js";
 import { leaseCommand, type Tapdance } from "./tapdance.js";
@@ -260,6 +261,7 @@ export interface StepReport {
 export interface ScenarioReport {
   scenario: string;
   file?: string;
+  /** fail when a step, a check or a checkpoint's comparison with the baseline failed; `verdict.status` also says unsure. */
   status: "pass" | "fail";
   startedAt: string;
   finishedAt: string;
@@ -276,6 +278,10 @@ export interface ScenarioReport {
   steps: StepReport[];
   /** The checks every run makes after its last step; a failed one fails the run even when every step passed. */
   checks: CheckResult[];
+  /** The folder of the earlier run the checkpoints were compared with. */
+  baseline?: string;
+  /** The run in one list: a line per step, per check and, with a baseline, per checkpoint. */
+  verdict: Verdict;
   evidenceDir: string;
   reportPath: string;
   summaryPath: string;
@@ -284,6 +290,8 @@ export interface ScenarioReport {
 export interface RunScenarioOptions {
   /** The evidence folder; default `<session artifacts>/runs/<time>-<scenario name>`. */
   artifactsDir?: string;
+  /** The evidence folder of an earlier run: each checkpoint's UI tree is compared with that run's checkpoint of the same name. */
+  baseline?: string;
   /** Called after each step, including skipped ones. */
   onStep?: (step: StepReport) => void;
   /** Keep going after a failed step (as if every step had continue_on_failure). */
@@ -583,6 +591,11 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
   const started = Date.now();
   const startedAt = new Date(started).toISOString();
   const baseDir = options.file ? dirname(resolve(options.file)) : process.cwd();
+  // Read before a device is leased: a folder that holds no run stops here.
+  const baseline = options.baseline !== undefined ? await loadBaseline(options.baseline) : undefined;
+  if (baseline && options.artifactsDir !== undefined && resolve(options.artifactsDir) === baseline.dir) {
+    throw new TapdanceError("USAGE", `The run cannot be written to its own baseline folder ${baseline.dir}`, { hint: "Name another folder for this run, or the baseline would be overwritten." });
+  }
   let leased = false;
   // A device the session already holds is used as it is; `device` only says what to lease when there is none.
   if (scenario.device && (await tapdance.current()) === undefined) {
@@ -687,10 +700,12 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
   const git = await gitInfo(baseDir);
   const appId = ctx.appId;
   const failed = reports.filter((s) => s.status === "fail").length;
+  const compared = baseline ? await compareCheckpoints(baseline, reports, dir) : [];
+  const verdict = buildVerdict(reports, checks, compared);
   const report: ScenarioReport = redactObject({
     scenario: scenario.name,
     ...(options.file ? { file: resolve(options.file) } : {}),
-    status: failed > 0 || checks.some((c) => c.status === "fail") ? "fail" : "pass",
+    status: verdict.status === "fail" ? "fail" : "pass",
     startedAt,
     finishedAt: new Date().toISOString(),
     durationMs: Date.now() - started,
@@ -710,6 +725,8 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
     summary: { passed: reports.filter((s) => s.status === "pass").length, failed, skipped: reports.filter((s) => s.status === "skipped").length },
     steps: reports,
     checks,
+    ...(baseline ? { baseline: baseline.dir } : {}),
+    verdict,
     evidenceDir: dir,
     reportPath: join(dir, "report.json"),
     summaryPath: join(dir, "report.md"),
@@ -720,6 +737,7 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
   const base = { kind: "other" as const, sessionId: tapdance.sessionId, leaseId: h.leaseId };
   await tapdance.artifacts.record({ ...base, path: report.reportPath, note: `scenario "${scenario.name}" ${report.status.toUpperCase()}: report.json` });
   await tapdance.artifacts.record({ ...base, path: report.summaryPath, note: `scenario "${scenario.name}" ${report.status.toUpperCase()}: report.md` });
+  for (const c of compared.filter((x) => x.status === "fail")) await tapdance.artifacts.record({ ...base, path: c.files!.at(-1)!, note: `differences from the baseline at checkpoint: ${c.name}` });
   return report;
 }
 
@@ -728,7 +746,7 @@ export function renderScenarioMarkdown(r: ScenarioReport): string {
   const rel = (p: string) => (p.startsWith(`${r.evidenceDir}/`) ? p.slice(r.evidenceDir.length + 1) : p);
   const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
   const lines = [
-    `# ${r.scenario}: ${r.status.toUpperCase()}`,
+    `# ${r.scenario}: ${r.verdict.status.toUpperCase()}`,
     "",
     `- Device: ${r.device.model}, ${r.device.platform === "ios" ? "iOS" : "Android"} ${r.device.osVersion} (${r.device.location}${r.device.worker ? `, worker ${r.device.worker}` : ""}), lease ${r.device.leaseId}`,
     ...(r.app ? [`- App: ${r.app.id}${r.app.version ? ` ${r.app.version}` : ""}`] : []),
@@ -746,6 +764,11 @@ export function renderScenarioMarkdown(r: ScenarioReport): string {
   ];
   lines.push("", "## Checks", "", "| Check | Result | What |", "| --- | --- | --- |", ...r.checks.map((c) => `| ${c.id} | ${c.status.toUpperCase()} | ${cell(c.summary)} |`));
   for (const c of r.checks.filter((x) => x.status === "fail")) lines.push("", `${c.id}:`, "", ...(c.details ?? []).map((d) => `- ${cell(d)}`));
+  const compared = r.verdict.criteria.filter((c) => c.kind === "checkpoint");
+  if (r.baseline) {
+    lines.push("", "## Baseline", "", `Each checkpoint's UI tree compared with the run in \`${r.baseline}\`.`, "", "| Checkpoint | Result | What |", "| --- | --- | --- |", ...compared.map((c) => `| ${cell(c.name)} | ${c.status.toUpperCase()} | ${cell(c.reason)} |`));
+    for (const c of compared.filter((x) => x.status === "fail")) lines.push("", `${c.name}:`, "", ...(c.details ?? []).map((d) => `- ${cell(d)}`));
+  }
   const failures = r.steps.filter((s) => s.status === "fail");
   if (failures.length) {
     lines.push("", "## Failures", "");

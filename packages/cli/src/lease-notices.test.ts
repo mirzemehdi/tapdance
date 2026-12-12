@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -101,6 +102,43 @@ describe("lease notices in CLI output (field run 2d; MOCKED provider)", () => {
       vi.doUnmock("./context.js");
     }
     expect(lease.mock.calls[0]![0]).toMatchObject({ platform: "android", machineWaitSeconds: 600 });
+    await t.close();
+  });
+
+  // MOCKED: FakeProvider, and the CLI's `run` wrapper replaced so the command's action gets this test's session.
+  it("tapdance run --out writes the run to that folder, --baseline compares with it, and an unsure verdict prints UNSURE with exit 0", async () => {
+    const home = await mkdtemp(join(tmpdir(), "td-run-"));
+    const cwd = await mkdtemp(join(tmpdir(), "td-run-proj-"));
+    const t = await Tapdance.create({ cwd, env: { TAPDANCE_HOME: home }, session: { id: "run-out", source: "test" }, provider: new FakeProvider() });
+    const file = join(cwd, "x.scenario.json");
+    await writeFile(file, JSON.stringify({ name: "x", device: { platform: "android" }, steps: [{ checkpoint: { name: "home" } }] }));
+    // The test above left commands-run.js loaded with its own session; load it again with this one.
+    vi.resetModules();
+    vi.doMock("./context.js", async (original) => ({
+      ...(await original<typeof import("./context.js")>()),
+      run: async (_opts: unknown, body: (session: Tapdance, out: Output) => Promise<void>) => body(t, new Output(false, true)),
+    }));
+    const printed: string[] = [];
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => (printed.push(String(chunk)), true));
+    const exitBefore = process.exitCode;
+    try {
+      const { registerRunCommand } = await import("./commands-run.js");
+      const program = new Command();
+      registerRunCommand(program, () => ({}));
+      await program.parseAsync(["node", "tapdance", "run", file, "--out", join(cwd, "first")]);
+      await program.parseAsync(["node", "tapdance", "run", file, "--out", join(cwd, "second"), "--baseline", join(cwd, "first")]);
+    } finally {
+      stdout.mockRestore();
+      vi.doUnmock("./context.js");
+    }
+    expect(existsSync(join(cwd, "first", "report.json"))).toBe(true);
+    expect(JSON.parse(readFileSync(join(cwd, "second", "report.json"), "utf8"))).toMatchObject({ baseline: join(cwd, "first"), verdict: { status: "unsure" } });
+    const text = printed.join("");
+    expect(text).toContain('checkpoint "home": The same UI tree as the baseline');
+    // The scenario names no app, so the crash check cannot decide: nothing failed, and it is not a pass.
+    expect(text).toMatch(/UNSURE.* x /);
+    expect(text).not.toMatch(/PASS|FAIL/);
+    expect(process.exitCode).toBe(exitBefore);
     await t.close();
   });
 

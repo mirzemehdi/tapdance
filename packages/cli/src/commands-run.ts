@@ -1,10 +1,11 @@
 import type { Command } from "commander";
-import { ERROR_CODES, STEP_ACTIONS, loadScenario, runScenario, type CheckStatus, type StepReport } from "@tapdance/sdk";
+import { ERROR_CODES, STEP_ACTIONS, loadScenario, runScenario, type CheckStatus, type StepReport, type VerdictStatus } from "@tapdance/sdk";
 import { run, spawnKeepalive, type GlobalOptions } from "./context.js";
 import { bold, dim, green, red, yellow } from "./output.js";
 
 const MARK: Record<StepReport["status"], string> = { pass: green("✓"), fail: red("✗"), skipped: dim("–") };
 const CHECK_MARK: Record<CheckStatus, string> = { pass: green("✓"), fail: red("✗"), unsure: yellow("?"), info: dim("·") };
+const VERDICT: Record<VerdictStatus, string> = { pass: green(bold("PASS")), fail: red(bold("FAIL")), unsure: yellow(bold("UNSURE")) };
 
 function stepLine(s: StepReport): string {
   const head = `${MARK[s.status]} ${String(s.index).padStart(2)} ${s.name} ${dim(s.status === "skipped" ? "skipped" : `${s.durationMs} ms`)}`;
@@ -15,9 +16,11 @@ function stepLine(s: StepReport): string {
 export function registerRunCommand(program: Command, globals: () => GlobalOptions): void {
   program
     .command("run <file>")
-    .description("Replay a scenario file (.yaml or .json) on this session's device and report PASS/FAIL with evidence")
+    .description("Replay a scenario file (.yaml or .json) on this session's device and report PASS, FAIL or UNSURE with evidence")
     .option("--keep-lease", "keep a device the scenario leased instead of releasing it at the end")
     .option("--continue-on-failure", "run every step even after one fails")
+    .option("--out <folder>", "write the report and the evidence to this folder instead of the session's artifacts")
+    .option("--baseline <folder>", "compare each checkpoint's UI tree with the same checkpoint of an earlier run (its --out folder)")
     // The docs folder is not in the npm package, so the format is shown here. cli.test.ts parses the example.
     .addHelpText(
       "after",
@@ -37,7 +40,7 @@ A scenario file is YAML or JSON, for example:
 Step types: ${STEP_ACTIONS.join(", ")}
 Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main/docs/scenarios.md`,
     )
-    .action(async (file: string, o: { keepLease?: boolean; continueOnFailure?: boolean }) =>
+    .action(async (file: string, o: { keepLease?: boolean; continueOnFailure?: boolean; out?: string; baseline?: string }) =>
       run(globals(), async (t, out) => {
         const scenario = await loadScenario(file);
         out.progress(`Running "${scenario.name}" (${scenario.steps.length} steps)`);
@@ -45,6 +48,8 @@ Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main
           file,
           ...(o.keepLease ? { keepLease: true } : {}),
           ...(o.continueOnFailure ? { continueOnFailure: true } : {}),
+          ...(o.out ? { artifactsDir: o.out } : {}),
+          ...(o.baseline ? { baseline: o.baseline } : {}),
           // Tapdance Cloud: a new machine takes several minutes to create, so the scenario's own lease waits for it as long as `device lease` does.
           machineWaitSeconds: 600,
           // Each step's line as it finishes: on stdout as part of the result, on stderr with --json.
@@ -60,8 +65,11 @@ Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main
           [
             "",
             ...report.checks.map((c) => `${CHECK_MARK[c.status]} check ${c.id}: ${c.status === "fail" ? red(c.summary) : dim(c.summary)}`),
+            ...report.verdict.criteria
+              .filter((c) => c.kind === "checkpoint")
+              .flatMap((c) => [`${CHECK_MARK[c.status]} checkpoint "${c.name}": ${c.status === "fail" ? red(c.reason) : dim(c.reason)}`, ...(c.details ?? []).map((d) => `     ${d}`)]),
             "",
-            `${report.status === "pass" ? green(bold("PASS")) : red(bold("FAIL"))} ${report.scenario} ${dim(`· ${report.summary.passed} passed, ${report.summary.failed} failed, ${report.summary.skipped} skipped · ${(report.durationMs / 1000).toFixed(1)} s`)}`,
+            `${VERDICT[report.verdict.status]} ${report.scenario} ${dim(`· ${report.summary.passed} passed, ${report.summary.failed} failed, ${report.summary.skipped} skipped · ${(report.durationMs / 1000).toFixed(1)} s`)}`,
             `${dim("device:")} ${report.device.model} (${report.device.platform} ${report.device.osVersion})${report.app ? `  ${dim("app:")} ${report.app.id}` : ""}`,
             `${dim("report:")} ${report.summaryPath}`,
             ...(keepalive ? [yellow(keepalive)] : []),
