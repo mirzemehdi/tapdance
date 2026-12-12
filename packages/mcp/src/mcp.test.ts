@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Tapdance, TapdanceError, type LeaseHandle, type LeaseRequest } from "@tapdance/sdk";
 import { FakeProvider } from "@tapdance/sdk/testing";
 import { createServer } from "node:http";
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { crc32, deflateSync } from "node:zlib";
 import { SERVER_VERSION, TOOLS, createMcpServer, createProgressRouter, runHttp, startRenewal } from "./index.js";
 
 const REQUIRED = [
@@ -143,6 +144,62 @@ describe("MCP tool surface", () => {
 });
 
 describe("MCP agent flow", () => {
+  // MOCKED (a FakeProvider that writes a phone-sized PNG built here with zlib): what the tool sends, not a real screen.
+  it("take_screenshot: the inline image is scaled to a long side of 1000 px, the file keeps its size, full_size sends the original", async () => {
+    const png = (width: number, height: number, depth = 8) => {
+      const raw = Buffer.alloc((width * 3 + 1) * height);
+      for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) raw[y * (width * 3 + 1) + 1 + x * 3] = (x * y) & 0xff;
+      const chunk = (type: string, body: Buffer) => {
+        const out = Buffer.alloc(12 + body.length);
+        out.writeUInt32BE(body.length, 0);
+        out.write(type, 4, "latin1");
+        body.copy(out, 8);
+        out.writeUInt32BE(crc32(out.subarray(4, 8 + body.length)), 8 + body.length);
+        return out;
+      };
+      const header = Buffer.alloc(13);
+      header.writeUInt32BE(width, 0);
+      header.writeUInt32BE(height, 4);
+      header.set([depth, 2, 0, 0, 0], 8);
+      return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+    };
+    class PhoneProvider extends FakeProvider {
+      bytes = png(1080, 2400);
+      override async screenshot(handle: LeaseHandle, outPath: string) {
+        await super.screenshot(handle, outPath);
+        writeFileSync(outPath, this.bytes);
+        return { path: outPath, width: 1080, height: 2400 };
+      }
+    }
+    const provider = new PhoneProvider();
+    const { call } = await connect(provider);
+    await call("lease_device", { platform: "android" });
+    const sizeOf = (b: Buffer) => [b.readUInt32BE(16), b.readUInt32BE(20)];
+    const imageOf = (r: { content: Array<{ type: string; data?: string }> }) => Buffer.from(r.content.find((c) => c.type === "image")!.data!, "base64");
+
+    const shot = await call("take_screenshot");
+    expect(shot.json).toMatchObject({ image: { width: 450, height: 1000, fullWidth: 1080, fullHeight: 2400 } });
+    const file = readFileSync((shot.json["artifact"] as { path: string }).path);
+    expect(sizeOf(file)).toEqual([1080, 2400]);
+    expect(sizeOf(imageOf(shot))).toEqual([450, 1000]);
+    expect(imageOf(shot).length).toBeLessThan(file.length);
+
+    const full = await call("take_screenshot", { full_size: true });
+    expect(imageOf(full).equals(provider.bytes)).toBe(true);
+    expect(full.json).not.toHaveProperty("image");
+
+    const none = await call("take_screenshot", { include_image: false });
+    expect(none.content.some((c) => c.type === "image")).toBe(false);
+    expect(none.json).not.toHaveProperty("image");
+
+    // A PNG this code cannot scale (16 bits per channel) is sent as it is, and the result says so.
+    provider.bytes = png(1080, 2400, 16);
+    const deep = await call("take_screenshot");
+    expect(deep.isError).not.toBe(true);
+    expect(imageOf(deep).equals(provider.bytes)).toBe(true);
+    expect(deep.json).toMatchObject({ image: { note: expect.stringMatching(/full size.*16-bit/) } });
+  });
+
   // MOCKED (FakeProvider): that the two folders reach the runner and obey the project-directory rule.
   it("run_scenario: out and baseline are folders inside the project; the verdict comes back with the report", async () => {
     const { call } = await connect();

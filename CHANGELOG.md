@@ -30,6 +30,7 @@ file means the code exists, not that it has been tested on every platform.
 - `report.json` has a `verdict`: one criterion per step, per check and per compared checkpoint with
   `pass`, `fail` or `unsure`, a reason and file paths. `verdict.status` is `fail` if any criterion
   fails, otherwise `unsure` if any is unsure, otherwise `pass`.
+- MCP `take_screenshot` takes `full_size: true` to send the image at the file's full size.
 
 ### Changed
 
@@ -40,6 +41,10 @@ file means the code exists, not that it has been tested on every platform.
   where nothing failed and something could not be decided now says UNSURE where it said PASS: a
   scenario without a `checkpoint` step, or one that names no app. The exit code is still 0, and
   `status` in `report.json` is still `pass`.
+- MCP `take_screenshot` sends the inline image scaled down so its longer side is at most 1000 px (a
+  1080 × 2400 screen comes as 450 × 1000) and reports both sizes in `image`. The file on disk keeps
+  its full size. A PNG that cannot be scaled is sent at full size with a note. No new dependency: the
+  PNG code is Tapdance's own. Unit-tested only; not yet run on a real device's screenshot.
 
 ## [0.6.2] - 2026-12-12
 
