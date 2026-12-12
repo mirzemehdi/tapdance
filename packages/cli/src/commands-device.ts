@@ -970,13 +970,13 @@ export function recordingNote(r: { extra: unknown[]; capturedDurationMs?: number
   return `1 recording in ${r.extra.length + 1} parts${r.capturedDurationMs ? `, ${Math.round(r.capturedDurationMs / 1000)} s of video` : ""}`;
 }
 
-/** `artifacts` in text: the further parts of a long recording go under their recording, not in rows of their own. */
+/** `artifacts` in text: the further parts of a long recording go under their recording, not in rows of their own, and its size is that of all its parts. */
 export function artifactsText(list: ArtifactRef[]): string {
   return list
     .filter((a) => !list.some((main) => main.id === a.partOf))
     .map((a) => {
       const parts = list.filter((p) => p.partOf === a.id);
-      return [`${a.createdAt}  ${LocalArtifactStore.describe(a)}${parts.length ? `, ${parts.length + 1} parts` : ""}`, ...[a, ...parts].map((p) => `  ${dim(p.path)}`)].join("\n");
+      return [`${a.createdAt}  ${LocalArtifactStore.describe({ ...a, bytes: parts.reduce((sum, p) => sum + p.bytes, a.bytes) })}${parts.length ? `, ${parts.length + 1} parts` : ""}`, ...[a, ...parts].map((p) => `  ${dim(p.path)}`)].join("\n");
     })
     .join("\n");
 }
