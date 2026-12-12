@@ -108,17 +108,20 @@ describe("Tapdance session scoping", () => {
   });
 
   // MOCKED (FakeProvider made to count snapshots the way agent-device does): every read starts a new ref
-  // generation, and a ref of an older generation is refused.
+  // generation, and a ref of an older generation is refused. As on a device, a read of the whole tree
+  // has elements the interactive tree leaves out, so it gives the same element another number.
   describe("refs and a settled tap", () => {
     async function counting() {
       const { t, provider } = await setup();
       await t.lease({ platform: "android" });
-      const state = { generation: 0 };
+      const state = { generation: 0, wholeTree: false };
       const inspect = provider.inspect.bind(provider);
-      provider.inspect = async (handle) => {
+      provider.inspect = async (handle, options) => {
         state.generation += 1;
+        state.wholeTree = options?.interactiveOnly === false;
         const screen = await inspect(handle);
-        return { ...screen, elements: screen.elements.map((e) => ({ ...e, ref: `${e.ref}~s${state.generation}` })) };
+        const elements = state.wholeTree ? [{ ref: "@e1", role: "group" }, ...screen.elements.map((e, i) => ({ ...e, ref: `@e${i + 2}` }))] : screen.elements;
+        return { ...screen, elements: elements.map((e) => ({ ...e, ref: `${e.ref}~s${state.generation}` })) };
       };
       return { t, provider, state };
     }
@@ -150,7 +153,11 @@ describe("Tapdance session scoping", () => {
         changes: ['+ @e1~s4 [button] "Sign in"', '+ @e1~s4 [button] "Sign up"', '+ @e9~s4 [text] "Gone"', '- @e3 [text] "Old"'],
         stillOnScreen: ['@e1~s4 [button] "Sign in"', "@e1~s4 [button]"],
       });
+      const reads = state.generation;
       const result = await t.tap({ kind: "text", text: "Sign in" }, { settleMs: 100 });
+      // The last read is one of the interactive tree, whose numbering the tap's lists use: in the whole
+      // tree read before it, "Sign in" is @e2.
+      expect(state).toEqual({ generation: reads + 3, wholeTree: false });
       const now = `@e1~s${state.generation}`;
       expect(now).not.toBe("@e1~s4");
       // Another label, a ref the last read does not have, and a removed line are left as they came.

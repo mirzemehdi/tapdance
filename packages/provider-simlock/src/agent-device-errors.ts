@@ -36,7 +36,9 @@ const LEASE_GONE = /lease ended by simlock|lease is not active|no active proxy d
 // Simlock's agent-device front answers UNAUTHORIZED with these reasons when the lease itself is gone.
 const LEASE_GONE_REASONS = new Set(["LEASE_ENDED_BY_HOST", "LEASE_NOT_FOUND", "LEASE_EXPIRED", "LEASE_REVOKED"]);
 const SCOPE_REFUSED = /LEASE_SCOPE_MISMATCH|LEASE_SCOPE_REQUIRED|outside this tenant/i;
-const STALE_REF = /ref_generation_mismatch|ref_frame_expired|superseded snapshot generation|expired ref frame/i;
+const STALE_REF = /ref_generation_mismatch|ref_frame_expired|plain_ref_requires_complete_frame|superseded snapshot generation|expired ref frame|needs a complete snapshot/i;
+/** A ref without its suffix, refused after an action that listed changes. */
+const BARE_REF = /plain_ref_requires_complete_frame|needs a complete snapshot/i;
 const STALE_REF_HINT = "The screen changed since that inspect_screen; inspect again and use the new ref.";
 const HOST_INTERNAL_HINT =
   "The host failed while starting a device (often an overloaded host: an 8 GB Mac running a simulator and a warm spare). Run it again in a minute; if it keeps failing, the host's owner can check `tapdance doctor` and memory there, and on a small Mac keep no warm spare: `tapdance host warm ios=0`.";
@@ -232,6 +234,9 @@ export function fromAgentDeviceError(error: unknown, action: string): TapdanceEr
   } else if (STALE_REF.test(rawCode) || STALE_REF.test(reason) || STALE_REF.test(message)) {
     code = "ELEMENT_NOT_FOUND";
     hint = STALE_REF_HINT;
+    // agent-device's fix for a bare ref ("Retry with the exact emitted ref @e5~s9") names the element
+    // that has that number now, which is not the one the ref was read for.
+    if (BARE_REF.test(reason) || BARE_REF.test(message)) noBackendHint = true;
   } else if (rawCode !== "APP_NOT_INSTALLED" && code === "DEVICE_ERROR" && /no (matching )?element|not found|did not match|no node/i.test(message)) {
     code = "ELEMENT_NOT_FOUND";
   }

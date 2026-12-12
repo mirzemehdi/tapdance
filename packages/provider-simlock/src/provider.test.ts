@@ -315,6 +315,18 @@ describe("error mapping", () => {
     const stale = fromAgentDeviceError({ code: "COMMAND_FAILED", message: "Ref @e7 was minted from a superseded snapshot generation", details: { reason: "ref_generation_mismatch" } }, "tap @e7~s3");
     expect(stale).toMatchObject({ code: "ELEMENT_NOT_FOUND", hint: expect.stringMatching(/inspect again/) });
     expect(fromAgentDeviceError({ code: "ref_generation_mismatch", message: "stale" }, "x").code).toBe("ELEMENT_NOT_FOUND");
+    // A ref without its suffix, after a tap that listed changes. agent-device's own fix names the element
+    // that has that number now, which is another element: it is not passed on.
+    const bare = fromAgentDeviceError(
+      {
+        code: "COMMAND_FAILED",
+        message: "Ref @e5 needs a complete snapshot — the current frame only authorizes its emitted refs",
+        details: { reason: "plain_ref_requires_complete_frame", hint: "Retry with the exact emitted ref @e5~s177691." },
+      },
+      "tap @e5",
+    );
+    expect(bare).toMatchObject({ code: "ELEMENT_NOT_FOUND", hint: stale.hint });
+    expect(bare.hint).not.toContain("Retry with");
   });
 
   it("keeps the backend's hint next to Tapdance's own", () => {
@@ -1494,7 +1506,7 @@ describe("leases on a slow or just-started host (#79, #92, #94, #101, #102; MOCK
   // MOCKED agent-device client: only which taps carry the notice is under test.
   it("a tap by a ref with no snapshot suffix says that it was matched on the current screen", async () => {
     const { p, pressed } = fakeHost({ allocate: async () => granted, press: async () => ({ message: "Tapped @e3" }) });
-    const said = "@e3 has no snapshot suffix, so it was matched on the current screen. A ref as inspect prints it (@e3~s…) is refused once the screen has changed.";
+    const said = "@e3 has no snapshot suffix, so it was matched on the current screen. A ref without the suffix is accepted only right after an inspect, and is not checked against the screen it came from. Use the ref as inspect prints it (@e3~s…).";
     expect(await p.tap(androidHandle, { kind: "ref", ref: "e3" })).toMatchObject({ ok: true, message: "Tapped @e3", warning: said });
     expect((await p.tap(androidHandle, { kind: "ref", ref: "@e3" })).warning).toBe(said);
     expect((await p.tap(androidHandle, { kind: "ref", ref: "e3~s4" })).warning).toBeUndefined();
