@@ -2,7 +2,7 @@
 import { crc32, deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { TapdanceError } from "@tapdance/core";
-import { decodePng, downscalePng, encodePng, pngSize, type RgbaImage } from "./image.js";
+import { decodePng, diffPixels, downscalePng, encodePng, pngSize, type RgbaImage } from "./image.js";
 
 type Pixel = [number, number, number, number];
 
@@ -109,5 +109,19 @@ describe("PNG read, write and downscale", () => {
     expect(refused(fixturePng(2000, 10, noisy, { colorType: 3 }))).toMatch(/colour type 3/);
     expect(refused(fixturePng(2000, 10, noisy, { interlace: 1 }))).toMatch(/interlaced/);
     expect(refused(fixturePng(2000, 10, noisy).subarray(0, 60))).toMatch(/cut short|damaged/);
+  });
+
+  it("counts the pixels that differ by more than the tolerance, below the rows left out, and paints them red", () => {
+    const flat = (width: number, height: number, value: number): RgbaImage => ({ width, height, data: new Uint8Array(width * height * 4).fill(value) });
+    const before = flat(4, 4, 200);
+    const now = flat(4, 4, 200);
+    const set = (x: number, y: number, red: number) => (now.data[(y * 4 + x) * 4] = red);
+    set(0, 0, 0); // in the row left out
+    set(1, 2, 190); // within the tolerance
+    set(2, 3, 100); // changed
+    const diff = diffPixels(before, now, { skipTop: 1, tolerance: 32 });
+    expect(diff).toMatchObject({ compared: 12, changed: 1 });
+    expect([...diff.picture.data.subarray((3 * 4 + 2) * 4, (3 * 4 + 2) * 4 + 4)]).toEqual([255, 0, 64, 255]);
+    expect([...diff.picture.data.subarray(0, 4)]).not.toEqual([255, 0, 64, 255]);
   });
 });

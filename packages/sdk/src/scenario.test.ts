@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { Tapdance, TapdanceError, describeStep, loadScenario, parseScenario, runScenario, scenarioFromToolCalls, validateScenario, type DeviceOperation, type DeviceOperationResult, type LeaseHandle, type StepReport } from "./index.js";
+import { decodePng, encodePng, pngSize } from "./image.js";
 import { FakeProvider } from "./testing.js";
 
 /** FakeProvider has no device-level operations; this one records them. Still not a device. */
@@ -22,6 +23,13 @@ class FakeChecksProvider extends FakeProvider {
   logLines: string[] = [];
   reports: Array<{ name: string; bundleId: string; exception?: string; time: string }> = [];
   afterTap?: () => void;
+  /** The PNG the next screenshots hold, instead of the fake's 1×1 image. */
+  shot?: Buffer;
+  async screenshot(handle: LeaseHandle, outPath: string) {
+    const r = await super.screenshot(handle, outPath);
+    if (this.shot) await writeFile(outPath, this.shot);
+    return r;
+  }
   async tap(...args: Parameters<FakeProvider["tap"]>) {
     const r = await super.tap(...args);
     this.afterTap?.();
@@ -430,7 +438,7 @@ describe("scenario files (FakeProvider)", () => {
       provider.screen = screenOf("Welcome, ada@example.com", "10:01");
       const again = await runScenario(t, scenario, { baseline: out });
       expect(again).toMatchObject({ status: "pass", baseline: out, verdict: { status: "pass" } });
-      expect(again.verdict.criteria.at(-1)).toMatchObject({ kind: "checkpoint", name: "signed in", status: "pass", files: [again.steps[1]!.evidence!.tree] });
+      expect(again.verdict.criteria.at(-1)).toMatchObject({ kind: "checkpoint", name: "signed in", status: "pass", files: [again.steps[1]!.evidence!.tree, again.steps[1]!.evidence!.screenshot] });
     });
 
     it("a changed element at a checkpoint fails the run though every step and check passed, and is listed", async () => {
@@ -468,6 +476,99 @@ describe("scenario files (FakeProvider)", () => {
       // A checkpoint of the baseline this run did not take is unsure too.
       const fewer = await runScenario(t, validateScenario({ name: "Proof", app: { id: "dev.tapdance.demo" }, steps: [{ checkpoint: { name: "home" } }] }), { baseline: out });
       expect(fewer.verdict.criteria.filter((c) => c.kind === "checkpoint").map((c) => [c.name, c.status])).toEqual([["home", "unsure"], ["signed in", "unsure"]]);
+    });
+
+    // A white screen with a block of dark "text"; `text: false` draws that block in the background colour.
+    const picture = (o: { text?: boolean; width?: number; height?: number; dot?: [number, number] } = {}) => {
+      const width = o.width ?? 200;
+      const height = o.height ?? 400;
+      const data = new Uint8Array(width * height * 4).fill(255);
+      const set = (x: number, y: number, v: number) => data.set([v, v, v, 255], (y * width + x) * 4);
+      if (o.text !== false) for (let y = 200; y < 220; y += 1) for (let x = 20; x < 120; x += 1) set(x, y, 20);
+      if (o.dot) set(o.dot[0], o.dot[1], 0);
+      return encodePng({ width, height, data });
+    };
+
+    it("pixels: the same UI tree with the text drawn in the background colour fails the checkpoint and writes a diff picture", async () => {
+      const provider = new FakeChecksProvider();
+      provider.shot = picture();
+      provider.screen = screenOf("Welcome, ada@example.com");
+      const { t, cwd } = await setup(provider);
+      await t.lease({ platform: "android" });
+      const out = join(cwd, "baseline");
+      const first = await runScenario(t, scenario, { artifactsDir: out });
+
+      // The same picture again: the tree and the pixels are the baseline's.
+      const same = await runScenario(t, scenario, { baseline: out });
+      expect(same.verdict.criteria.at(-1)).toMatchObject({ kind: "checkpoint", status: "pass", reason: expect.stringMatching(/^The same UI tree as the baseline, and the same screenshot \(0\.000 % of the pixels differ/) });
+      expect(existsSync(join(same.evidenceDir, "step-02-diff.png"))).toBe(false);
+
+      provider.shot = picture({ text: false });
+      const invisible = await runScenario(t, scenario, { baseline: out });
+      expect(invisible.steps.map((s) => s.status)).toEqual(["pass", "pass"]);
+      expect(invisible).toMatchObject({ status: "fail", verdict: { status: "fail" } });
+      const line = invisible.verdict.criteria.at(-1)!;
+      // The block is 100 × 20 of 200 × 400 pixels.
+      expect(line).toMatchObject({ kind: "checkpoint", name: "signed in", status: "fail", reason: expect.stringMatching(/^The UI tree is the same as the baseline but the screenshot differs: 2\.500 % of the pixels/) });
+      const diff = join(invisible.evidenceDir, "step-02-diff.png");
+      expect(line.files).toEqual([invisible.steps[1]!.evidence!.screenshot, first.steps[1]!.evidence!.screenshot, diff]);
+      const marked = decodePng(readFileSync(diff));
+      expect([marked.width, marked.height]).toEqual([200, 400]);
+      // Changed pixels are marked red; the rest is the screen, dimmed.
+      expect([...marked.data.subarray((210 * 200 + 50) * 4, (210 * 200 + 50) * 4 + 3)]).toEqual([255, 0, 64]);
+      expect((await t.listArtifacts()).map((a) => a.path)).toContain(diff);
+      expect(await readFile(invisible.summaryPath, "utf8")).toMatch(/\| signed in \| FAIL \| The UI tree is the same as the baseline but the screenshot differs/);
+    });
+
+    it("pixels: a change inside Android's status bar, or one stray pixel, does not fail; screenshots of another size are unsure", async () => {
+      const provider = new FakeChecksProvider();
+      provider.shot = picture();
+      const withBar = (clock: string) => ({
+        ...screenOf("Welcome, ada@example.com", clock),
+        viewport: { width: 100, height: 200 },
+        elements: [{ ref: "@e1", role: "text", label: clock, identifier: "com.android.systemui:id/clock", rect: { x: 0, y: 0, width: 100, height: 12 } }, ...screenOf("Welcome, ada@example.com").elements.slice(1)],
+      });
+      provider.screen = withBar("10:00");
+      const { t, cwd } = await setup(provider);
+      await t.lease({ platform: "android" });
+      const out = join(cwd, "baseline");
+      await runScenario(t, scenario, { artifactsDir: out });
+
+      // The bar is 12 points of a 100-point-wide screen: 24 pixels of this 200-pixel-wide picture.
+      provider.screen = withBar("10:01");
+      provider.shot = picture({ dot: [5, 23] });
+      expect((await runScenario(t, scenario, { baseline: out })).verdict.criteria.at(-1)).toMatchObject({ status: "pass" });
+      // One pixel below the bar is under the limit, and the reason gives the number.
+      provider.shot = picture({ dot: [5, 24] });
+      const stray = (await runScenario(t, scenario, { baseline: out })).verdict.criteria.at(-1)!;
+      expect(stray).toMatchObject({ status: "pass", reason: expect.stringContaining("0.001 % of the pixels differ") });
+
+      provider.shot = picture({ width: 100, height: 200, text: false });
+      const other = (await runScenario(t, scenario, { baseline: out })).verdict.criteria.at(-1)!;
+      expect(other).toMatchObject({ status: "unsure", reason: expect.stringMatching(/200 × 400.*100 × 200/) });
+      provider.shot = Buffer.from("not a png, only bytes that are long enough to be looked at");
+      expect((await runScenario(t, scenario, { baseline: out })).verdict.criteria.at(-1)).toMatchObject({ status: "unsure", reason: expect.stringMatching(/could not be read/) });
+    });
+
+    it("pixels on iOS: the top 62 points, where the simulator's clock is, are left out", async () => {
+      const provider = new FakeChecksProvider();
+      // 100 points wide and 200 pixels wide: 62 points are 124 pixels.
+      provider.screen = { ...screenOf("Welcome, ada@example.com"), viewport: { width: 100, height: 200 }, elements: screenOf("Welcome, ada@example.com").elements.slice(1) };
+      provider.shot = picture();
+      const { t, cwd } = await setup(provider);
+      await t.lease({ platform: "ios" });
+      const out = join(cwd, "baseline");
+      await runScenario(t, scenario, { artifactsDir: out });
+      const block = (top: number) => {
+        const image = decodePng(picture());
+        for (let y = top; y < top + 20; y += 1) for (let x = 0; x < 200; x += 1) image.data.set([0, 0, 0, 255], (y * 200 + x) * 4);
+        return encodePng(image);
+      };
+      provider.shot = block(104);
+      expect((await runScenario(t, scenario, { baseline: out })).verdict.criteria.at(-1)).toMatchObject({ status: "pass" });
+      provider.shot = block(124);
+      expect((await runScenario(t, scenario, { baseline: out })).verdict.criteria.at(-1)).toMatchObject({ status: "fail" });
+      expect(pngSize(readFileSync(join(out, "step-02-checkpoint.png")))).toEqual({ width: 200, height: 400 });
     });
 
     it("refuses a baseline folder without a report before it leases a device, and the run's own folder as the baseline", async () => {

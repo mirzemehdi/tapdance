@@ -290,7 +290,7 @@ export interface ScenarioReport {
 export interface RunScenarioOptions {
   /** The evidence folder; default `<session artifacts>/runs/<time>-<scenario name>`. */
   artifactsDir?: string;
-  /** The evidence folder of an earlier run: each checkpoint's UI tree is compared with that run's checkpoint of the same name. */
+  /** The evidence folder of an earlier run: each checkpoint's UI tree, and where the trees are the same its screenshot, is compared with that run's checkpoint of the same name. */
   baseline?: string;
   /** Called after each step, including skipped ones. */
   onStep?: (step: StepReport) => void;
@@ -700,7 +700,7 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
   const git = await gitInfo(baseDir);
   const appId = ctx.appId;
   const failed = reports.filter((s) => s.status === "fail").length;
-  const compared = baseline ? await compareCheckpoints(baseline, reports, dir) : [];
+  const compared = baseline ? await compareCheckpoints(baseline, reports, dir, h.platform) : [];
   const verdict = buildVerdict(reports, checks, compared);
   const report: ScenarioReport = redactObject({
     scenario: scenario.name,
@@ -766,7 +766,7 @@ export function renderScenarioMarkdown(r: ScenarioReport): string {
   for (const c of r.checks.filter((x) => x.status === "fail")) lines.push("", `${c.id}:`, "", ...(c.details ?? []).map((d) => `- ${cell(d)}`));
   const compared = r.verdict.criteria.filter((c) => c.kind === "checkpoint");
   if (r.baseline) {
-    lines.push("", "## Baseline", "", `Each checkpoint's UI tree compared with the run in \`${r.baseline}\`.`, "", "| Checkpoint | Result | What |", "| --- | --- | --- |", ...compared.map((c) => `| ${cell(c.name)} | ${c.status.toUpperCase()} | ${cell(c.reason)} |`));
+    lines.push("", "## Baseline", "", `Each checkpoint's UI tree, and where the trees are the same its screenshot, compared with the run in \`${r.baseline}\`.`, "", "| Checkpoint | Result | What |", "| --- | --- | --- |", ...compared.map((c) => `| ${cell(c.name)} | ${c.status.toUpperCase()} | ${cell(c.reason)} |`));
     for (const c of compared.filter((x) => x.status === "fail")) lines.push("", `${c.name}:`, "", ...(c.details ?? []).map((d) => `- ${cell(d)}`));
   }
   const failures = r.steps.filter((s) => s.status === "fail");

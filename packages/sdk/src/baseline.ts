@@ -1,7 +1,8 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
-import { TapdanceError } from "@tapdance/core";
+import { TapdanceError, toTapdanceError, type Platform } from "@tapdance/core";
 import type { CheckResult } from "./checks.js";
+import { decodePng, diffPixels, encodePng } from "./image.js";
 import type { StepReport } from "./scenario.js";
 import { elementFingerprint, isStatusBar, type FingerprintElement } from "./tapdance.js";
 
@@ -9,7 +10,8 @@ import { elementFingerprint, isStatusBar, type FingerprintElement } from "./tapd
  * The verdict of a scenario run, and the comparison with an earlier run (the baseline). The verdict is
  * one line per criterion: each step, each check, and with a baseline each checkpoint. A checkpoint is
  * compared by the UI tree both runs saved under the same checkpoint name: what the elements are and
- * say, not where they sit and not in which order. Pixels are not compared here.
+ * say, not where they sit and not in which order. Where the trees are the same, the two screenshots
+ * are compared pixel by pixel, without the status bar.
  */
 
 export type VerdictStatus = "pass" | "fail" | "unsure";
@@ -41,16 +43,29 @@ export interface TreeDiff {
 /** An earlier run's folder, read once before the run starts: its checkpoints by name. */
 export interface Baseline {
   dir: string;
-  /** `elements` is undefined when the tree file could not be read. */
-  checkpoints: Map<string, { tree: string; elements?: FingerprintElement[] }>;
+  /** `screen` is undefined when the tree file could not be read. */
+  checkpoints: Map<string, { tree: string; screen?: SavedScreen; screenshot?: string }>;
+}
+
+/** What a checkpoint's tree file holds that the comparison reads. */
+interface SavedScreen {
+  elements: Array<FingerprintElement & { rect?: { y: number; height: number } }>;
+  /** The screen's size in the unit of the elements' rects. */
+  viewport?: { width: number; height: number };
 }
 
 const MAX_DETAILS = 30;
+/** A pixel has changed when a channel differs by more than this, of 255. */
+const PIXEL_TOLERANCE = 32;
+/** The share of changed pixels a checkpoint may have and still pass: a text cursor is far below it, a line of text far above. */
+const CHANGED_SHARE_LIMIT = 0.0002;
+/** iOS: the status bar is not in the UI tree and the simulator's clock is the real time, so the tallest status bar is left out. */
+const IOS_STATUS_BAR_POINTS = 62;
 
-async function treeElements(path: string): Promise<FingerprintElement[] | undefined> {
+async function savedScreen(path: string): Promise<SavedScreen | undefined> {
   try {
-    const elements = (JSON.parse(await readFile(path, "utf8")) as { elements?: unknown }).elements;
-    return Array.isArray(elements) ? (elements as FingerprintElement[]) : undefined;
+    const saved = JSON.parse(await readFile(path, "utf8")) as { elements?: unknown; viewport?: SavedScreen["viewport"] };
+    return Array.isArray(saved.elements) ? { elements: saved.elements as SavedScreen["elements"], ...(saved.viewport?.width ? { viewport: saved.viewport } : {}) } : undefined;
   } catch {
     return undefined;
   }
@@ -73,8 +88,8 @@ export async function loadBaseline(folder: string): Promise<Baseline> {
     if (!s.checkpoint || !s.evidence?.tree) continue;
     // The report holds the paths of the machine that made it; the files are looked up in this folder.
     const tree = join(dir, basename(s.evidence.tree));
-    const elements = await treeElements(tree);
-    checkpoints.set(s.checkpoint.name, { tree, ...(elements ? { elements } : {}) });
+    const screen = await savedScreen(tree);
+    checkpoints.set(s.checkpoint.name, { tree, ...(screen ? { screen } : {}), ...(s.evidence.screenshot ? { screenshot: join(dir, basename(s.evidence.screenshot)) } : {}) });
   }
   return { dir, checkpoints };
 }
@@ -136,12 +151,64 @@ export function diffTrees(baseline: FingerprintElement[], current: FingerprintEl
 
 const plural = (n: number, word: string) => (n ? [`${n} ${word}`] : []);
 
+/** How many rows of the screenshot the status bar takes: from the status-bar elements of the tree on Android, a fixed height on iOS. */
+function statusBarRows(platform: Platform, screens: SavedScreen[], imageWidth: number): number {
+  let rows = 0;
+  for (const screen of screens) {
+    // Rects and the viewport share a unit (points on iOS, pixels on Android); the picture is in pixels.
+    const scale = screen.viewport ? imageWidth / screen.viewport.width : 1;
+    const bottoms = screen.elements.filter((e) => isStatusBar(e) && e.rect).map((e) => e.rect!.y + e.rect!.height);
+    const points = bottoms.length ? Math.max(...bottoms) : platform === "ios" ? IOS_STATUS_BAR_POINTS : 0;
+    rows = Math.max(rows, Math.ceil(points * scale));
+  }
+  return rows;
+}
+
+const percent = (share: number) => `${(share * 100).toFixed(3)} %`;
+
+/** The second half of a checkpoint's comparison, for trees that are the same: the two screenshots. */
+async function comparePixels(
+  name: string,
+  platform: Platform,
+  mine: { screen: SavedScreen; screenshot?: string; tree: string },
+  theirs: { screen: SavedScreen; screenshot?: string },
+  diffFile: string,
+): Promise<Criterion> {
+  const unsure = (why: string, files: string[]): Criterion => ({ kind: "checkpoint", name, status: "unsure", reason: `The same UI tree as the baseline; ${why}, so the pixels were not compared`, files });
+  if (!mine.screenshot || !theirs.screenshot) return unsure(`${theirs.screenshot ? "this run" : "the baseline"} has no screenshot of this checkpoint`, [mine.tree]);
+  const files = [mine.screenshot, theirs.screenshot];
+  let now;
+  let before;
+  try {
+    before = decodePng(await readFile(theirs.screenshot));
+    now = decodePng(await readFile(mine.screenshot));
+  } catch (error) {
+    return unsure(`a screenshot could not be read (${toTapdanceError(error).message})`, files);
+  }
+  if (now.width !== before.width || now.height !== before.height) {
+    return unsure(`the screenshots have different sizes (${before.width} × ${before.height} and ${now.width} × ${now.height})`, files);
+  }
+  const diff = diffPixels(before, now, { skipTop: statusBarRows(platform, [mine.screen, theirs.screen], now.width), tolerance: PIXEL_TOLERANCE });
+  const share = diff.compared ? diff.changed / diff.compared : 0;
+  const numbers = `${percent(share)} of the pixels differ, limit ${percent(CHANGED_SHARE_LIMIT)}`;
+  if (share <= CHANGED_SHARE_LIMIT) return { kind: "checkpoint", name, status: "pass", reason: `The same UI tree as the baseline, and the same screenshot (${numbers})`, files: [mine.tree, mine.screenshot] };
+  await writeFile(diffFile, encodePng(diff.picture));
+  return {
+    kind: "checkpoint",
+    name,
+    status: "fail",
+    reason: `The UI tree is the same as the baseline but the screenshot differs: ${percent(share)} of the pixels (limit ${percent(CHANGED_SHARE_LIMIT)}); the changed pixels are red in the last file`,
+    files: [...files, diffFile],
+  };
+}
+
 /**
  * One criterion per checkpoint: this run's passed checkpoints against the baseline's of the same
- * name, then the baseline's checkpoints this run did not take. A difference is written to
- * `step-NN-diff.json` in the run's folder.
+ * name, then the baseline's checkpoints this run did not take. Different trees are written to
+ * `step-NN-diff.json` in the run's folder; the same trees with different screenshots to
+ * `step-NN-diff.png`.
  */
-export async function compareCheckpoints(baseline: Baseline, steps: StepReport[], dir: string): Promise<Criterion[]> {
+export async function compareCheckpoints(baseline: Baseline, steps: StepReport[], dir: string, platform: Platform): Promise<Criterion[]> {
   const criteria: Criterion[] = [];
   const taken = new Set<string>();
   for (const s of steps) {
@@ -154,18 +221,27 @@ export async function compareCheckpoints(baseline: Baseline, steps: StepReport[]
       criteria.push({ kind: "checkpoint", name, status: "unsure", reason: "The baseline has no checkpoint with this name, so there is nothing to compare with", files: [tree] });
       continue;
     }
-    const mine = await treeElements(tree);
-    if (!theirs.elements || !mine) {
-      criteria.push({ kind: "checkpoint", name, status: "unsure", reason: `The UI tree of ${theirs.elements ? "this run" : "the baseline"} could not be read`, files: [tree, theirs.tree] });
+    const mine = await savedScreen(tree);
+    if (!theirs.screen || !mine) {
+      criteria.push({ kind: "checkpoint", name, status: "unsure", reason: `The UI tree of ${theirs.screen ? "this run" : "the baseline"} could not be read`, files: [tree, theirs.tree] });
       continue;
     }
-    const diff = diffTrees(theirs.elements, mine);
+    const diff = diffTrees(theirs.screen.elements, mine.elements);
     const count = diff.changed.length + diff.added.length + diff.removed.length;
+    const stem = join(dir, `step-${String(s.index).padStart(2, "0")}-diff`);
     if (count === 0) {
-      criteria.push({ kind: "checkpoint", name, status: "pass", reason: "The same UI tree as the baseline", files: [tree] });
+      criteria.push(
+        await comparePixels(
+          name,
+          platform,
+          { screen: mine, tree, ...(s.evidence.screenshot ? { screenshot: s.evidence.screenshot } : {}) },
+          { screen: theirs.screen, ...(theirs.screenshot ? { screenshot: theirs.screenshot } : {}) },
+          `${stem}.png`,
+        ),
+      );
       continue;
     }
-    const file = join(dir, `step-${String(s.index).padStart(2, "0")}-diff.json`);
+    const file = `${stem}.json`;
     await writeFile(file, `${JSON.stringify({ checkpoint: name, baseline: theirs.tree, ...diff }, null, 2)}\n`);
     criteria.push({
       kind: "checkpoint",

@@ -193,6 +193,45 @@ export function downscale(image: RgbaImage, longSide: number): RgbaImage {
 }
 
 /**
+ * Two images of the same size, pixel by pixel. A pixel has changed when one of its channels differs
+ * by more than `tolerance` (of 255). The rows above `skipTop` are not compared. The picture is the
+ * current image dimmed to grey, with the changed pixels in red.
+ */
+export function diffPixels(baseline: RgbaImage, current: RgbaImage, o: { skipTop: number; tolerance: number }): { compared: number; changed: number; picture: RgbaImage } {
+  const { width, height } = current;
+  const data = new Uint8Array(width * height * 4);
+  let changed = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      const r = current.data[i]!;
+      const g = current.data[i + 1]!;
+      const b = current.data[i + 2]!;
+      const differs =
+        y >= o.skipTop &&
+        (Math.abs(r - baseline.data[i]!) > o.tolerance ||
+          Math.abs(g - baseline.data[i + 1]!) > o.tolerance ||
+          Math.abs(b - baseline.data[i + 2]!) > o.tolerance ||
+          Math.abs(current.data[i + 3]! - baseline.data[i + 3]!) > o.tolerance);
+      if (differs) {
+        changed += 1;
+        data[i] = 255;
+        data[i + 1] = 0;
+        data[i + 2] = 64;
+      } else {
+        const grey = (r * 77 + g * 150 + b * 29) >> 8;
+        const dim = 255 - Math.round((255 - grey) * 0.3);
+        data[i] = dim;
+        data[i + 1] = dim;
+        data[i + 2] = dim;
+      }
+      data[i + 3] = 255;
+    }
+  }
+  return { compared: width * Math.max(0, height - o.skipTop), changed, picture: { width, height, data } };
+}
+
+/**
  * A PNG file scaled down so its longer side is at most `longSide` pixels. A file that already fits
  * is returned as it is, unread. A file that does not fit and cannot be read fails with NOT_SUPPORTED.
  */

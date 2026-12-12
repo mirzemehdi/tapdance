@@ -55,9 +55,9 @@ Xcode).
 | Test evidence bundles | 🟡 per-session artifacts + manifest; per-run evidence folder from `tapdance run` (written by passing runs on a real iOS simulator and Android emulator) | Y-08 |
 | Test replay | 🟡 scenario files with `tapdance run` (passed on a real iOS simulator and Android emulator; no Maestro export) | Y-09 |
 | Scenario checkpoints: a passing step saves a screenshot, the UI tree and an accessibility audit | 🟡 unit-tested only, not yet run on a device | Y-18 |
-| Verification run: checks every scenario run makes (crashes, fault-level log lines, accessibility, frame data), comparison with a baseline run, a compact verdict | 🟡 the checks, the comparison of checkpoints with a baseline run by UI tree and the verdict are built, unit-tested only · ⬜ comparison by pixels (Y-06) | Y-19 |
+| Verification run: checks every scenario run makes (crashes, fault-level log lines, accessibility, frame data), comparison with a baseline run, a compact verdict | 🟡 the checks, the comparison of checkpoints with a baseline run (UI tree, then screenshot) and the verdict are built, unit-tested only | Y-19 |
 | Smaller screenshots for agents: MCP `take_screenshot` returns the image scaled down by default, `full_size` for the original | 🟡 unit-tested only, not yet run on a device | Y-21 |
-| Visual comparisons | ⬜ | Y-06 |
+| Visual comparisons | 🟡 a checkpoint's screenshot is compared with the baseline's when the UI trees are equal, with a picture of the changed pixels; unit-tested only | Y-06 |
 | Device state: settings, permissions, files, notifications, reset, intents, perf (local and through the guard) | ✅ Android · ✅ iOS locally | U-07–U-12, Y-10 |
 | Device profiles (a prepared, signed-in emulator per lease) and asking a person (`request_human`) | ✅ Android and iOS, local only by decision (remote agents use `request_human`) | D-10, U-13, Y-12 |
 | In-app purchase testing (Play Billing on a profile, StoreKit on the simulator) | 🟡 documented ([guide](docs/guides/purchase-testing.md)), not yet run with a real Play account | issue #15 |
