@@ -624,7 +624,8 @@ leased for the run and released at the end; `--keep-lease` keeps it and renews i
 On Tapdance Cloud that lease waits up to 10 minutes for the machine to be created or started.
 A failed step gets a screenshot and the full UI tree in the run's evidence folder
 (`<artifacts>/<session>/runs/<time>-<name>/`, listed by `tapdance artifacts`) and stops the run;
-`--continue-on-failure` runs every step anyway. With `--json` the full report goes to stdout and the
+`--continue-on-failure` runs every step anyway. A `checkpoint` step saves the screenshot, the UI tree
+and the accessibility audit of a screen the run reached. With `--json` the full report goes to stdout and the
 step lines to stderr. Exit code 0 on PASS, 12 on FAIL, 2 for an invalid scenario file, and the usual
 codes when the run cannot start (3 when there is no device and nothing to lease).
 
@@ -2344,7 +2345,7 @@ A scenario file is YAML or JSON, for example:
     - tap: { text: Sign in }
     - expect_visible: { text: Welcome, timeout_ms: 10000 }
 
-Step types: install_app, launch_app, stop_app, clear_app_data, tap, type_text, swipe, press_key, wait_for, handle_alert, take_screenshot, start_recording, stop_recording, sleep, expect_visible, expect_not_visible, expect_app
+Step types: install_app, launch_app, stop_app, clear_app_data, tap, type_text, swipe, press_key, wait_for, handle_alert, take_screenshot, start_recording, stop_recording, sleep, expect_visible, expect_not_visible, expect_app, checkpoint
 Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main/docs/scenarios.md
 ```
 

@@ -105,6 +105,7 @@ Any step may also have:
 | `expect_visible` | exactly one of `text`, `id`; `timeout_ms?` (default 10000) | The text (through the device backend's wait) or an element with that accessibility id or resource id is on screen in time. |
 | `expect_not_visible` | exactly one of `text`, `id`; `timeout_ms?` | The text or element is gone in time. |
 | `expect_app` | `app_id` | The foreground app the backend reports is `app_id`. When the backend does not report it, the step fails with `NOT_SUPPORTED`. |
+| `checkpoint` | `name` (used once per scenario) | The screenshot, the UI tree and the accessibility audit of the screen were saved into the evidence folder. Unit-tested only; not yet run on a device. |
 
 `ref` targets (`@e7`) belong to one screen and will usually not match on replay. Use `text` or `id`.
 
@@ -199,6 +200,9 @@ Each run writes an evidence folder in the session's artifacts folder (`artifacts
 | `step-NN-failure.png` | The screen when step NN failed. |
 | `step-NN-tree.json` | The full UI tree (all elements, not only interactive ones) when step NN failed. |
 | `step-NN-screenshot.png` | A `take_screenshot` step's image. |
+| `step-NN-checkpoint.png` | The screen at a `checkpoint` step. |
+| `step-NN-tree.json` | At a `checkpoint` step: the UI tree without unlabelled containers. |
+| `step-NN-audit.json` | At a `checkpoint` step: the accessibility audit of that screen (the report of `tapdance ui audit`). |
 | `recording.mp4` | A `start_recording` step's video. |
 
 Every file is also recorded in the session's artifact manifest, so `tapdance artifacts` (MCP:
@@ -236,6 +240,12 @@ A step that failed has `error.code`: `ASSERTION_FAILED` when an expectation did 
 Tapdance error code of the call that failed (`ELEMENT_NOT_FOUND`, `TIMEOUT`, `LEASE_LOST`, …). After
 `LEASE_LOST` the remaining steps are skipped even with `continue_on_failure`. `git` is present when
 the scenario file is inside a git work tree. The app version is not read from the device yet.
+
+A passed `checkpoint` step has `evidence` with `screenshot`, `tree` and `audit`, and
+`"checkpoint": { "name": "…", "recordingOffsetMs": 4200 }`. `recordingOffsetMs` is there while a
+recording runs: the time since the recording started. A long Android recording is saved in parts;
+the offset counts from the start of the first part. A checkpoint saves the audit and does not judge
+it: findings do not fail the step.
 
 Typed text is never written into step names. Secrets Tapdance recognises are redacted from the report.
 

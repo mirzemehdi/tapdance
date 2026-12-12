@@ -54,6 +54,7 @@ Xcode).
 | Maestro / XCTest integrations | ⬜ (Maestro reachable only as a raw pass-through) | Y-07 |
 | Test evidence bundles | 🟡 per-session artifacts + manifest; per-run evidence folder from `tapdance run` (written by passing runs on a real iOS simulator and Android emulator) | Y-08 |
 | Test replay | 🟡 scenario files with `tapdance run` (passed on a real iOS simulator and Android emulator; no Maestro export) | Y-09 |
+| Scenario checkpoints: a passing step saves a screenshot, the UI tree and an accessibility audit | 🟡 unit-tested only, not yet run on a device | Y-18 |
 | Visual comparisons | ⬜ | Y-06 |
 | Device state: settings, permissions, files, notifications, reset, intents, perf (local and through the guard) | ✅ Android · ✅ iOS locally | U-07–U-12, Y-10 |
 | Device profiles (a prepared, signed-in emulator per lease) and asking a person (`request_human`) | ✅ Android and iOS, local only by decision (remote agents use `request_human`) | D-10, U-13, Y-12 |

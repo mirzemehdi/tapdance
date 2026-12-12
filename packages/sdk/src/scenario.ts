@@ -8,6 +8,7 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import {
   TapdanceError,
+  compactElements,
   describeTarget,
   parseTarget,
   redactObject,
@@ -18,6 +19,7 @@ import {
   type TargetInput,
   type WaitCondition,
 } from "@tapdance/core";
+import { auditScreen } from "./audit.js";
 import { renewIfDue } from "./keepalive.js";
 import { leaseCommand, type Tapdance } from "./tapdance.js";
 
@@ -67,6 +69,7 @@ export const STEP_ARGS = {
   expect_visible: z.object({ text: text.optional(), id: text.optional(), timeout_ms: waitTimeout }).strict(),
   expect_not_visible: z.object({ text: text.optional(), id: text.optional(), timeout_ms: waitTimeout }).strict(),
   expect_app: z.object({ app_id: appId }).strict(),
+  checkpoint: z.object({ name: z.string().min(1).max(100) }).strict(),
 } as const;
 
 export type StepAction = keyof typeof STEP_ARGS;
@@ -185,6 +188,13 @@ export const ScenarioSchema = z
     if (s.platform && s.device && s.platform !== s.device.platform) {
       ctx.addIssue({ code: "custom", path: ["platform"], message: `platform is ${s.platform} but device.platform is ${s.device.platform}` });
     }
+    // A checkpoint's name says which screen it is, so one scenario uses each name once.
+    const seen = new Set<string>();
+    s.steps.forEach((step, i) => {
+      if (step.action !== "checkpoint") return;
+      if (seen.has(step.args.name)) ctx.addIssue({ code: "custom", path: ["steps", i, "checkpoint", "name"], message: `The checkpoint name "${step.args.name}" is used twice` });
+      seen.add(step.args.name);
+    });
   });
 
 export type Scenario = z.output<typeof ScenarioSchema>;
@@ -240,8 +250,10 @@ export interface StepReport {
   status: StepStatus;
   durationMs: number;
   error?: { code: ErrorCode; message: string; hint?: string };
-  /** Files in the evidence folder: the screen and UI tree at a failure, a screenshot or recording the step took. */
-  evidence?: { screenshot?: string; tree?: string; recording?: string };
+  /** Files in the evidence folder: the screen and UI tree at a failure, a screenshot or recording the step took, a checkpoint's screenshot, UI tree and accessibility audit. */
+  evidence?: { screenshot?: string; tree?: string; recording?: string; audit?: string };
+  /** A passed checkpoint: its name, and how far into the running recording it was taken. */
+  checkpoint?: { name: string; recordingOffsetMs?: number };
 }
 
 export interface ScenarioReport {
@@ -338,6 +350,8 @@ export function describeStep(step: ScenarioStep): string {
       return `handle_alert ${step.args.action}`;
     case "take_screenshot":
       return `take_screenshot${step.args.note ? ` "${step.args.note}"` : ""}`;
+    case "checkpoint":
+      return `checkpoint "${step.args.name}"`;
     case "sleep":
       return `sleep ${step.args.ms} ms`;
     case "expect_visible":
@@ -378,6 +392,8 @@ interface RunContext {
   recording: boolean;
   recordings: number;
   appId?: string;
+  /** What each passed checkpoint step reports besides its files, by step index. */
+  checkpoints: Map<number, NonNullable<StepReport["checkpoint"]>>;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -477,7 +493,32 @@ async function runStep(ctx: RunContext, step: ScenarioStep, index: number, name:
       if (screen.app !== step.args.app_id) throw assertionFailed(`The foreground app is ${screen.app}, not ${step.args.app_id}`);
       return undefined;
     }
+    case "checkpoint":
+      return captureCheckpoint(ctx, index, step.args.name);
   }
+}
+
+/**
+ * Evidence of a screen the run reached: the screenshot, the compact UI tree and the accessibility
+ * audit of that same tree, and how far into the running recording it was taken. Any part that fails
+ * fails the step: a checkpoint is complete or it did not pass.
+ */
+async function captureCheckpoint(ctx: RunContext, index: number, name: string): Promise<StepReport["evidence"]> {
+  const t = ctx.tapdance;
+  const record = await t.current();
+  const recording = record?.recording && !record.recording.stopFailed ? record.recording : undefined;
+  const offset = recording ? Math.max(0, Date.now() - Date.parse(recording.startedAt)) : undefined;
+  const screenshot = (await t.screenshot(join(ctx.dir, `step-${pad(index)}-checkpoint.png`), `checkpoint: ${name}`)).path;
+  const screen = await t.inspect({ interactiveOnly: false });
+  const base = { sessionId: t.sessionId, ...(record ? { leaseId: record.handle.leaseId } : {}) };
+  const tree = join(ctx.dir, `step-${pad(index)}-tree.json`);
+  await writeFile(tree, `${JSON.stringify(redactObject({ ...screen, elements: compactElements(screen.elements) }), null, 2)}\n`);
+  await t.artifacts.record({ ...base, kind: "inspection", path: tree, note: `UI tree at checkpoint: ${name}` });
+  const audit = join(ctx.dir, `step-${pad(index)}-audit.json`);
+  await writeFile(audit, `${JSON.stringify(redactObject(auditScreen(screen, record?.handle.platform === "ios" ? "ios" : "android")), null, 2)}\n`);
+  await t.artifacts.record({ ...base, kind: "other", path: audit, note: `accessibility audit at checkpoint: ${name}` });
+  ctx.checkpoints.set(index, { name, ...(offset !== undefined ? { recordingOffsetMs: offset } : {}) });
+  return { screenshot, tree, audit };
 }
 
 function withTimeout<T>(promise: Promise<T>, step: ScenarioStep): Promise<T> {
@@ -572,6 +613,7 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
     recording: false,
     recordings: 0,
     ...(scenario.app?.id ? { appId: scenario.app.id } : {}),
+    checkpoints: new Map(),
   };
   const steps: ScenarioStep[] = [
     ...(scenario.app?.path ? [{ action: "install_app" as const, args: { path: scenario.app.path, ...(scenario.app.id ? { app_id: scenario.app.id } : {}) }, name: "install the scenario's app" }] : []),
@@ -592,7 +634,8 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
       const stepStarted = Date.now();
       try {
         const evidence = await withTimeout(runStep(ctx, step, index, name), step);
-        report = { index, name, action: step.action, status: "pass", durationMs: Date.now() - stepStarted, ...(evidence ? { evidence } : {}) };
+        const checkpoint = ctx.checkpoints.get(index);
+        report = { index, name, action: step.action, status: "pass", durationMs: Date.now() - stepStarted, ...(evidence ? { evidence } : {}), ...(checkpoint ? { checkpoint } : {}) };
       } catch (error) {
         const e = toTapdanceError(error);
         const durationMs = Date.now() - stepStarted;
