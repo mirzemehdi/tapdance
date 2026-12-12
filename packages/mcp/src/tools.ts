@@ -4,7 +4,7 @@ import { dirname, isAbsolute, relative, resolve } from "node:path";
 import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { DEVICE_SETTINGS, TOOL_REGISTRY, TapdanceError, loadScenario, runScenario, validateScenario, parseTarget, redactObject, toTapdanceError, toolStatus, withInstallHintFor, type ArtifactRef, type DeviceSettingName, type ElementTarget, type IntentSpec, type Tapdance } from "@tapdance/sdk";
+import { DEVICE_SETTINGS, TOOL_REGISTRY, TapdanceError, downscalePng, loadScenario, runScenario, validateScenario, parseTarget, redactObject, toTapdanceError, toolStatus, withInstallHintFor, type ArtifactRef, type DeviceSettingName, type ElementTarget, type IntentSpec, type Tapdance } from "@tapdance/sdk";
 
 /**
  * Tool definitions, kept apart from transport so tests can check every schema and handler without
@@ -123,6 +123,8 @@ const logInput = {
 /** Inline log text stays under this many characters; the full log is in the artifact. */
 const LOG_INLINE_CHARS = 10_000;
 const DEFAULT_INLINE_LINES = 50;
+/** The longer side, in pixels, of the screenshot an agent gets inline; the file on disk keeps its size. */
+const SCREENSHOT_LONG_SIDE = 1000;
 
 /**
  * Fetches logs through the SDK (which filters them across the whole device log and saves the result
@@ -777,21 +779,34 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "take_screenshot",
     title: "Take a screenshot",
-    description: "Capture the screen to a PNG on this machine (saved as an artifact) and, by default, return the image so you can look at it. Pass include_image:false when you only need the file as evidence.",
+    description:
+      "Capture the screen to a PNG on this machine (saved as an artifact) and, by default, return the image so you can look at it. The image you get is scaled down so its longer side is at most 1000 px; the file keeps its full size, and `image` in the result gives both sizes. Pass full_size:true when you need every pixel (small text, a one-pixel line), and include_image:false when you only need the file as evidence. Take tap coordinates from inspect_screen, not from the image.",
     input: z
       .object({
         note: z.string().max(200).optional().describe("What this screenshot shows, e.g. \"registration form, empty\"."),
         include_image: z.boolean().optional().describe("Return the image inline (default true)."),
+        full_size: z.boolean().optional().describe("Return the image at the file's full size instead of scaled down (default false)."),
       })
       .strict(),
     // It leaves the device alone but writes an artifact file on this machine.
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     run: async (t, a) => {
       const ref = await t.screenshot(undefined, a["note"] as string | undefined);
-      const result = json({ artifact: ref });
-      if (a["include_image"] !== false) {
-        result.content.push({ type: "image", data: (await readFile(ref.path)).toString("base64"), mimeType: "image/png" });
+      if (a["include_image"] === false) return json({ artifact: ref });
+      let png: Buffer = await readFile(ref.path);
+      let image: Record<string, unknown> | undefined;
+      if (a["full_size"] !== true) {
+        try {
+          const small = downscalePng(png, SCREENSHOT_LONG_SIDE);
+          if (small.scaled) image = { width: small.width, height: small.height, fullWidth: small.fullWidth, fullHeight: small.fullHeight };
+          png = small.png;
+        } catch (error) {
+          // A PNG this code cannot scale is still a screenshot: send the file as it is and say so.
+          image = { note: `Sent at full size: ${toTapdanceError(error).message}` };
+        }
       }
+      const result = json({ artifact: ref, ...(image ? { image } : {}) });
+      result.content.push({ type: "image", data: png.toString("base64"), mimeType: "image/png" });
       return result;
     },
   },

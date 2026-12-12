@@ -138,7 +138,7 @@ Cursor (`.cursor/mcp.json`):
 ## Tools
 
 All inputs are strict: an unknown key is refused, so a typo fails loudly. Results are JSON text
-(secrets redacted); `take_screenshot` also returns the PNG as an image. "Blocked by viewer" means the
+(secrets redacted); `take_screenshot` also returns the PNG as an image, scaled down by default. "Blocked by viewer" means the
 call fails with `HUMAN_HELD` while a person holds the device in `tapdance view`.
 
 **Annotations.** Read-only tools (`list_devices`, `get_device_status`, `list_apps`, `inspect_screen`,
@@ -306,7 +306,7 @@ instead of repeating the action. If the target is behind the keyboard, `press_ke
 
 | Tool | Inputs | Returns |
 | --- | --- | --- |
-| `take_screenshot` | `note?` (≤200), `include_image?` (default true) | `{artifact}` plus the PNG inline unless `include_image: false`. |
+| `take_screenshot` | `note?` (≤200), `include_image?` (default true), `full_size?` (default false) | `{artifact}` plus the PNG inline unless `include_image: false`. The inline image is scaled down so its longer side is at most 1000 px (a 1080 × 2400 screen comes as 450 × 1000), and `image: {width, height, fullWidth, fullHeight}` gives both sizes; the file at `artifact.path` keeps its full size. `full_size: true` sends the file as it is. An image that already fits is sent as it is. A PNG that cannot be scaled (not 8-bit RGB or RGBA, or interlaced) is sent at full size with `image.note`. Tap coordinates come from `inspect_screen`, not from the image. |
 | `start_recording` | none | `{path}` of the MP4 being written. |
 | `stop_recording` | none | `{artifact}` with `path`, `bytes`, `extra`, `durationMs?` (how long it ran), `capturedDurationMs?` (how much video the files hold) and `warning?`. The MP4 is downloaded to the server's machine. An Android recording longer than about 170 s comes as several MP4 parts: `artifact` is the first, and `extra` lists the others in order, each with `partOf` set to the artifact's id. They are not joined. |
 | `get_logs` | `lines?` (1–2000), `app_id?`, `contains?` (1–200 chars, case-insensitive), `level?` (`error` or `fault`) | `{source, lines, omittedLines, artifact}`: Android logcat or iOS simulator log. The last 50 lines inline by default (or `lines`, when passed), never more than about 10 000 characters; `omittedLines` says how many were left out. The full log is saved as an artifact. |
