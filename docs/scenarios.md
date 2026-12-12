@@ -245,9 +245,51 @@ A passed `checkpoint` step has `evidence` with `screenshot`, `tree` and `audit`,
 `"checkpoint": { "name": "…", "recordingOffsetMs": 4200 }`. `recordingOffsetMs` is there while a
 recording runs: the time since the recording started. A long Android recording is saved in parts;
 the offset counts from the start of the first part. A checkpoint saves the audit and does not judge
-it: findings do not fail the step.
+it: findings do not fail the step. The `accessibility` check below reads them after the last step.
 
 Typed text is never written into step names. Secrets Tapdance recognises are redacted from the report.
+
+## Checks every run makes
+
+After the last step, and before a device the run leased is released, every run makes four checks. A
+scenario cannot switch them off, and `continue_on_failure` does not apply to them: a failed check
+makes the run FAIL even when every step passed. Unit-tested only; not yet run on a device.
+
+| Check | What fails it | On iOS | On Android |
+| --- | --- | --- | --- |
+| `crashes` | The app crashed during the run. | A new crash report (`.ips`) of the app; the newest is saved into the evidence folder. | New lines in the crash buffer that name the app's package. |
+| `fault_logs` | The app wrote fault-level log lines during the run. | The simulator log of the app's process, last 3 minutes. | The log of the app's running process. |
+| `accessibility` | An error finding of the accessibility audit at a `checkpoint` step (a control with nothing to announce). Warnings are counted, not failed. | yes | yes |
+| `frames` | Nothing: the frame data is saved as `checks-frames.json` and reported, not judged. | Not available on simulators. | yes |
+
+Only what the run added counts: the crashes and the fault lines are read once before the first step
+and once after the last, and what was there before is left out. The app is the scenario's `app.id`
+(or the app a step installed or launched).
+
+A check has one of four results: `pass`, `fail`, `unsure` (it could not decide) or `info` (reported,
+not judged). `unsure` does not fail the run. A check is unsure when:
+
+- the scenario names no app (`crashes`, `fault_logs`, `frames`): add `app: { id: … }`;
+- the app is only known from a step, not from `app.id` (`fault_logs`): its log was not read before the
+  first step;
+- no `checkpoint` step passed (`accessibility`);
+- the app was not running after the last step on Android (`fault_logs`; a crash is the `crashes` check's);
+- the read itself failed, for example after the lease was lost.
+
+The results are the `checks` list of `report.json`, a table in `report.md`, and one line each at the
+end of `tapdance run`:
+
+```json
+"checks": [
+  { "id": "crashes", "status": "fail", "summary": "dev.tapdance.demo crashed during the run", "details": ["…"], "files": ["…"] },
+  { "id": "fault_logs", "status": "pass", "summary": "No fault-level log line of dev.tapdance.demo during the run" },
+  { "id": "accessibility", "status": "pass", "summary": "2 checkpoints audited, no errors", "files": ["…/step-04-audit.json", "…/step-07-audit.json"] },
+  { "id": "frames", "status": "info", "summary": "…", "files": ["…/checks-frames.json"] }
+]
+```
+
+`details` holds at most 30 lines; `files` has the full data. The two reads before the first step and
+the reads after the last add device calls to every run; on iOS each log read can take seconds.
 
 ## From the SDK
 

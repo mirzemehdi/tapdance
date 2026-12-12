@@ -20,6 +20,7 @@ import {
   type WaitCondition,
 } from "@tapdance/core";
 import { auditScreen } from "./audit.js";
+import { checksBefore, runChecks, type CheckResult, type CheckpointAudit } from "./checks.js";
 import { renewIfDue } from "./keepalive.js";
 import { leaseCommand, type Tapdance } from "./tapdance.js";
 
@@ -273,6 +274,8 @@ export interface ScenarioReport {
   environment: { tapdance: string; node: string; host: string; git?: { commit: string; branch?: string } };
   summary: { passed: number; failed: number; skipped: number };
   steps: StepReport[];
+  /** The checks every run makes after its last step; a failed one fails the run even when every step passed. */
+  checks: CheckResult[];
   evidenceDir: string;
   reportPath: string;
   summaryPath: string;
@@ -394,6 +397,8 @@ interface RunContext {
   appId?: string;
   /** What each passed checkpoint step reports besides its files, by step index. */
   checkpoints: Map<number, NonNullable<StepReport["checkpoint"]>>;
+  /** The audit of each passed checkpoint, for the accessibility check. */
+  audits: CheckpointAudit[];
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -515,8 +520,10 @@ async function captureCheckpoint(ctx: RunContext, index: number, name: string): 
   await writeFile(tree, `${JSON.stringify(redactObject({ ...screen, elements: compactElements(screen.elements) }), null, 2)}\n`);
   await t.artifacts.record({ ...base, kind: "inspection", path: tree, note: `UI tree at checkpoint: ${name}` });
   const audit = join(ctx.dir, `step-${pad(index)}-audit.json`);
-  await writeFile(audit, `${JSON.stringify(redactObject(auditScreen(screen, record?.handle.platform === "ios" ? "ios" : "android")), null, 2)}\n`);
+  const report = auditScreen(screen, record?.handle.platform === "ios" ? "ios" : "android");
+  await writeFile(audit, `${JSON.stringify(redactObject(report), null, 2)}\n`);
   await t.artifacts.record({ ...base, kind: "other", path: audit, note: `accessibility audit at checkpoint: ${name}` });
+  ctx.audits.push({ checkpoint: name, report, file: audit });
   ctx.checkpoints.set(index, { name, ...(offset !== undefined ? { recordingOffsetMs: offset } : {}) });
   return { screenshot, tree, audit };
 }
@@ -614,7 +621,9 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
     recordings: 0,
     ...(scenario.app?.id ? { appId: scenario.app.id } : {}),
     checkpoints: new Map(),
+    audits: [],
   };
+  const before = await checksBefore(tapdance, h.platform, scenario.app?.id);
   const steps: ScenarioStep[] = [
     ...(scenario.app?.path ? [{ action: "install_app" as const, args: { path: scenario.app.path, ...(scenario.app.id ? { app_id: scenario.app.id } : {}) }, name: "install the scenario's app" }] : []),
     ...scenario.steps,
@@ -669,6 +678,9 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
     }
   }
 
+  // Before the device goes back: the checks read it.
+  const checks = await runChecks(tapdance, { platform: h.platform, ...(ctx.appId ? { appId: ctx.appId } : {}), before, audits: ctx.audits, dir });
+
   let released = false;
   if (leased && !options.keepLease) released = (await tapdance.release().catch(() => ({ released: false }))).released;
 
@@ -678,7 +690,7 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
   const report: ScenarioReport = redactObject({
     scenario: scenario.name,
     ...(options.file ? { file: resolve(options.file) } : {}),
-    status: failed > 0 ? "fail" : "pass",
+    status: failed > 0 || checks.some((c) => c.status === "fail") ? "fail" : "pass",
     startedAt,
     finishedAt: new Date().toISOString(),
     durationMs: Date.now() - started,
@@ -697,6 +709,7 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
     environment: { tapdance: sdkVersion(), node: process.version, host: `${osPlatform()} ${osRelease()}`, ...(git ? { git } : {}) },
     summary: { passed: reports.filter((s) => s.status === "pass").length, failed, skipped: reports.filter((s) => s.status === "skipped").length },
     steps: reports,
+    checks,
     evidenceDir: dir,
     reportPath: join(dir, "report.json"),
     summaryPath: join(dir, "report.md"),
@@ -731,6 +744,8 @@ export function renderScenarioMarkdown(r: ScenarioReport): string {
       return `| ${s.index} | ${cell(s.name)} | ${s.status.toUpperCase()} | ${s.durationMs} | ${files.join(", ")} |`;
     }),
   ];
+  lines.push("", "## Checks", "", "| Check | Result | What |", "| --- | --- | --- |", ...r.checks.map((c) => `| ${c.id} | ${c.status.toUpperCase()} | ${cell(c.summary)} |`));
+  for (const c of r.checks.filter((x) => x.status === "fail")) lines.push("", `${c.id}:`, "", ...(c.details ?? []).map((d) => `- ${cell(d)}`));
   const failures = r.steps.filter((s) => s.status === "fail");
   if (failures.length) {
     lines.push("", "## Failures", "");

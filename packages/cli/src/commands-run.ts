@@ -1,9 +1,10 @@
 import type { Command } from "commander";
-import { ERROR_CODES, STEP_ACTIONS, loadScenario, runScenario, type StepReport } from "@tapdance/sdk";
+import { ERROR_CODES, STEP_ACTIONS, loadScenario, runScenario, type CheckStatus, type StepReport } from "@tapdance/sdk";
 import { run, spawnKeepalive, type GlobalOptions } from "./context.js";
 import { bold, dim, green, red, yellow } from "./output.js";
 
 const MARK: Record<StepReport["status"], string> = { pass: green("✓"), fail: red("✗"), skipped: dim("–") };
+const CHECK_MARK: Record<CheckStatus, string> = { pass: green("✓"), fail: red("✗"), unsure: yellow("?"), info: dim("·") };
 
 function stepLine(s: StepReport): string {
   const head = `${MARK[s.status]} ${String(s.index).padStart(2)} ${s.name} ${dim(s.status === "skipped" ? "skipped" : `${s.durationMs} ms`)}`;
@@ -57,6 +58,8 @@ Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main
         }
         out.result(report, () =>
           [
+            "",
+            ...report.checks.map((c) => `${CHECK_MARK[c.status]} check ${c.id}: ${c.status === "fail" ? red(c.summary) : dim(c.summary)}`),
             "",
             `${report.status === "pass" ? green(bold("PASS")) : red(bold("FAIL"))} ${report.scenario} ${dim(`· ${report.summary.passed} passed, ${report.summary.failed} failed, ${report.summary.skipped} skipped · ${(report.durationMs / 1000).toFixed(1)} s`)}`,
             `${dim("device:")} ${report.device.model} (${report.device.platform} ${report.device.osVersion})${report.app ? `  ${dim("app:")} ${report.app.id}` : ""}`,
