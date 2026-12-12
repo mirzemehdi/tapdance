@@ -16,6 +16,34 @@ class FakeDeviceOpsProvider extends FakeProvider {
   }
 }
 
+/** Still not a device: crash lines, log lines, iOS crash reports and frame data a test sets, and a hook after a tap. */
+class FakeChecksProvider extends FakeProvider {
+  crashLines: string[] = [];
+  logLines: string[] = [];
+  reports: Array<{ name: string; bundleId: string; exception?: string; time: string }> = [];
+  afterTap?: () => void;
+  async tap(...args: Parameters<FakeProvider["tap"]>) {
+    const r = await super.tap(...args);
+    this.afterTap?.();
+    return r;
+  }
+  async crashLogs() {
+    return { source: "fake crash", lines: [...this.crashLines], truncated: false };
+  }
+  async logs() {
+    return { source: "fake", lines: [...this.logLines], truncated: false };
+  }
+  async device(_handle: LeaseHandle, operation: DeviceOperation): Promise<DeviceOperationResult> {
+    if (operation.kind === "crash-list") return { ok: true, message: "", data: { reports: this.reports.filter((r) => !operation.appId || r.bundleId === operation.appId) } };
+    if (operation.kind === "crash-pull") {
+      await writeFile(operation.outPath, "fake crash report");
+      return { ok: true, message: "Saved", path: operation.outPath, data: { name: operation.name } };
+    }
+    if (operation.kind === "perf") return { ok: true, message: "Collected frames data", data: { frames: { janky: 3, total: 120 } } };
+    return { ok: true, message: "done" };
+  }
+}
+
 async function setup(provider = new FakeProvider()) {
   const home = await mkdtemp(join(tmpdir(), "td-scn-"));
   const cwd = await mkdtemp(join(tmpdir(), "td-scn-proj-"));
@@ -170,7 +198,8 @@ describe("scenario files (FakeProvider)", () => {
     await t.lease({ platform: "android" });
     const report = await runScenario(t, scenario);
     expect(report.steps.map((s) => s.status)).toEqual(["pass", "pass"]);
-    expect(provider.calls.filter((c) => c.method === "device").map((c) => c.args[0])).toEqual([{ kind: "clear-app-data", appId: "dev.tapdance.demo" }]);
+    // The second device operation is the frames check every run makes after its last step.
+    expect(provider.calls.filter((c) => c.method === "device").map((c) => c.args[0])).toEqual([{ kind: "clear-app-data", appId: "dev.tapdance.demo" }, { kind: "perf", metric: "frames", appId: "dev.tapdance.demo" }]);
   });
 
   it("an invalid scenario points at the scenario docs by their full address (docs are not in the npm package)", () => {
@@ -241,7 +270,8 @@ describe("scenario files (FakeProvider)", () => {
     expect(scenario.steps[0]).toEqual({ action: "checkpoint", args: { name: "signed in" } });
     expect(describeStep(scenario.steps[0]!)).toBe('checkpoint "signed in"');
     const report = await runScenario(t, scenario);
-    expect(report.status).toBe("pass");
+    // The step passes; the unlabelled button on that screen fails the run through the accessibility check.
+    expect(report).toMatchObject({ status: "fail", summary: { passed: 1, failed: 0 } });
     const step = report.steps[0]!;
     expect(step).toMatchObject({ action: "checkpoint", status: "pass", checkpoint: { name: "signed in" } });
     expect(step.checkpoint).not.toHaveProperty("recordingOffsetMs");
@@ -272,6 +302,86 @@ describe("scenario files (FakeProvider)", () => {
     expect(offset).toBeGreaterThanOrEqual(30);
     expect(offset).toBeLessThan(10_000);
     expect(report.steps[4]!.checkpoint).toEqual({ name: "after" });
+  });
+
+  // MOCKED (FakeChecksProvider): the checks' rules, not what a device's crash buffer or log holds.
+  it("checks: a crash of the app during the run fails it though every step passed, and continue_on_failure does not hide it", async () => {
+    const provider = new FakeChecksProvider();
+    const old = "12-12 09:00:00.000   111   111 E AndroidRuntime: Process: dev.tapdance.demo, PID: 111";
+    const crash = ["12-12 10:00:01.000  4242  4242 E AndroidRuntime: FATAL EXCEPTION: main", "12-12 10:00:01.000  4242  4242 E AndroidRuntime: Process: dev.tapdance.demo, PID: 4242"];
+    provider.crashLines = [old];
+    provider.afterTap = () => provider.crashLines.push(...crash);
+    const { t } = await setup(provider);
+    await t.lease({ platform: "android" });
+    const scenario = validateScenario({ name: "Crash", app: { id: "dev.tapdance.demo" }, steps: [{ tap: { text: "Sign in" }, continue_on_failure: true }] });
+    const report = await runScenario(t, scenario, { continueOnFailure: true });
+    expect(report.steps.map((s) => s.status)).toEqual(["pass"]);
+    expect(report.status).toBe("fail");
+    const crashes = report.checks.find((c) => c.id === "crashes")!;
+    expect(crashes).toMatchObject({ status: "fail", summary: expect.stringContaining("dev.tapdance.demo") });
+    // Only what the run added: the crash from before the first step is not this run's.
+    expect(crashes.details).toEqual(crash);
+    const md = await readFile(report.summaryPath, "utf8");
+    expect(md).toContain("# Crash: FAIL");
+    expect(md).toMatch(/## Checks[\s\S]*\| crashes \| FAIL \|/);
+    expect(JSON.parse(readFileSync(report.reportPath, "utf8"))).toMatchObject({ status: "fail", checks: [{ id: "crashes", status: "fail" }, { id: "fault_logs" }, { id: "accessibility" }, { id: "frames" }] });
+
+    // The crash of another app is not this app's.
+    provider.afterTap = () => provider.crashLines.push("12-12 10:05:00.000  5000  5000 E AndroidRuntime: Process: com.other.app, PID: 5000");
+    const other = await runScenario(t, scenario);
+    expect(other.status).toBe("pass");
+    expect(other.checks.find((c) => c.id === "crashes")).toMatchObject({ status: "pass" });
+  });
+
+  // MOCKED (FakeChecksProvider).
+  it("checks: a clean run passes them; fault lines of the app and audit errors at a checkpoint fail it; frame data is reported, not judged", async () => {
+    const provider = new FakeChecksProvider();
+    provider.logLines = ["12-12 09:00:00.000  4242  4242 F libc    : Fatal signal 6 (SIGABRT) before the run"];
+    const { t } = await setup(provider);
+    await t.lease({ platform: "android" });
+    const scenario = validateScenario({ name: "Clean", app: { id: "dev.tapdance.demo" }, steps: [{ tap: { text: "Sign in" } }, { checkpoint: { name: "home" } }] });
+    const clean = await runScenario(t, scenario);
+    expect(clean.status).toBe("pass");
+    expect(clean.checks.map((c) => [c.id, c.status])).toEqual([["crashes", "pass"], ["fault_logs", "pass"], ["accessibility", "pass"], ["frames", "info"]]);
+    const frames = clean.checks.find((c) => c.id === "frames")!;
+    expect(JSON.parse(readFileSync(frames.files![0]!, "utf8"))).toEqual({ frames: { janky: 3, total: 120 } });
+
+    const fault = "12-12 10:00:02.000  4242  4242 F libc    : Fatal signal 11 (SIGSEGV)";
+    provider.afterTap = () => provider.logLines.push("12-12 10:00:02.000  4242  4242 I Demo    : signed in", fault);
+    provider.screen = { app: "dev.tapdance.demo", elements: [{ ref: "@e1", role: "button" }], truncated: false, warnings: [] };
+    const bad = await runScenario(t, scenario);
+    expect(bad.steps.map((s) => s.status)).toEqual(["pass", "pass"]);
+    expect(bad.status).toBe("fail");
+    expect(bad.checks.find((c) => c.id === "fault_logs")).toMatchObject({ status: "fail", details: [fault] });
+    const a11y = bad.checks.find((c) => c.id === "accessibility")!;
+    expect(a11y).toMatchObject({ status: "fail", files: [bad.steps[1]!.evidence!.audit] });
+    expect(a11y.details![0]).toMatch(/^home: /);
+  });
+
+  // MOCKED (FakeChecksProvider).
+  it("checks: unsure, not failed, when the scenario names no app or has no checkpoint", async () => {
+    const { t } = await setup(new FakeChecksProvider());
+    await t.lease({ platform: "android" });
+    const report = await runScenario(t, validateScenario({ name: "Bare", steps: [{ press_key: { key: "home" } }] }));
+    expect(report.status).toBe("pass");
+    expect(report.checks.map((c) => [c.id, c.status])).toEqual([["crashes", "unsure"], ["fault_logs", "unsure"], ["accessibility", "unsure"], ["frames", "unsure"]]);
+    expect(report.checks[0]!.summary).toMatch(/names no app/);
+    expect(report.checks[2]!.summary).toMatch(/No checkpoint/);
+  });
+
+  // MOCKED (FakeChecksProvider): iOS reads crash report files, not a crash buffer.
+  it("checks on iOS: a new crash report of the app fails the run and is saved; frame health is not available", async () => {
+    const provider = new FakeChecksProvider();
+    provider.reports = [{ name: "TapdanceDemo-old.ips", bundleId: "dev.tapdance.demo", time: "2026-12-12 09:00:00" }];
+    provider.afterTap = () => provider.reports.unshift({ name: "TapdanceDemo-new.ips", bundleId: "dev.tapdance.demo", exception: "EXC_CRASH", time: "2026-12-12 10:00:01" });
+    const { t } = await setup(provider);
+    await t.lease({ platform: "ios" });
+    const report = await runScenario(t, validateScenario({ name: "iOS crash", app: { id: "dev.tapdance.demo" }, steps: [{ tap: { text: "Sign in" } }] }));
+    expect(report.status).toBe("fail");
+    const crashes = report.checks.find((c) => c.id === "crashes")!;
+    expect(crashes).toMatchObject({ status: "fail", details: ["TapdanceDemo-new.ips EXC_CRASH 2026-12-12 10:00:01"] });
+    expect(readFileSync(crashes.files![0]!, "utf8")).toBe("fake crash report");
+    expect(report.checks.find((c) => c.id === "frames")).toMatchObject({ status: "info", summary: expect.stringContaining("not available") });
   });
 
   it("checkpoint: needs a name, and a name is used once per scenario", () => {

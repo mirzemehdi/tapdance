@@ -34,3 +34,4 @@ export { isPrivateHost, TESTED_SIMLOCK_VERSION, readLocalProfile, defaultProfile
 export { createProfile, editProfile, deleteProfile, listProfiles, installedImages, type ProfileCreateOptions } from "./profiles.js";
 export { PROFILE_PROVIDER, type ProfileRecord } from "@tapdance/provider-simlock";
 export { auditScreen, type AuditReport, type AuditFinding, type AuditRule } from "./audit.js";
+export { type CheckResult, type CheckId, type CheckStatus } from "./checks.js";

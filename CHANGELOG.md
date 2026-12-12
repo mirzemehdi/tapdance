@@ -16,6 +16,17 @@ file means the code exists, not that it has been tested on every platform.
   the screenshot, the UI tree without unlabelled containers and the accessibility audit of that screen
   into the run's evidence folder, and the report says how far into the running recording it was
   taken. A name is used once per scenario. Unit-tested only; not yet run on a device.
+- Every scenario run ends with four checks: `crashes` and `fault_logs` of the app, `accessibility`
+  (error findings of the audit at the checkpoints) and `frames` (Android frame data, reported and not
+  judged). They are in `report.json` (`checks`), `report.md` and the output of `tapdance run`. Only
+  what the run added counts: crashes and fault lines are read before the first step and after the
+  last. A check that cannot decide is `unsure`. Unit-tested only; not yet run on a device.
+
+### Changed
+
+- A scenario run whose steps all pass now ends as FAIL when one of the checks above fails. No option
+  switches the checks off, and `continue_on_failure` does not apply to them. Every run makes a few
+  more device reads, before the first step and after the last.
 
 ## [0.6.2] - 2026-12-12
 

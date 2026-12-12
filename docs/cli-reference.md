@@ -625,7 +625,10 @@ On Tapdance Cloud that lease waits up to 10 minutes for the machine to be create
 A failed step gets a screenshot and the full UI tree in the run's evidence folder
 (`<artifacts>/<session>/runs/<time>-<name>/`, listed by `tapdance artifacts`) and stops the run;
 `--continue-on-failure` runs every step anyway. A `checkpoint` step saves the screenshot, the UI tree
-and the accessibility audit of a screen the run reached. With `--json` the full report goes to stdout and the
+and the accessibility audit of a screen the run reached. After the last step every run makes four
+checks (`crashes`, `fault_logs`, `accessibility`, `frames`; see [scenarios.md](scenarios.md)) and
+prints one line for each; a failed check makes the run FAIL even when every step passed, and
+`--continue-on-failure` does not change that. With `--json` the full report goes to stdout and the
 step lines to stderr. Exit code 0 on PASS, 12 on FAIL, 2 for an invalid scenario file, and the usual
 codes when the run cannot start (3 when there is no device and nothing to lease).
 
