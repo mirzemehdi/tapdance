@@ -161,10 +161,14 @@ account, and iPhones on a Scaleway Mac mini the owner had rented (`--server-id`)
 ([evidence](docs/testing/evidence/2026-11-09-byoc-self-run.md)). Renting the Mac with `create` itself
 has not run on a real account yet.
 
-**Tapdance Cloud (not open yet).** You don't need a machine of your own: after `tapdance login` and
+**Tapdance Cloud.** You don't need a machine of your own: after `tapdance login` and
 `tapdance init --mode cloud`, your agent gets Android phones on a machine Tapdance Cloud runs for your
-account. The client is built, unit-tested against a mock of the service, and ran once against a real
-Tapdance Cloud machine ([evidence](docs/testing/evidence/2026-12-10-tapdance-cloud-real-run.md)). See
+account. The client ran against the deployed service in three recorded sessions
+([first](docs/testing/evidence/2026-12-11-tapdance-cloud-field-test.md),
+[second](docs/testing/evidence/2026-12-11-tapdance-cloud-field-test-2.md),
+[third](docs/testing/evidence/2026-12-12-tapdance-cloud-field-test-3.md)), after one run against a real
+Tapdance Cloud machine with the service's code running locally
+([evidence](docs/testing/evidence/2026-12-10-tapdance-cloud-real-run.md)). iOS is not offered there. See
 [Tapdance Cloud](docs/cloud.md).
 
 A machine other than the one your agent runs on is reached through [Tailscale](https://tailscale.com),
@@ -185,8 +189,9 @@ Tapdance is an early release, 0.2.x on npm. What has run for real:
   machine on a Scaleway Mac mini, each connected in under 10 minutes; Android's auto mode started and
   stopped its machine by itself. Version 0.2.x (Simlock 0.6.0) passed the Android and iOS checklists there.
 
-Not yet: a recorded run with Claude Code, Codex or Cursor itself calling the tools. The same tools have
-been driven on real phones by a scripted MCP client. Some newer features are unit-tested only. [STATUS.md](STATUS.md) lists every feature and
+Not yet: a recorded run with Claude Code, Codex or Cursor itself as the MCP client. The MCP tools have
+been driven on real emulators and simulators by a scripted MCP client, and a coding agent has driven the
+CLI in recorded runs. Physical phones have not been run. Some newer features are unit-tested only. [STATUS.md](STATUS.md) lists every feature and
 what has been proven.
 
 ## Keep your machines safe

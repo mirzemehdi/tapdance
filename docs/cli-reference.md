@@ -685,7 +685,8 @@ refused name gets `403` with the `Host` it saw and the `--allow-host` to add.
 
 #### Share links: `view --share`, `--list`, `--stop`
 
-**Unit-tested only. Never run on a real machine or in a real browser.**
+**Ran on a Tapdance Cloud machine, in real browsers** ([STATUS.md](../STATUS.md) V-06). Not run on a
+self-hosted host.
 
 `--share` starts no local viewer. It prints a link, `https://<host>/view/#s=tdv_…`, to a page the
 device's host serves itself, and returns at once. Whoever opens the link and presses **Open live view**
@@ -1189,7 +1190,8 @@ tapdance config set --global feedback.enabled true
 ```
 
 A project `tapdance.config.json` cannot turn it on ([why](configuration.md#security-settings-are-user-only)).
-Unit-tested against a mock of the service only; it has never run against the Tapdance Cloud service.
+Ran against the deployed Tapdance Cloud service ([STATUS.md](../STATUS.md) C-09); the refusals are
+unit-tested against a mock of the service only.
 
 | Option | Meaning |
 | --- | --- |

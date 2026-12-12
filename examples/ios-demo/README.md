@@ -24,7 +24,7 @@ tapdance device release
 ```
 
 Or replay the same flow from a scenario file, which builds a PASS/FAIL report with evidence (see
-[docs/scenarios.md](../../docs/scenarios.md); not yet run on a real simulator):
+[docs/scenarios.md](../../docs/scenarios.md); passed on a real simulator on 2026-11-01):
 
 ```bash
 tapdance run examples/ios-demo/signin.scenario.yaml

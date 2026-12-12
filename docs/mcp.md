@@ -21,8 +21,8 @@ What has been verified:
 - **Streamable HTTP, partly.** Tried by hand and not recorded: a request without the bearer token got
   401, the tool list came back, and `list_devices` and `get_device_status` worked. A full device loop
   over HTTP has not been run.
-- Every run used a scripted MCP client. Claude Code, Codex and Cursor themselves have not driven the
-  server in a recorded run.
+- Every run used a scripted MCP client. Claude Code, Codex and Cursor themselves have not been the
+  client of the server in a recorded run.
 
 ## stdio (an agent on this machine)
 

@@ -80,15 +80,15 @@ fastlane is ⏸ for iOS: `asc` already covers App Store Connect.
 | Item | State | IDs |
 | --- | --- | --- |
 | Multiple device pools, scheduling | 🟡 Simlock's queue and warm pool per gateway | Y-17 |
-| BYOI provisioning (GCP N2, Android) | ✅ Terraform, `host-setup.sh`, `host up` and `connect` run on a real N2 VM ([evidence](docs/testing/evidence/2026-11-03-gcp-n2-android.md), [hosting plan](docs/hosting-plan.md) stage 2); provisioning is still by hand | G-01, G-02 |
-| Rented Mac for iOS (Scaleway first) | 🟡 run twice on a Scaleway M1-M (8 GB), from a Mac and from a Linux VPS ([evidence](docs/testing/evidence/2026-11-07-vps-rented-mac-ios.md), [hosting plan](docs/hosting-plan.md) stage 3); MacStadium, AWS EC2 Mac and 16 GB offers not run | G-05, G-06 |
+| BYOI provisioning (GCP N2, Android) | ✅ Terraform, `host-setup.sh`, `host up` and `connect` run on a real N2 VM ([evidence](docs/testing/evidence/2026-11-03-gcp-n2-android.md), [hosting plan](docs/hosting-plan.md) stage 2); `tapdance machine create --cloud gcp` also made such a host in one command ([evidence](docs/testing/evidence/2026-11-09-byoc-self-run.md), M-07) | G-01, G-02 |
+| Rented Mac for iOS (Scaleway first) | 🟡 run twice on a Scaleway M1-M (8 GB), from a Mac and from a Linux VPS ([evidence](docs/testing/evidence/2026-11-07-vps-rented-mac-ios.md), [hosting plan](docs/hosting-plan.md) stage 3); a 16 GB M2-L ran on 2026-11-09 ([evidence](docs/testing/evidence/2026-11-09-byoc-self-run.md)); MacStadium and AWS EC2 Mac not run | G-05, G-06 |
 | One agent across a Linux and a Mac host | ✅ several connect targets ([evidence](docs/testing/evidence/2026-11-07-two-hosts-android-ios.md), [hosting plan](docs/hosting-plan.md) stage 4); a gateway pool across machines not run | M-06, Y-17 |
 | Browser console (many sessions) | ⬜ | V-* |
-| Tapdance Cloud: hosted fleet, accounts, metered billing (open-source core under the MIT License) | ⬜ | M-04, P-04 |
-| Usage metering | ⬜ | P-04 |
+| Tapdance Cloud: Android devices on a machine the hosted service runs for an account (the client is in this repository under the MIT License; the service is not) | 🟡 the client ran against the deployed service in three recorded sessions ([evidence](docs/testing/evidence/2026-12-12-tapdance-cloud-field-test-3.md), [cloud.md](docs/cloud.md)); iOS not offered | M-04, M-08, P-04 |
+| Usage metering | 🟡 done by the hosted service, which is not in this repository; the client prints the account's balance (`tapdance login`, `tapdance doctor`) | P-04 |
 
 ## Not planned for now
 
 Kubernetes, a custom streaming stack, Windows workers (Simlock runs on macOS and Linux only).
-Subscriptions, billing and a hosted dashboard come with Tapdance Cloud, after the self-hosted stages
-are proven.
+Subscriptions, billing and a hosted dashboard are part of the Tapdance Cloud service, not of this
+repository.

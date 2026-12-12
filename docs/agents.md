@@ -7,7 +7,8 @@ lease an emulator or simulator, install your app, drive it, and collect screensh
 > workers ([iOS](testing/evidence/2026-11-01-local-ios.md), [Android](testing/evidence/2026-11-01-android.md)),
 > and from a Linux VPS to remote hosts in device-only mode: an Android host on Google Cloud, a rented
 > Mac for iOS, and both at once ([evidence](testing/evidence/2026-11-07-two-hosts-android-ios.md)).
-> Not run: Claude Code, Codex and Cursor themselves have not driven Tapdance in a recorded run. The
+> Not run: Claude Code, Codex and Cursor themselves have not been the MCP client in a recorded run
+> (a coding agent has driven the CLI in recorded runs). The
 > configurations below follow each tool's own MCP documentation.
 
 ## What you get

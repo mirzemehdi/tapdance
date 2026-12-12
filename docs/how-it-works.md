@@ -77,7 +77,7 @@ on one Mac only, never across machines. Guide: [gateway mode](deployment/gateway
 | Rented Mac | A Mac or a Linux VPS | A Scaleway Mac mini M1-M | Proven, iOS ([from a Mac](testing/evidence/2026-11-06-rented-mac-ios.md), [from a VPS](testing/evidence/2026-11-07-vps-rented-mac-ios.md)). MacStadium and AWS EC2 Mac: not run. |
 | Two hosts, one agent | A Linux VPS | N2 for Android, rented Mac for iOS | Proven ([evidence](testing/evidence/2026-11-07-two-hosts-android-ios.md)). |
 | Gateway | Anywhere | Workers joined to a gateway | Proven on one Mac only ([evidence](testing/evidence/2026-11-01-gateway-single-host.md)). Across machines: not run. |
-| Managed cloud | Anywhere | Hosted by Tapdance | Not built. `provider: "cloud"` fails with `NOT_SUPPORTED`. |
+| Managed cloud | Anywhere | Hosted by Tapdance | Android: `provider: "cloud"` ran against the deployed Tapdance Cloud service ([evidence](testing/evidence/2026-12-11-tapdance-cloud-field-test.md), [cloud.md](cloud.md)). iOS is not offered: it fails with `NOT_SUPPORTED`. |
 
 Windows cannot be a host: Simlock runs workers on macOS and Linux only. As the agent's machine it is
 expected to work (the CLI and MCP server are plain Node.js) but has not been tested.
