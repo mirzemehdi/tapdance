@@ -33,7 +33,7 @@ Read these before changing anything, in this order:
 | `scripts/field-test/` | Dev tooling for field tests: the CLI and MCP checklist drivers and their JSON checklists. Not shipped. |
 | `scripts/host-setup.sh`, `scripts/host-setup.ps1` | One-command host setup, ending in `tapdance host up`. |
 | `patches/` | pnpm patches to upstream packages (Simlock 0.6.0, agent-device 0.21.36), listed in `NOTICE.md`. |
-| `examples/` | Small demo apps used for real-device runs (`ios-demo`, `android-demo`). |
+| `examples/` | Small demo apps used for real-device runs (`ios-demo`, `android-demo`, `ios-compat-demo`). |
 | `docs/` | User docs, ADR, test procedures, `docs/testing/evidence/`. |
 | `infrastructure/` | Reference Terraform and scripts. Nothing in `packages/` may depend on it. |
 
@@ -135,10 +135,11 @@ Change them **in the same change** as the code:
   the affected command, flag, config key, environment variable or MCP tool.
 - Docs must never claim more than `STATUS.md`. Proven for real: Android (macOS and a Google Cloud N2
   VM), AXe, the Android CLI on a local lease, two machines over Tailscale in device-only mode (worker
-  guard), a rented Scaleway Mac driven from a Mac and from a Linux VPS, and one agent with several
+  guard), a rented Scaleway Mac driven from a Mac and from a Linux VPS, one agent with several
   connect targets (a Linux VPS with an N2 host for Android and a rented Mac for iOS at once, one host
-  down; stage 4). **Not** proven yet: a gateway with a joined worker across two machines (it has run
-  on one Mac only), MacStadium and AWS EC2 Mac, a 16 GB rented Mac, the Android CLI on a remote host,
+  down; stage 4), a 16 GB rented Mac, and Android on a Tapdance Cloud machine through the deployed
+  service. **Not** proven yet: a gateway with a joined worker across two machines (it has run
+  on one Mac only), MacStadium and AWS EC2 Mac, the Android CLI on a remote host,
   an iOS install from CI on a Mac host, a host build through a deploy key, the full device loop over
   Streamable HTTP MCP, and a real agent (Claude Code, Codex, Cursor) as the MCP client; say so
   wherever you describe them.

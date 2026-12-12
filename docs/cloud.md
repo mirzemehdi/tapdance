@@ -1,9 +1,9 @@
 # Tapdance Cloud
 
-> **Status:** the Tapdance Cloud service is not open yet. The client side described here is built,
-> unit-tested against a mock of the service, and ran once against a real Tapdance Cloud machine with
-> the service's code running locally. It has never run against the deployed service. See
-> [What is verified](#what-is-verified).
+> **Status:** the Tapdance Cloud service is open. The client side described here ran against the
+> deployed service in three recorded sessions (2026-12-11 twice, 2026-12-12), after one run against a
+> real Tapdance Cloud machine with the service's code running locally. What has not run for real is
+> listed in [What is verified](#what-is-verified).
 
 With `provider: "cloud"`, your agent leases Android emulators on a machine that Tapdance Cloud runs for
 your account. You need no machine of your own. The agent uses the same CLI commands and MCP tools as
@@ -187,12 +187,18 @@ leave out personal data, app data, customer details and URLs too.
 | `USAGE` "Tapdance Cloud refused the request: …" | The service refused a field, for example because it found a secret or an email address the check here did not. | Follow the message and send again. |
 | `PROVIDER_UNAVAILABLE` "Tapdance Cloud answered HTTP 429: …" | The account has sent its limit of notes for now. | Wait the time the hint says. Retryable. |
 
-Feedback is unit-tested against a mock of the API only. It has never run against the Tapdance Cloud
-service.
+Feedback ran against the deployed service: one note with `tapdance-cli@0.5.0`
+([evidence](testing/evidence/2026-12-11-feedback-first-note.md)), and 13 notes in the first field
+session, 3 of them sent by the MCP tool `send_feedback`
+([evidence](testing/evidence/2026-12-11-tapdance-cloud-field-test.md)). The refusals in the table above
+ran only against a development copy of the service or a mock of the API.
 
 ## Share a live view
 
-**Unit-tested only. This has never run on a real machine or in a real browser.**
+**Ran on a Tapdance Cloud machine, in real browsers**, on 2026-12-11 and 2026-12-12
+([evidence](testing/evidence/2026-12-11-tapdance-cloud-field-test-2.md),
+[evidence](testing/evidence/2026-12-12-tapdance-cloud-field-test-3.md)). Not run: a self-hosted host, a
+link that runs out by time, a host with the switch off.
 
 `tapdance view --share` prints a link to a page that shows this session's device live. The machine
 serves the page itself, at `https://<machine address>/view/`. Send the link to the person who should
@@ -270,13 +276,24 @@ Every error has a code, a message and a hint. `--json` shows them as `error.code
   guard: `packages/sdk/src/cloud/cloud.test.ts`, `packages/sdk/src/tapdance.test.ts`,
   `packages/cli/src/cloud-login.test.ts`, `packages/cli/src/cli.test.ts` and
   `packages/core/src/core.test.ts`.
-- [Feedback](#feedback) has unit tests against a mock of the API only
+- Three sessions against the deployed service: on 2026-12-11 with `tapdance-cli@0.5.0`
+  ([evidence](testing/evidence/2026-12-11-tapdance-cloud-field-test.md)) and with `tapdance-cli@0.6.0`
+  ([evidence](testing/evidence/2026-12-11-tapdance-cloud-field-test-2.md)), and on 2026-12-12 with
+  `tapdance-cli@0.6.1` ([evidence](testing/evidence/2026-12-12-tapdance-cloud-field-test-3.md)): the
+  first lease on a new machine, idle stop, a lease on a stopped machine, `device release
+  --stop-machine`, installs, UI actions, screenshots, recordings, logs, scenarios and the MCP server
+  over stdio. Each file lists what failed in that session.
+- [Feedback](#feedback) ran against the deployed service: one note
+  ([evidence](testing/evidence/2026-12-11-feedback-first-note.md)) and 13 notes in the first session, 3
+  by the MCP tool. Its refusals have unit tests against a mock of the API only
   (`packages/sdk/src/cloud/feedback.test.ts`, `packages/cli/src/feedback.test.ts`,
-  `packages/mcp/src/feedback.test.ts`). It was not part of the run above.
-- [Share links](#share-a-live-view) have unit tests against a fake Simlock and a mocked host only
-  (`packages/cli/src/guard/share.test.ts`, `packages/cli/src/view-share.test.ts`). They have never run
-  on a real machine or in a real browser.
-- Never run against the deployed Tapdance Cloud service, which is not open yet. Buying credit and
-  credit running out on a real machine have not run either.
-- The waits above follow the service's API contract. Create and start times come from that one run.
+  `packages/mcp/src/feedback.test.ts`).
+- [Share links](#share-a-live-view) ran on a Tapdance Cloud machine in real browsers in the second and
+  third sessions. A self-hosted host, a link that runs out by time and a host with the switch off have
+  not run; those have unit tests against a fake Simlock and a mocked host only
+  (`packages/cli/src/guard/share.test.ts`, `packages/cli/src/view-share.test.ts`).
+- Not run: credit running out on a real machine, and a second computer on one account. Buying credit
+  is not covered by an evidence file here.
+- The waits above follow the service's API contract. Create and start times come from the run on
+  2026-12-10; the three sessions' own times are in their evidence files.
 - [STATUS.md](../STATUS.md) rows M-08 and C-08 track this; C-09 and S-08 track feedback.

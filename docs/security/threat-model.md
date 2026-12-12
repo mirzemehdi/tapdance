@@ -165,7 +165,9 @@ on the gateway.
 
 ## Share links (`tapdance view --share`)
 
-**Unit-tested only, with a fake Simlock and no browser. Never run on a real machine.**
+**Ran on a Tapdance Cloud machine, in real browsers** ([STATUS.md](../../STATUS.md) V-06). Not run on
+a self-hosted host; the audit log was not inspected in those runs. Otherwise unit-tested, with a fake
+Simlock and no browser.
 
 A share link lets a person without a token watch one leased device in a browser. The guard serves the
 page itself, at `https://<host>/view/`. It is off unless the host's owner sets `allow.shareLinks`

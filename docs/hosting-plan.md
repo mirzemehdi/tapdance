@@ -215,11 +215,11 @@ with their own Google Cloud or Scaleway account.
 | --- | --- | --- |
 | 5.1 | **Bring your own cloud, self-run.** One command creates a host in your Google Cloud or Scaleway account, sets it up and connects your agent. One command removes it. Then an auto mode: the CLI creates the machine on the first lease and stops it when idle, by itself | 🟡 Google Cloud run with auto mode, and a Scaleway Mac set up with `--server-id` ([evidence](testing/evidence/2026-11-09-byoc-self-run.md)); renting a Mac with `create` not run |
 
-A hosted Tapdance Cloud ([PRODUCT.md](../PRODUCT.md) M-04) is not open and is not planned in this
-file. Its client side exists for Android (`tapdance login`, `provider: "cloud"`, see
-[cloud.md](cloud.md)): leases still go through the worker guard on a host. It is unit-tested against a
-mock API and ran once against a real machine with the service's code running locally
-([evidence](testing/evidence/2026-12-10-tapdance-cloud-real-run.md)); it has not run against the deployed service.
+A hosted Tapdance Cloud ([PRODUCT.md](../PRODUCT.md) M-04) is not planned in this file. Its client
+side exists for Android (`tapdance login`, `provider: "cloud"`, see [cloud.md](cloud.md)): leases still
+go through the worker guard on a host. It ran once against a real machine with the service's code
+running locally ([evidence](testing/evidence/2026-12-10-tapdance-cloud-real-run.md)) and against the
+deployed service in three recorded sessions ([STATUS.md](../STATUS.md) M-08).
 
 ### 5.1 · Bring your own cloud, self-run
 
