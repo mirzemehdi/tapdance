@@ -1,6 +1,6 @@
 {
   "name": "@tapdance/provider-simlock",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Tapdance device provider backed by Simlock and agent-device.",
   "license": "MIT",
   "type": "module",
