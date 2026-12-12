@@ -1085,8 +1085,12 @@ export class Tapdance {
     const named = beforeElements.filter((e) => (target.kind === "id" ? e.identifier === target.id : target.kind === "text" && (e.label === target.text || e.value === target.text)));
     // The label is the app's text: quoted and cut short.
     const disabled = !changed && result.screenChanged !== true && named.length === 1 && disabledAt(beforeElements, beforeElements.indexOf(named[0]!)) ? `${named[0]!.label ? JSON.stringify(named[0]!.label.slice(0, 80)) : describeTarget(target)} is ${named[0]!.enabled === false ? "disabled" : "inside a disabled element"}; the tap had no effect` : undefined;
-    // The reads above started new snapshots: the refs the tap listed are pinned to the last one.
-    const lists = { ...(result.changes ? { changes: repinned(result.changes, after.elements) } : {}), ...(result.stillOnScreen ? { stillOnScreen: repinned(result.stillOnScreen, after.elements) } : {}) };
+    // The reads above started new snapshots: the refs the tap listed are pinned to the last one. That is
+    // one more read, of the interactive tree: the tap's lists use its numbering, and the whole tree read
+    // above gives the same element another number.
+    const listed = [...(result.changes ?? []), ...(result.stillOnScreen ?? [])].some((line) => /@e\d+~s\d+ /.test(line));
+    const last = listed ? (await this.inspect({ interactiveOnly: true })).elements : [];
+    const lists = { ...(result.changes ? { changes: repinned(result.changes, last) } : {}), ...(result.stillOnScreen ? { stillOnScreen: repinned(result.stillOnScreen, last) } : {}) };
     return { ...result, ...lists, screenChanged: changed || result.screenChanged === true, screen, ...(disabled ? { warning: result.warning ? `${result.warning} ${disabled}` : disabled } : {}) };
   }
 

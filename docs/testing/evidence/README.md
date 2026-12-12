@@ -35,6 +35,7 @@ the runbooks link here instead of repeating it.
 | 2026-12-11 | [feedback-first-note](2026-12-11-feedback-first-note.md) | `tapdance feedback` with `tapdance-cli@0.5.0` from npm: the default refusal, then one note accepted by the deployed Tapdance Cloud service; the other refusals only against a development copy. |
 | 2026-12-11 | [tapdance-cloud-field-test](2026-12-11-tapdance-cloud-field-test.md) | First run of the deployed Tapdance Cloud service by a coding agent on a build VPS with `tapdance-cli@0.5.0`: what worked, and the problems that 0.6.0 answers. |
 | 2026-12-11 | [tapdance-cloud-field-test-2](2026-12-11-tapdance-cloud-field-test-2.md) | The same check with `tapdance-cli@0.6.0` on a new machine: one-call first lease, `--stop-machine`, view-only share links in real browsers, a 9-minute Android recording, and what 0.6.0 still gets wrong. |
+| 2026-12-12 | [tapdance-cloud-field-test-3](2026-12-12-tapdance-cloud-field-test-3.md) | Third run, with `tapdance-cli@0.6.1` on a new machine: what 0.6.1 fixed, confirmed on a device (a ref from `ui inspect` with `--settle-ms`, the disabled warning, a long recording as one recording in parts, the share link's "full" page), and three things 0.6.1 still gets wrong. |
 
 ## File names
 

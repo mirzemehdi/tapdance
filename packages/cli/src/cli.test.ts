@@ -706,7 +706,8 @@ describe("a recording in several MP4 parts, in text", () => {
     expect(artifactsText([shot, main, ...parts, orphan]).split("\n")).toEqual([
       `${at}  screenshot shot.png (2.0 KiB)`,
       "  /a/shot.png",
-      `${at}  recording rec.mp4 (2.0 KiB), 4 parts`,
+      // The size is that of the four parts together, not of the first.
+      `${at}  recording rec.mp4 (8.0 KiB), 4 parts`,
       "  /a/rec.mp4",
       "  /a/rec.part-002.mp4",
       "  /a/rec.part-003.mp4",
