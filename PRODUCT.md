@@ -286,6 +286,7 @@ phase by phase (§19).
 | Y-15 | `tapdance project inspect`: project name, platforms, framework, package/bundle ids, build tools, test frameworks, workers, devices, build configurations, integration status — no guessing. | V15 |
 | Y-16 | Consistent session, job, worker and artifact ids; commands such as `session status`, `session logs`, `artifacts list/get`, `workers status`; auditable history without sensitive data. | V16 |
 | Y-17 | Roadmap phases: (1) foundations — CLI, MCP, local Android and Mac workers, remote workers, Simlock, Android CLI, AXe, discovery/leasing, screenshots, recordings, logs, capabilities, doctor, secure connectivity; (2) testing — structured UI, semantic interaction, Maestro/XCTest/Espresso, result envelope, evidence, replay, cleanup; (3) debugging — visual regression, failure diagnosis, annotations, environment controls, snapshots, human takeover, streaming; (4) lifecycle — Android/iOS builds, archives, asc, fastlane, release preflight, publish authorization; (5) infrastructure — multiple workers, pools, scheduling, resources, BYOI automation, cloud provisioning, managed Android/Mac, metering. | V19 |
+| Y-18 | A passing run carries evidence: checkpoints in a scenario capture a screenshot, a compact UI tree, an accessibility audit and the offset into the recording. | C |
 
 ## 20. Landscape (keep current)
 

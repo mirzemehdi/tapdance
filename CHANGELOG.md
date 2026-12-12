@@ -10,6 +10,13 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Added
+
+- Scenario files have a `checkpoint` step (`checkpoint: { name: signed in }`). When it passes it saves
+  the screenshot, the UI tree without unlabelled containers and the accessibility audit of that screen
+  into the run's evidence folder, and the report says how far into the running recording it was
+  taken. A name is used once per scenario. Unit-tested only; not yet run on a device.
+
 ## [0.6.2] - 2026-12-12
 
 Fixes from the third run of the deployed Tapdance Cloud service. Unit-tested only; none has run on a

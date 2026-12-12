@@ -222,6 +222,62 @@ describe("scenario files (FakeProvider)", () => {
     expect(report).toMatchObject({ leased: true, released: false });
     expect(await t.current()).toBeDefined();
   });
+
+  // MOCKED (FakeProvider): which files a checkpoint writes on a passing step; not a device.
+  it("checkpoint: a passing step saves the screenshot, the compact UI tree and the accessibility audit", async () => {
+    const { t, provider } = await setup();
+    await t.lease({ platform: "android" });
+    provider.screen = {
+      app: "dev.tapdance.demo",
+      elements: [
+        { ref: "@e1", role: "group" },
+        { ref: "@e2", role: "text", label: "Welcome, ada@example.com", identifier: "result" },
+        { ref: "@e3", role: "button" },
+      ],
+      truncated: false,
+      warnings: [],
+    };
+    const scenario = parseScenario("name: Proof\nsteps:\n  - checkpoint: { name: signed in }\n");
+    expect(scenario.steps[0]).toEqual({ action: "checkpoint", args: { name: "signed in" } });
+    expect(describeStep(scenario.steps[0]!)).toBe('checkpoint "signed in"');
+    const report = await runScenario(t, scenario);
+    expect(report.status).toBe("pass");
+    const step = report.steps[0]!;
+    expect(step).toMatchObject({ action: "checkpoint", status: "pass", checkpoint: { name: "signed in" } });
+    expect(step.checkpoint).not.toHaveProperty("recordingOffsetMs");
+    expect(step.evidence).toEqual({
+      screenshot: join(report.evidenceDir, "step-01-checkpoint.png"),
+      tree: join(report.evidenceDir, "step-01-tree.json"),
+      audit: join(report.evidenceDir, "step-01-audit.json"),
+    });
+    expect(existsSync(step.evidence!.screenshot!)).toBe(true);
+    // The tree is the compact one: the unlabelled container is dropped.
+    expect((JSON.parse(readFileSync(step.evidence!.tree!, "utf8")) as { elements: Array<{ ref: string }> }).elements.map((e) => e.ref)).toEqual(["@e2", "@e3"]);
+    // The audit is of that same screen: the button without a label is its one finding.
+    expect(JSON.parse(readFileSync(step.evidence!.audit!, "utf8"))).toMatchObject({ app: "dev.tapdance.demo", counts: { "unlabelled-control": 1 } });
+    expect(provider.calls.filter((c) => c.method === "inspect")).toHaveLength(1);
+    expect((await t.listArtifacts()).map((a) => a.path)).toEqual(expect.arrayContaining(Object.values(step.evidence!)));
+    const md = await readFile(report.summaryPath, "utf8");
+    expect(md).toContain('checkpoint "signed in"');
+    expect(md).toContain("`step-01-checkpoint.png`, `step-01-tree.json`, `step-01-audit.json`");
+  });
+
+  // MOCKED (FakeProvider): the offset comes from the session's recording start, not from a video file.
+  it("checkpoint: carries the offset into the running recording", async () => {
+    const { t } = await setup();
+    await t.lease({ platform: "android" });
+    const report = await runScenario(t, validateScenario({ name: "rec", steps: ["start_recording", { sleep: { ms: 30 } }, { checkpoint: { name: "home" } }, "stop_recording", { checkpoint: { name: "after" } }] }));
+    expect(report.steps.map((s) => s.status)).toEqual(["pass", "pass", "pass", "pass", "pass"]);
+    const offset = report.steps[2]!.checkpoint!.recordingOffsetMs!;
+    expect(offset).toBeGreaterThanOrEqual(30);
+    expect(offset).toBeLessThan(10_000);
+    expect(report.steps[4]!.checkpoint).toEqual({ name: "after" });
+  });
+
+  it("checkpoint: needs a name, and a name is used once per scenario", () => {
+    expect(() => validateScenario({ name: "x", steps: [{ checkpoint: {} }] })).toThrow(/steps\[0\]\.checkpoint\.name/);
+    expect(() => validateScenario({ name: "x", steps: [{ checkpoint: { name: "home" } }, { checkpoint: { name: "home" } }] })).toThrow(/steps\[1\]\.checkpoint\.name: The checkpoint name "home" is used twice/);
+  });
 });
 
 describe("scenarioFromToolCalls", () => {
