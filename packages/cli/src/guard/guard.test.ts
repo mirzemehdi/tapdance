@@ -1474,7 +1474,9 @@ describe("cost guard (fake Simlock, fake clock, fake stop runner)", () => {
   });
 
   it("past the uptime cap refuses new leases with the owner's reason, and powers off once none runs", async () => {
-    const c = costGuard({ idleMinutes: 0, maxUptimeHours: 8 }, NO_LEASES, { uptime: 9 * 3600 });
+    // A lease still runs, so the guard cannot power off before the refusal below is checked.
+    const status = { leases: [{ id: C }], devices: [] };
+    const c = costGuard({ idleMinutes: 0, maxUptimeHours: 8 }, status, { uptime: 9 * 3600 });
     const t = await c.ready;
     const refused = await t.allocate(t.alice.secret, A);
     expect(refused.status).toBe(503);
@@ -1483,6 +1485,8 @@ describe("cost guard (fake Simlock, fake clock, fake stop runner)", () => {
     expect(body.error.message).toContain("uptime cap (8 h)");
     expect(body.error.hint).toContain("owner set an uptime cap");
     expect(t.upstream.seen.some((s) => s.body.includes("lease.allocate"))).toBe(false);
+    expect(c.calls).toEqual([]);
+    status.leases = [];
     await until(() => c.calls.length > 0);
   });
 
