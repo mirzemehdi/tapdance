@@ -72,6 +72,7 @@ Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main
             `${VERDICT[report.verdict.status]} ${report.scenario} ${dim(`· ${report.summary.passed} passed, ${report.summary.failed} failed, ${report.summary.skipped} skipped · ${(report.durationMs / 1000).toFixed(1)} s`)}`,
             `${dim("device:")} ${report.device.model} (${report.device.platform} ${report.device.osVersion})${report.app ? `  ${dim("app:")} ${report.app.id}` : ""}`,
             `${dim("report:")} ${report.summaryPath}`,
+            `${dim("proof:")} ${report.proofPath}`,
             ...(keepalive ? [yellow(keepalive)] : []),
           ].join("\n"),
         );

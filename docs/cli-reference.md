@@ -618,8 +618,9 @@ tapdance run <file> [--keep-lease] [--continue-on-failure] [--out <folder>] [--b
 
 Replays a scenario file (YAML or JSON; format in [scenarios.md](scenarios.md), and a short example
 and the step types in `tapdance run --help`) on this session's
-device and prints one line per step (✓/✗, name, milliseconds), then PASS, FAIL or UNSURE and the path
-of `report.md`. If the session holds no device and the scenario has a `device:` block, that device is
+device and prints one line per step (✓/✗, name, milliseconds), then PASS, FAIL or UNSURE and the paths
+of `report.md` and of `proof.html`, the run as one page to open in a browser (with `proof.md`, the
+verdict as Markdown for a pull request, beside it). If the session holds no device and the scenario has a `device:` block, that device is
 leased for the run and released at the end; `--keep-lease` keeps it and renews it in the background.
 On Tapdance Cloud that lease waits up to 10 minutes for the machine to be created or started.
 A failed step gets a screenshot and the full UI tree in the run's evidence folder

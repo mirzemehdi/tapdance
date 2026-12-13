@@ -56,6 +56,7 @@ Xcode).
 | Test replay | 🟡 scenario files with `tapdance run` (passed on a real iOS simulator and Android emulator; no Maestro export) | Y-09 |
 | Scenario checkpoints: a passing step saves a screenshot, the UI tree and an accessibility audit | 🟡 unit-tested only, not yet run on a device | Y-18 |
 | Verification run: checks every scenario run makes (crashes, fault-level log lines, accessibility, frame data), comparison with a baseline run, a compact verdict | 🟡 the checks, the comparison of checkpoints with a baseline run (UI tree, then screenshot) and the verdict are built, unit-tested only | Y-19 |
+| Proof bundle: every scenario run writes `proof.html` (the verdict, before and after per checkpoint, the recording with its step list, the checks; one file, nothing loaded from a network) and `proof.md` for a pull request | 🟡 unit-tested, and opened in a browser with sample data; not yet written by a run on a device | Y-20 |
 | Smaller screenshots for agents: MCP `take_screenshot` returns the image scaled down by default, `full_size` for the original | 🟡 unit-tested only, not yet run on a device | Y-21 |
 | Visual comparisons | 🟡 a checkpoint's screenshot is compared with the baseline's when the UI trees are equal, with a picture of the changed pixels; unit-tested only | Y-06 |
 | Device state: settings, permissions, files, notifications, reset, intents, perf (local and through the guard) | ✅ Android · ✅ iOS locally | U-07–U-12, Y-10 |
