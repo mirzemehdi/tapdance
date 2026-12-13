@@ -579,6 +579,84 @@ describe("scenario files (FakeProvider)", () => {
       const { t: t2, out } = await baselineRun();
       await expect(runScenario(t2, scenario, { artifactsDir: out, baseline: out })).rejects.toMatchObject({ code: "USAGE" });
     });
+
+    // MOCKED (FakeChecksProvider): what the two files hold, not how the page looks in a browser.
+    const targetsOf = (html: string) => [...html.matchAll(/\s(?:src|href)="([^"]*)"/g)].map((m) => m[1]!);
+
+    it("proof: every run writes proof.html and proof.md with the verdict, the checkpoints and the checks, and the page points at nothing outside its folder", async () => {
+      const { t, first, out } = await baselineRun();
+      expect(first.proofPath).toBe(join(out, "proof.html"));
+      expect(first.proofMarkdownPath).toBe(join(out, "proof.md"));
+      expect(JSON.parse(readFileSync(first.reportPath, "utf8"))).toMatchObject({ proofPath: first.proofPath, proofMarkdownPath: first.proofMarkdownPath });
+      const html = await readFile(first.proofPath, "utf8");
+      expect(html).toContain("<title>PASS: Proof</title>");
+      expect(html).toContain("signed in");
+      for (const check of first.checks) expect(html).toContain(check.id);
+      const targets = targetsOf(html);
+      expect(targets.length).toBeGreaterThan(0);
+      for (const target of targets) expect(target.startsWith("data:") || target.startsWith("#") || (!target.includes("/") && existsSync(join(out, target))), target.slice(0, 80)).toBe(true);
+      expect(html).not.toMatch(/https?:\/\//);
+      const md = await readFile(first.proofMarkdownPath, "utf8");
+      expect(md).toMatch(/^## Proof: PASS$/m);
+      expect(md).toContain("[proof.html](proof.html)");
+      expect(md).toMatch(/\| signed in \| .*\[step-02-checkpoint\.png\]\(step-02-checkpoint\.png\)/);
+      expect((await t.artifacts.list(t.sessionId)).filter((a) => a.path === first.proofPath || a.path === first.proofMarkdownPath).length).toBe(2);
+    });
+
+    it("proof: a checkpoint that differs from its baseline shows before, after and the difference, inlined, and proof.md links the files", async () => {
+      const provider = new FakeChecksProvider();
+      provider.shot = picture();
+      provider.screen = screenOf("Welcome, ada@example.com");
+      const { t, cwd } = await setup(provider);
+      await t.lease({ platform: "android" });
+      const out = join(cwd, "baseline");
+      await runScenario(t, scenario, { artifactsDir: out });
+      provider.shot = picture({ text: false });
+      const after = await runScenario(t, scenario, { baseline: out, artifactsDir: join(cwd, "after") });
+      const html = await readFile(after.proofPath, "utf8");
+      expect(html).toContain("<title>FAIL: Proof</title>");
+      for (const word of ["Before", "After", "Difference"]) expect(html).toContain(word);
+      expect(targetsOf(html).filter((x) => x.startsWith("data:image/png;base64,")).length).toBe(3);
+      expect(html).toContain("The UI tree is the same as the baseline but the screenshot differs");
+      expect(html).not.toContain(out);
+      const md = await readFile(after.proofMarkdownPath, "utf8");
+      expect(md).toMatch(/^## Proof: FAIL$/m);
+      expect(md).toContain("[step-02-diff.png](step-02-diff.png)");
+      expect(md).not.toContain(`](${out}`);
+
+      // A tree that differs: the changed elements are on the page, as text.
+      provider.screen = screenOf('Welcome, <img src=x onerror="alert(1)">');
+      const other = await runScenario(t, scenario, { baseline: out });
+      const page = await readFile(other.proofPath, "utf8");
+      expect(page).toContain("Welcome, &lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
+      expect(page).not.toContain("<img src=x");
+    });
+
+    it("proof: a recording is played from the file beside the page, and each step under it carries its offset", async () => {
+      const { t } = await setup();
+      await t.lease({ platform: "android" });
+      const report = await runScenario(t, validateScenario({ name: "<b>rec</b>", steps: ["start_recording", { sleep: { ms: 30 } }, { checkpoint: { name: "home" } }, "stop_recording", { sleep: { ms: 1 } }] }));
+      expect(report.steps.map((s) => s.recordingOffsetMs === undefined)).toEqual([true, false, false, false, true]);
+      expect(report.steps[2]!.recordingOffsetMs).toBeGreaterThanOrEqual(30);
+      const html = await readFile(report.proofPath, "utf8");
+      expect(html).toMatch(/<video[^>]* src="recording\.mp4"/);
+      expect([...html.matchAll(/data-seek="(\d+)"/g)].length).toBe(3);
+      expect(html).toContain("&lt;b&gt;rec&lt;/b&gt;");
+      expect(html).not.toContain("<b>rec</b>");
+    });
+
+    it("proof: a failed step is on the page with its error and its screenshot", async () => {
+      const { t, provider } = await setup();
+      provider.visibleText = ["Invalid email or password"];
+      await t.lease({ platform: "android" });
+      const report = await runScenario(t, validateScenario({ name: "broken", steps: [{ expect_visible: { text: "Nowhere", timeout_ms: 100 } }, { sleep: { ms: 1 } }] }));
+      const html = await readFile(report.proofPath, "utf8");
+      expect(html).toContain("<title>FAIL: broken</title>");
+      expect(html).toContain(report.steps[0]!.error!.message.replace(/"/g, "&quot;"));
+      expect(html).toContain("Skipped");
+      const md = await readFile(report.proofMarkdownPath, "utf8");
+      expect(md).toContain("[step-01-failure.png](step-01-failure.png)");
+    });
   });
 
   it("checkpoint: needs a name, and a name is used once per scenario", () => {

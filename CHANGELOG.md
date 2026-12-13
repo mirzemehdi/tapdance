@@ -32,6 +32,14 @@ file means the code exists, not that it has been tested on every platform.
   than 0.020 % changed pixels fail the run, and `step-NN-diff.png` shows them in red. The status bar
   is left out (iOS: the top 62 points). Screenshots of different sizes are `unsure`. Unit-tested
   only; the limits are not tuned on a device yet.
+- Every scenario run writes `proof.html` and `proof.md` beside `report.json`. `proof.html` is the run
+  as one page to open in a browser: the verdict, each checkpoint's screenshot (with `--baseline`:
+  before, after and the picture of the changed pixels), every step, the checks, and the recording
+  with a step list that moves the video to each step. It is one file with the screenshots inside it;
+  it loads nothing from a network. `proof.md` is the verdict as Markdown for a pull request.
+  `report.json` has `proofPath`, `proofMarkdownPath` and, for steps that ran during a recording,
+  `recordingOffsetMs`; `tapdance run` prints the page's path. Unit-tested and opened in a browser
+  with sample data; not yet written by a run on a device.
 - `report.json` has a `verdict`: one criterion per step, per check and per compared checkpoint with
   `pass`, `fail` or `unsure`, a reason and file paths. `verdict.status` is `fail` if any criterion
   fails, otherwise `unsure` if any is unsure, otherwise `pass`.

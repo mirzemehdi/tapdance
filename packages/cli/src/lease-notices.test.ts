@@ -138,6 +138,9 @@ describe("lease notices in CLI output (field run 2d; MOCKED provider)", () => {
     // The scenario names no app, so the crash check cannot decide: nothing failed, and it is not a pass.
     expect(text).toMatch(/UNSURE.* x /);
     expect(text).not.toMatch(/PASS|FAIL/);
+    // The page a person opens, named after the report.
+    expect(text).toContain(`proof: ${join(cwd, "second", "proof.html")}`);
+    expect(existsSync(join(cwd, "second", "proof.html"))).toBe(true);
     expect(process.exitCode).toBe(exitBefore);
     await t.close();
   });

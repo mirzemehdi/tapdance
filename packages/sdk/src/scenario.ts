@@ -23,6 +23,7 @@ import { auditScreen } from "./audit.js";
 import { buildVerdict, compareCheckpoints, loadBaseline, type Verdict } from "./baseline.js";
 import { checksBefore, runChecks, type CheckResult, type CheckpointAudit } from "./checks.js";
 import { renewIfDue } from "./keepalive.js";
+import { proofData, renderProofHtml, renderProofMarkdown } from "./proof-page.js";
 import { leaseCommand, type Tapdance } from "./tapdance.js";
 
 /**
@@ -256,6 +257,8 @@ export interface StepReport {
   evidence?: { screenshot?: string; tree?: string; recording?: string; audit?: string };
   /** A passed checkpoint: its name, and how far into the running recording it was taken. */
   checkpoint?: { name: string; recordingOffsetMs?: number };
+  /** How far into the running recording this step started; absent when no recording was running. */
+  recordingOffsetMs?: number;
 }
 
 export interface ScenarioReport {
@@ -285,6 +288,10 @@ export interface ScenarioReport {
   evidenceDir: string;
   reportPath: string;
   summaryPath: string;
+  /** proof.html: the run as one page, with the checkpoints' screenshots inside it. */
+  proofPath: string;
+  /** proof.md: the verdict as Markdown for a pull request. */
+  proofMarkdownPath: string;
 }
 
 export interface RunScenarioOptions {
@@ -401,6 +408,8 @@ interface RunContext {
   dir: string;
   resolvePath: (path: string) => string;
   recording: boolean;
+  /** When the running recording started, by this machine's clock. */
+  recordingStartedAt?: number;
   recordings: number;
   appId?: string;
   /** What each passed checkpoint step reports besides its files, by step index. */
@@ -473,6 +482,7 @@ async function runStep(ctx: RunContext, step: ScenarioStep, index: number, name:
       ctx.recordings += 1;
       const r = await t.startRecording(join(ctx.dir, ctx.recordings === 1 ? "recording.mp4" : `recording-${ctx.recordings}.mp4`));
       ctx.recording = true;
+      ctx.recordingStartedAt = Date.now();
       return { recording: r.path };
     }
     case "stop_recording": {
@@ -654,10 +664,11 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
       // Long runs keep the lease alive; another renewer (keepalive, MCP server) is left alone.
       await renewIfDue(tapdance, { idleMs: 0 }).catch(() => undefined);
       const stepStarted = Date.now();
+      const offset = ctx.recording && ctx.recordingStartedAt !== undefined ? { recordingOffsetMs: Math.max(0, stepStarted - ctx.recordingStartedAt) } : {};
       try {
         const evidence = await withTimeout(runStep(ctx, step, index, name), step);
         const checkpoint = ctx.checkpoints.get(index);
-        report = { index, name, action: step.action, status: "pass", durationMs: Date.now() - stepStarted, ...(evidence ? { evidence } : {}), ...(checkpoint ? { checkpoint } : {}) };
+        report = { index, name, action: step.action, status: "pass", durationMs: Date.now() - stepStarted, ...(evidence ? { evidence } : {}), ...(checkpoint ? { checkpoint } : {}), ...offset };
       } catch (error) {
         const e = toTapdanceError(error);
         const durationMs = Date.now() - stepStarted;
@@ -671,6 +682,7 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
           durationMs,
           error: { code: e.code, message: e.message, ...(e.hint ? { hint: e.hint } : {}) },
           ...(evidence ? { evidence } : {}),
+          ...offset,
         };
         // Without a device nothing after this can run.
         if (lost || !(options.continueOnFailure || step.continue_on_failure)) stopped = true;
@@ -730,13 +742,19 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
     evidenceDir: dir,
     reportPath: join(dir, "report.json"),
     summaryPath: join(dir, "report.md"),
+    proofPath: join(dir, "proof.html"),
+    proofMarkdownPath: join(dir, "proof.md"),
   } satisfies ScenarioReport);
 
   await writeFile(report.reportPath, `${JSON.stringify(report, null, 2)}\n`);
   await writeFile(report.summaryPath, renderScenarioMarkdown(report));
+  await writeFile(report.proofPath, renderProofHtml(await proofData(report, baseline)));
+  await writeFile(report.proofMarkdownPath, renderProofMarkdown(report));
   const base = { kind: "other" as const, sessionId: tapdance.sessionId, leaseId: h.leaseId };
   await tapdance.artifacts.record({ ...base, path: report.reportPath, note: `scenario "${scenario.name}" ${report.status.toUpperCase()}: report.json` });
   await tapdance.artifacts.record({ ...base, path: report.summaryPath, note: `scenario "${scenario.name}" ${report.status.toUpperCase()}: report.md` });
+  await tapdance.artifacts.record({ ...base, path: report.proofPath, note: `scenario "${scenario.name}" ${report.verdict.status.toUpperCase()}: proof.html` });
+  await tapdance.artifacts.record({ ...base, path: report.proofMarkdownPath, note: `scenario "${scenario.name}" ${report.verdict.status.toUpperCase()}: proof.md` });
   for (const c of compared.filter((x) => x.status === "fail")) await tapdance.artifacts.record({ ...base, path: c.files!.at(-1)!, note: `differences from the baseline at checkpoint: ${c.name}` });
   return report;
 }

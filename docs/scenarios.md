@@ -42,6 +42,7 @@ tapdance run examples/ios-demo/signin.scenario.yaml
 UNSURE iOS demo sign-in · 8 passed, 0 failed, 0 skipped · 9.7 s
 device: iPhone 16 (ios 18.5)  app: dev.tapdance.demo
 report: ./tapdance-artifacts/<session>/runs/<time>-ios-demo-sign-in/report.md
+proof: ./tapdance-artifacts/<session>/runs/<time>-ios-demo-sign-in/proof.html
 ```
 
 (The timings above are illustrative. This scenario has no `checkpoint` step, so no screen was audited
@@ -208,6 +209,8 @@ Each run writes an evidence folder in the session's artifacts folder (`artifacts
 | --- | --- |
 | `report.json` | The full report (below). |
 | `report.md` | A short summary: device, app, environment, one table row per step, and the failures. |
+| `proof.html` | The run as one page to open in a browser: the verdict, the checkpoints' screenshots, the recording with its steps, the checks. See [The proof page](#the-proof-page). |
+| `proof.md` | The verdict as Markdown for a pull request. |
 | `step-NN-failure.png` | The screen when step NN failed. |
 | `step-NN-tree.json` | The full UI tree (all elements, not only interactive ones) when step NN failed. |
 | `step-NN-screenshot.png` | A `take_screenshot` step's image. |
@@ -246,7 +249,8 @@ Every file is also recorded in the session's artifact manifest, so `tapdance art
   ],
   "checks": [ … ],
   "verdict": { "status": "fail", "criteria": [ … ] },
-  "evidenceDir": "…", "reportPath": "…/report.json", "summaryPath": "…/report.md"
+  "evidenceDir": "…", "reportPath": "…/report.json", "summaryPath": "…/report.md",
+  "proofPath": "…/proof.html", "proofMarkdownPath": "…/proof.md"
 }
 ```
 
@@ -387,6 +391,44 @@ names no app, no `checkpoint` step passed, or the baseline lacks a checkpoint. T
 stays `pass` or `fail` and matches the exit code; `verdict.status` is the one that also says
 `unsure`. `report.md` is headed by the verdict.
 
+## The proof page
+
+Every run writes `proof.html` and `proof.md` beside `report.json`. Unit-tested, and the page was
+opened from disk in headless Chrome with sample data; not yet written by a run on a device.
+
+`proof.html` is one file to open in a browser. It loads nothing from a network and links to nothing
+outside the run's folder, so the folder can be zipped, moved or attached as it is.
+
+- **The verdict:** PASS, FAIL or UNSURE, how many criteria failed, are unsure and passed, and each
+  failed or undecided criterion with its reason. Then the device, the app, the start time, the
+  duration and the git commit.
+- **Checkpoints:** the screenshot of each checkpoint. With `--baseline`: the baseline's screenshot
+  (before) beside this run's (after), the picture of the changed pixels when the screenshots differ,
+  the result and the changed elements. The screenshots are inside the page, scaled down so their
+  longer side is at most 1000 px; a click opens the full-size file of this run. The baseline's
+  full-size files stay in the baseline's folder.
+- **Steps:** every step with its result and duration, a failed step with its error and the screen at
+  the failure. When the scenario recorded a video (`start_recording`), the page plays `recording.mp4`
+  from the file beside it, and a click on a step moves the video to where that step started.
+- **Checks:** the four checks with their summaries and detail lines.
+
+A step's place in the video is `recordingOffsetMs` in `report.json`: the time from when Tapdance
+started the recording to when the step started. It is this machine's clock, not the video's, so it can
+be off by the time the device took to start recording.
+
+`proof.md` is the same verdict as Markdown: the failed and undecided criteria first, then the
+checkpoints, the checks and the steps. Paste it into a pull request, or commit the run's folder and
+link it. Its file links are relative, so they open where the folder is: in a repository that holds the
+folder, not in a comment on its own.
+
+```bash
+tapdance run signin.scenario.yaml --out runs/after --baseline runs/before
+open runs/after/proof.html          # macOS; any browser opens the file
+gh pr comment --body-file runs/after/proof.md
+```
+
+Not built: a link that serves the page to someone without the folder, and posting it for you.
+
 ## From the SDK
 
 ```ts
@@ -395,7 +437,7 @@ import { Tapdance, loadScenario, runScenario } from "@tapdance/sdk";
 const tapdance = await Tapdance.create();
 const scenario = await loadScenario("examples/android-demo/signin.scenario.yaml");
 const report = await runScenario(tapdance, scenario, { file: "examples/android-demo/signin.scenario.yaml", onStep: (s) => console.log(s.status, s.name) });
-console.log(report.status, report.summaryPath);
+console.log(report.verdict.status, report.proofPath);
 ```
 
 `runScenario` takes `artifactsDir` (the folder `--out` names) and `baseline` (the folder
