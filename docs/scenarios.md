@@ -6,8 +6,10 @@ device, one step after another, and writes a PASS/FAIL report with evidence for 
 > **Status:** `examples/ios-demo/signin.scenario.yaml` passed on a real iPhone 16 simulator (8 steps,
 > 45 s; [evidence](testing/evidence/2026-11-01-device-state-and-profiles.md)), and
 > `examples/android-demo/signin.scenario.yaml` on a real Pixel 8 emulator (8 steps, 24.6 s, after a
-> first run hit adb timeouts on an overloaded test Mac). MCP `run_scenario` has run only against
-> FakeProvider. Unit tests: `packages/sdk/src/scenario.test.ts`.
+> first run hit adb timeouts on an overloaded test Mac). Both files have since changed their last
+> step: a `checkpoint` and a wait in place of the screenshot, and those two steps have not run on a
+> device. MCP `run_scenario` has run only against FakeProvider. Unit tests:
+> `packages/sdk/src/scenario.test.ts`.
 
 Every step goes through the same Tapdance calls as `tapdance ui …` and the MCP tools. It does not use
 agent-device's own replay or test commands. Scenarios have run only on a local worker (the real iOS
@@ -32,21 +34,24 @@ tapdance run examples/ios-demo/signin.scenario.yaml
 ✓  5 type_text (7 chars) into id "password" 870 ms
 ✓  6 tap text "Sign in" 640 ms
 ✓  7 expect_visible text "Welcome, ada@example.com" 300 ms
-✓  8 take_screenshot "signed in" 520 ms
+✓  8 checkpoint "signed in" 1900 ms
+✓  9 sleep 7000 ms 7000 ms
 
 ✓ check crashes: No crash report of dev.tapdance.demo during the run
 ✓ check fault_logs: No fault-level log line of dev.tapdance.demo during the run
-? check accessibility: No checkpoint passed in this run, so no screen was audited; add a checkpoint step
+✓ check accessibility: 1 checkpoint audited, no errors
 · check frames: Frame health is not available on iOS simulators
 
-UNSURE iOS demo sign-in · 8 passed, 0 failed, 0 skipped · 9.7 s
+PASS iOS demo sign-in · 9 passed, 0 failed, 0 skipped · 18.1 s
 device: iPhone 16 (ios 18.5)  app: dev.tapdance.demo
 report: ./tapdance-artifacts/<session>/runs/<time>-ios-demo-sign-in/report.md
 proof: ./tapdance-artifacts/<session>/runs/<time>-ios-demo-sign-in/proof.html
 ```
 
-(The timings above are illustrative. This scenario has no `checkpoint` step, so no screen was audited
-and the last line says UNSURE, not PASS; see [The verdict](#the-verdict).)
+(The lines above show the format; the timings and the results of the checks are illustrative. The
+checkpoint and the wait of this scenario have not run on a device yet, so what the accessibility
+check finds on this screen is not known. A scenario without a `checkpoint` step ends with UNSURE, not
+PASS: no screen was audited; see [The verdict](#the-verdict).)
 
 - `--json` prints the whole report (below) on stdout; the step lines go to stderr.
 - `--continue-on-failure` runs every step even after one fails.
@@ -147,7 +152,9 @@ steps:
   - type_text: { text: secret1, into_id: password }
   - tap: { text: Sign in }
   - expect_visible: { text: "Welcome, ada@example.com", timeout_ms: 10000 }
-  - take_screenshot: { note: signed in }
+  - checkpoint: { name: signed in }
+  # The app stays open a few seconds, so a crash right after the sign-in is still inside the run.
+  - sleep: { ms: 7000 }
 ```
 
 Android ([examples/android-demo/signin.scenario.yaml](../examples/android-demo/signin.scenario.yaml));
@@ -170,7 +177,9 @@ steps:
     continue_on_failure: true
   - tap: { text: Sign in }
   - expect_visible: { text: "Welcome, ada@example.com", timeout_ms: 10000 }
-  - take_screenshot: { note: signed in }
+  - checkpoint: { name: signed in }
+  # The app stays open a few seconds, so a crash right after the sign-in is still inside the run.
+  - sleep: { ms: 7000 }
 ```
 
 The same flow in JSON:
@@ -364,6 +373,12 @@ role and id, or the same role and label. A screen that shows the time, a counter
 blinking text cursor or other content that differs on every run will differ from its baseline; take
 the checkpoint on a screen that holds still.
 The run's own folder cannot be its baseline.
+
+To see a comparison fail, the demo apps come with builds broken on purpose (the welcome text made
+invisible, a crash after the sign-in), as patch files: see
+[examples/android-demo](../examples/android-demo/README.md#builds-broken-on-purpose) and
+[examples/ios-demo](../examples/ios-demo/README.md#builds-broken-on-purpose). They have not been run
+on a device yet.
 
 ## The verdict
 

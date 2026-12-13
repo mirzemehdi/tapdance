@@ -1,0 +1,15 @@
+A build broken on purpose: the result text is drawn in the background colour. The text is still in the
+UI tree, so every step of signin.scenario.yaml passes and the unit test passes; nobody can read the
+welcome. Apply from the repository root: git apply examples/ios-demo/breaks/invisible-welcome.patch
+
+--- a/examples/ios-demo/DemoApp.swift
++++ b/examples/ios-demo/DemoApp.swift
+@@ -29,7 +29,7 @@
+             }
+             .buttonStyle(.borderedProminent)
+             .accessibilityIdentifier("sign-in")
+-            Text(message).accessibilityIdentifier("result")
++            Text(message).foregroundStyle(Color(uiColor: .systemBackground)).accessibilityIdentifier("result")
+         }
+         .padding(24)
+     }

@@ -25,7 +25,7 @@ struct SignInView: View {
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("password")
             Button("Sign in") {
-                message = email.contains("@") && password.count >= 4 ? "Welcome, \(email)" : "Invalid email or password"
+                message = signInMessage(email: email, password: password)
             }
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("sign-in")

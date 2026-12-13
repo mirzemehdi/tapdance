@@ -1,7 +1,9 @@
 # Sign in to the iOS demo app and check the welcome message.
 # Build the app first: examples/ios-demo/build.sh
 # Then, from the repository root: tapdance run examples/ios-demo/signin.scenario.yaml
-# Passed on a real iPhone 16 simulator (iOS 26.5) on 2026-11-01.
+# The steps up to the welcome text passed on a real iPhone 16 simulator (iOS 26.5) on 2026-11-01. The
+# checkpoint and the wait after it have not run on a device yet.
+# Proof run: add --out <folder>, and --baseline <folder of a run of the build you trust>.
 name: iOS demo sign-in
 platform: ios
 device:
@@ -17,4 +19,6 @@ steps:
   - type_text: { text: secret1, into_id: password }
   - tap: { text: Sign in }
   - expect_visible: { text: "Welcome, ada@example.com", timeout_ms: 10000 }
-  - take_screenshot: { note: signed in }
+  - checkpoint: { name: signed in }
+  # The app stays open a few seconds, so a crash right after the sign-in is still inside the run.
+  - sleep: { ms: 7000 }

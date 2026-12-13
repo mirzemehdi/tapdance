@@ -1,0 +1,16 @@
+A build broken on purpose: the app crashes five seconds after a successful sign-in. The welcome is
+shown first, so every step of signin.scenario.yaml passes and the unit test passes.
+Apply from the repository root: git apply examples/ios-demo/breaks/crash-after-sign-in.patch
+
+--- a/examples/ios-demo/DemoApp.swift
++++ b/examples/ios-demo/DemoApp.swift
+@@ -26,6 +26,9 @@
+                 .accessibilityIdentifier("password")
+             Button("Sign in") {
+                 message = signInMessage(email: email, password: password)
++                if signInAccepts(email: email, password: password) {
++                    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { fatalError("Demo break: crash after sign-in") }
++                }
+             }
+             .buttonStyle(.borderedProminent)
+             .accessibilityIdentifier("sign-in")

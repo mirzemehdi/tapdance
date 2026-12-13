@@ -1,4 +1,5 @@
 // Every test here runs against FakeProvider (an in-memory stand-in, not a device).
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -707,5 +708,15 @@ describe("example scenarios (parsed only, no device)", () => {
     const s = await loadScenario(join(root, file));
     expect(s.app).toMatchObject({ id: "dev.tapdance.demo" });
     expect(s.steps.map(describeStep)).toContain('expect_visible text "Welcome, ada@example.com"');
+    // The proof needs a checkpoint to compare, and time after it for a crash to land inside the run.
+    expect(s.steps.map((step) => step.action).slice(-2)).toEqual(["checkpoint", "sleep"]);
   });
+
+  // The builds broken on purpose are patch files; one that no longer applies to the demo app is useless.
+  it.each(["android-demo/breaks/invisible-welcome.patch", "android-demo/breaks/crash-after-sign-in.patch", "ios-demo/breaks/invisible-welcome.patch", "ios-demo/breaks/crash-after-sign-in.patch"])(
+    "examples/%s applies to the demo app",
+    (patch) => {
+      expect(() => execFileSync("git", ["apply", "--check", join("examples", patch)], { cwd: root, stdio: "pipe" })).not.toThrow();
+    },
+  );
 });

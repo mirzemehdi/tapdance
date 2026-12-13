@@ -40,6 +40,10 @@ file means the code exists, not that it has been tested on every platform.
   `report.json` has `proofPath`, `proofMarkdownPath` and, for steps that ran during a recording,
   `recordingOffsetMs`; `tapdance run` prints the page's path. Unit-tested and opened in a browser
   with sample data; not yet written by a run on a device.
+- The demo apps (`examples/android-demo`, `examples/ios-demo`) have a unit test of the sign-in rule
+  (`test.sh`, no device) and two builds broken on purpose as patch files under `breaks/` (the welcome
+  text made invisible, a crash after the sign-in). Their scenarios end with a `checkpoint` and a wait
+  in place of the screenshot. The broken builds have not been run on a device yet.
 - `report.json` has a `verdict`: one criterion per step, per check and per compared checkpoint with
   `pass`, `fail` or `unsure`, a reason and file paths. `verdict.status` is `fail` if any criterion
   fails, otherwise `unsure` if any is unsure, otherwise `pass`.

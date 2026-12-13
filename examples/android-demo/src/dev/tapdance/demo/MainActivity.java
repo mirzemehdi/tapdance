@@ -45,8 +45,8 @@ public class MainActivity extends Activity {
         signIn.setText("Sign in");
         signIn.setOnClickListener(v -> {
             String e = email.getText().toString();
-            boolean ok = e.contains("@") && password.getText().length() >= 4;
-            result.setText(ok ? "Welcome, " + e : "Invalid email or password");
+            String p = password.getText().toString();
+            result.setText(SignIn.message(e, p));
         });
 
         root.addView(title);
