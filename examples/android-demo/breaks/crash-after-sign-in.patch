@@ -1,0 +1,16 @@
+A build broken on purpose: the app crashes five seconds after a successful sign-in. The welcome is
+shown first, so every step of signin.scenario.yaml passes and the unit test passes.
+Apply from the repository root: git apply examples/android-demo/breaks/crash-after-sign-in.patch
+
+--- a/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
++++ b/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
+@@ -47,6 +47,9 @@
+             String e = email.getText().toString();
+             String p = password.getText().toString();
+             result.setText(SignIn.message(e, p));
++            if (SignIn.accepts(e, p)) {
++                result.postDelayed(() -> { throw new IllegalStateException("Demo break: crash after sign-in"); }, 5000);
++            }
+         });
+ 
+         root.addView(title);

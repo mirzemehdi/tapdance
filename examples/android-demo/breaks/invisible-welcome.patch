@@ -1,0 +1,14 @@
+A build broken on purpose: the result text is drawn transparent. The text is still in the UI tree, so
+every step of signin.scenario.yaml passes and the unit test passes; nobody can read the welcome.
+Apply from the repository root: git apply examples/android-demo/breaks/invisible-welcome.patch
+
+--- a/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
++++ b/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
+@@ -40,6 +40,7 @@
+         TextView result = new TextView(this);
+         result.setGravity(Gravity.CENTER);
+         result.setTextSize(18);
++        result.setTextColor(android.graphics.Color.TRANSPARENT);
+ 
+         Button signIn = new Button(this);
+         signIn.setText("Sign in");

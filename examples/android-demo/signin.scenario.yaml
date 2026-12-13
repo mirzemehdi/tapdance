@@ -1,7 +1,9 @@
 # Sign in to the Android demo app and check the welcome message.
 # Build the app first: examples/android-demo/build.sh
 # Then, from the repository root: tapdance run examples/android-demo/signin.scenario.yaml
-# Passed on a real emulator (8 of 8 steps), after a first run hit adb timeouts on an overloaded test Mac.
+# The steps up to the welcome text passed on a real emulator, after a first run hit adb timeouts on an
+# overloaded test Mac. The checkpoint and the wait after it have not run on a device yet.
+# Proof run: add --out <folder>, and --baseline <folder of a run of the build you trust>.
 name: Android demo sign-in
 platform: android
 device:
@@ -18,4 +20,6 @@ steps:
     continue_on_failure: true
   - tap: { text: Sign in }
   - expect_visible: { text: "Welcome, ada@example.com", timeout_ms: 10000 }
-  - take_screenshot: { note: signed in }
+  - checkpoint: { name: signed in }
+  # The app stays open a few seconds, so a crash right after the sign-in is still inside the run.
+  - sleep: { ms: 7000 }

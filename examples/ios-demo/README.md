@@ -23,12 +23,49 @@ tapdance screenshot
 tapdance device release
 ```
 
-Or replay the same flow from a scenario file, which builds a PASS/FAIL report with evidence (see
-[docs/scenarios.md](../../docs/scenarios.md); passed on a real simulator on 2026-11-01):
+Or replay the same flow from a scenario file, which writes a report and a proof page with evidence
+(see [docs/scenarios.md](../../docs/scenarios.md)). The steps up to the welcome text passed on a real
+simulator on 2026-11-01; the checkpoint and the wait at the end of the file have not run on a device
+yet.
 
 ```bash
 tapdance run examples/ios-demo/signin.scenario.yaml
 ```
+
+## Unit test
+
+The sign-in rule (`SignIn.swift`: an email with an "@", a password of four characters or more) has a
+unit test that runs on the Mac with `swiftc` alone, no simulator and no Xcode project:
+
+```bash
+examples/ios-demo/test.sh   # prints "6 passed"
+```
+
+## Builds broken on purpose
+
+`breaks/` holds two patch files. Each breaks the app in a way the unit test does not see and the
+scenario's steps do not see: the welcome text is still set and still in the UI tree.
+
+| Patch | What it does | What should catch it |
+| --- | --- | --- |
+| `breaks/invisible-welcome.patch` | The result text is drawn in the background colour, so nobody can read the welcome. | The comparison of the checkpoint's screenshot with a baseline run. |
+| `breaks/crash-after-sign-in.patch` | The app crashes five seconds after a successful sign-in. | The `crashes` check every run makes. |
+
+Built and unit-tested with each patch applied; not yet run on a simulator, so "should catch" is what
+the checks are built to do, not a recorded result.
+
+```bash
+examples/ios-demo/build.sh
+tapdance run examples/ios-demo/signin.scenario.yaml --out runs/ios-good   # the build you trust
+
+git apply examples/ios-demo/breaks/invisible-welcome.patch
+examples/ios-demo/test.sh                                                 # still "6 passed"
+examples/ios-demo/build.sh
+tapdance run examples/ios-demo/signin.scenario.yaml --out runs/ios-broken --baseline runs/ios-good
+git apply -R examples/ios-demo/breaks/invisible-welcome.patch             # back to the good app
+```
+
+Open `runs/ios-broken/proof.html` for the verdict, the two screenshots and the difference.
 
 Or ask your agent: *"Lease an iOS simulator, install examples/ios-demo/build/TapdanceDemo.app, sign in
 as ada@example.com with password secret1, and confirm the welcome message with a screenshot."*

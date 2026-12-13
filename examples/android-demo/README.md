@@ -20,12 +20,48 @@ tapdance screenshot
 tapdance device release
 ```
 
-Or replay the same flow from a scenario file, which builds a PASS/FAIL report with evidence (see
-[docs/scenarios.md](../../docs/scenarios.md); passed on a real emulator, 8 of 8 steps):
+Or replay the same flow from a scenario file, which writes a report and a proof page with evidence
+(see [docs/scenarios.md](../../docs/scenarios.md)). The steps up to the welcome text passed on a real
+emulator; the checkpoint and the wait at the end of the file have not run on a device yet.
 
 ```bash
 tapdance run examples/android-demo/signin.scenario.yaml
 ```
+
+## Unit test
+
+The sign-in rule (`SignIn.java`: an email with an "@", a password of four characters or more) has a
+unit test that needs only a JDK, no Android SDK and no device:
+
+```bash
+examples/android-demo/test.sh   # prints "6 passed"
+```
+
+## Builds broken on purpose
+
+`breaks/` holds two patch files. Each breaks the app in a way the unit test does not see and the
+scenario's steps do not see: the welcome text is still set and still in the UI tree.
+
+| Patch | What it does | What should catch it |
+| --- | --- | --- |
+| `breaks/invisible-welcome.patch` | The result text is drawn transparent, so nobody can read the welcome. | The comparison of the checkpoint's screenshot with a baseline run. |
+| `breaks/crash-after-sign-in.patch` | The app crashes five seconds after a successful sign-in. | The `crashes` check every run makes. |
+
+Built and unit-tested with each patch applied; not yet run on a device, so "should catch" is what the
+checks are built to do, not a recorded result.
+
+```bash
+examples/android-demo/build.sh
+tapdance run examples/android-demo/signin.scenario.yaml --out runs/android-good   # the build you trust
+
+git apply examples/android-demo/breaks/invisible-welcome.patch
+examples/android-demo/test.sh                                                     # still "6 passed"
+examples/android-demo/build.sh
+tapdance run examples/android-demo/signin.scenario.yaml --out runs/android-broken --baseline runs/android-good
+git apply -R examples/android-demo/breaks/invisible-welcome.patch                 # back to the good app
+```
+
+Open `runs/android-broken/proof.html` for the verdict, the two screenshots and the difference.
 
 Integration test: `TAPDANCE_IT_PLATFORM=android TAPDANCE_IT_APP=examples/android-demo/build/TapdanceDemo.apk
 TAPDANCE_IT_APP_ID=dev.tapdance.demo pnpm test:integration`.
