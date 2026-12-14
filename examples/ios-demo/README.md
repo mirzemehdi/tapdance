@@ -48,7 +48,7 @@ scenario's steps do not see: the welcome text is still set and still in the UI t
 | Patch | What it does | What caught it |
 | --- | --- | --- |
 | `breaks/invisible-welcome.patch` | The result text is drawn in the background colour, so nobody can read the welcome. | The comparison of the checkpoint's screenshot with a baseline run. |
-| `breaks/crash-after-sign-in.patch` | The app crashes five seconds after a successful sign-in. | The `fault_logs` check every run makes (Swift's `fatalError` writes a fault-level line). The `crashes` check did not: the simulator's crash report was written after the run's last step. |
+| `breaks/crash-after-sign-in.patch` | The app crashes five seconds after a successful sign-in. | The `crashes` and `fault_logs` checks every run makes. |
 
 Both ran on an iPhone 16 simulator on 2026-12-14
 ([evidence](../../docs/testing/evidence/2026-12-14-proof-broken-builds-ios.md)): the unit test printed

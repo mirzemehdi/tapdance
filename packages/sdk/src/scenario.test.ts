@@ -27,6 +27,9 @@ class FakeChecksProvider extends FakeProvider {
   /** Makes the next installs fail, as a device does when it refuses an app. */
   installError?: Error;
   reports: Array<{ name: string; bundleId: string; exception?: string; time: string }> = [];
+  /** Called before each read of the crash reports, with the number of that read (1 is the read before the first step). */
+  onCrashList?: (call: number) => void;
+  private crashLists = 0;
   afterTap?: () => void;
   /** The PNG the next screenshots hold, instead of the fake's 1×1 image. */
   shot?: Buffer;
@@ -51,7 +54,10 @@ class FakeChecksProvider extends FakeProvider {
     return super.installApp(...args);
   }
   async device(_handle: LeaseHandle, operation: DeviceOperation): Promise<DeviceOperationResult> {
-    if (operation.kind === "crash-list") return { ok: true, message: "", data: { reports: this.reports.filter((r) => !operation.appId || r.bundleId === operation.appId) } };
+    if (operation.kind === "crash-list") {
+      this.onCrashList?.(++this.crashLists);
+      return { ok: true, message: "", data: { reports: this.reports.filter((r) => !operation.appId || r.bundleId === operation.appId) } };
+    }
     if (operation.kind === "crash-pull") {
       await writeFile(operation.outPath, "fake crash report");
       return { ok: true, message: "Saved", path: operation.outPath, data: { name: operation.name } };
@@ -447,6 +453,35 @@ describe("scenario files (FakeProvider)", () => {
     expect(crashes).toMatchObject({ status: "fail", details: ["TapdanceDemo-new.ips EXC_CRASH 2026-12-12 10:00:01"] });
     expect(readFileSync(crashes.files![0]!, "utf8")).toBe("fake crash report");
     expect(report.checks.find((c) => c.id === "frames")).toMatchObject({ status: "info", summary: expect.stringContaining("not available") });
+  });
+
+  // MOCKED (FakeChecksProvider): a simulator writes the crash report some seconds after the crash.
+  it("checks on iOS: a crash report written after the last step is waited for when the app wrote fault lines", async () => {
+    const provider = new FakeChecksProvider();
+    provider.afterTap = () => provider.logLines.push("2026-12-14 17:22:13.281 Df TapdanceDemo[3535:f5983a] Fatal error: Demo break");
+    // Read 1 is before the first step, read 2 right after the last: the report is there from read 3 on.
+    provider.onCrashList = (call) => {
+      if (call === 3) provider.reports.unshift({ name: "TapdanceDemo-late.ips", bundleId: "dev.tapdance.demo", exception: "EXC_BREAKPOINT", time: "2026-12-14 17:22:20" });
+    };
+    const { t } = await setup(provider);
+    await t.lease({ platform: "ios" });
+    const report = await runScenario(t, validateScenario({ name: "iOS late report", app: { id: "dev.tapdance.demo" }, steps: [{ tap: { text: "Sign in" } }] }));
+    const crashes = report.checks.find((c) => c.id === "crashes")!;
+    expect(crashes).toMatchObject({ status: "fail", details: ["TapdanceDemo-late.ips EXC_BREAKPOINT 2026-12-14 17:22:20"] });
+    expect(readFileSync(crashes.files![0]!, "utf8")).toBe("fake crash report");
+    expect(report.checks.find((c) => c.id === "fault_logs")).toMatchObject({ status: "fail" });
+  });
+
+  // MOCKED (FakeChecksProvider): no fault line, so nothing says a report may still come.
+  it("checks on iOS: a run without fault lines does not wait for a crash report", async () => {
+    const provider = new FakeChecksProvider();
+    let reads = 0;
+    provider.onCrashList = (call) => (reads = call);
+    const { t } = await setup(provider);
+    await t.lease({ platform: "ios" });
+    const report = await runScenario(t, validateScenario({ name: "iOS healthy", app: { id: "dev.tapdance.demo" }, steps: [{ tap: { text: "Sign in" } }] }));
+    expect(report.checks.find((c) => c.id === "crashes")).toMatchObject({ status: "pass" });
+    expect(reads).toBe(2);
   });
 
   // MOCKED (FakeChecksProvider): the comparison's rules on trees a test sets, not on a device's screens.

@@ -93,6 +93,10 @@ folder, the last line, the pixel numbers and the step count then ran on an iOS s
   read, so a healthy iOS run failed `fault_logs` with 191 lines.
 - The iOS demo scenario presses Return after the password, so no text cursor is in a field at its
   checkpoint. A cursor drawn in one run and not in the other failed the comparison of the same build.
+- On iOS the `crashes` check waits for the crash report, up to 15 seconds, when none is there and the
+  app wrote fault-level lines during the run. A simulator writes the report some seconds after the
+  crash, so the check passed for a build that crashed two seconds before the run's last step. Run
+  again on an iOS simulator: the check failed with the report saved.
 
 ## [0.6.2] - 2026-12-12
 

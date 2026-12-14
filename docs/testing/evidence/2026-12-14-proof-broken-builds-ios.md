@@ -11,7 +11,7 @@ the comparison of screenshots (Y-06) and the proof files (Y-20).
 **What this run is not.** One Mac, one simulator model, one screen of a demo app that does not move.
 The good build was compared with an earlier run of itself five times; that is not a measure of how
 often the same build compares as equal. The first good runs did not pass: three things were found,
-two were changed during the run and one is open. They are under "Found in this run". The proof page
+two were changed during the run and one afterwards. They are under "Found in this run". The proof page
 was not opened in a browser, and nothing ran through MCP.
 
 ## Environment
@@ -71,7 +71,7 @@ fail the check.
 | Break | Without a baseline | With the baseline | Caught by |
 | --- | --- | --- | --- |
 | Invisible welcome | PASS: the text is still in the UI tree, and the audit does not see text in the background colour | FAIL | The comparison of the checkpoint's screenshot |
-| Crash after sign-in | FAIL | FAIL | The `fault_logs` check; the `crashes` check only with a longer wait (finding 3) |
+| Crash after sign-in | FAIL | FAIL | The `fault_logs` check; the `crashes` check only with a longer wait (finding 3, changed afterwards) |
 
 **Invisible welcome.** The output of the run with the baseline:
 
@@ -152,7 +152,7 @@ unsure · 14 passed" with the checkpoint's row. Neither was opened in a browser 
    field (the iPhone keyboard has no hide key, so `dismiss_keyboard` is not supported there). The
    five comparisons in the table above were made after that. The Android scenario still has a cursor
    in the Password field at its checkpoint.
-3. **Open: the `crashes` check passed for a build that crashed.** The crash report of an iOS
+3. **The `crashes` check passed for a build that crashed.** The crash report of an iOS
    simulator is written some seconds after the crash. (Times in log lines are the Mac's local time,
    one hour ahead of UTC.) In crash-plain the fatal line is at 17:22:13
    and the report file was written at 17:22:20; the scenario's wait ended two seconds after the
@@ -161,10 +161,41 @@ unsure · 14 passed" with the checkpoint's row. Neither was opened in a browser 
    run once with the crash build: `✗ check crashes: 1 crash report of dev.tapdance.demo during the
    run` (`EXC_BREAKPOINT (SIGTRAP)`), with the `.ips` file saved into the run's folder. So the check
    works when the report is there in time, and a crash in the last seconds of a run is caught only
-   when the app also writes a fault-level line, as Swift's `fatalError` does. Not changed.
+   when the app also writes a fault-level line, as Swift's `fatalError` does. Changed after the run and
+   run again: see "Finding 3, changed and run again".
 4. Smaller: one attempt the day before failed at `launch_app` with a timeout, right after the
    simulator's first boot, while the Mac was overloaded (load average over 200). It is not in the
    table.
+
+## Finding 3, changed and run again
+
+The change: on iOS, when no new crash report is there and the app wrote fault-level lines during the
+run, the `crashes` check reads the reports again once a second, for up to 15 seconds. A run without
+fault-level lines does not wait.
+
+Run the same day, 17:16 to 17:19 UTC, on a new lease of an iPhone 16 simulator (iOS 26.5) of the same
+Mac, with the scenario as it is in the repository (a wait of seven seconds) and the baseline of the
+run above:
+
+| Run | Build | Baseline | Verdict | Exit | Time | `crashes` | `fault_logs` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| fix-crash-plain | crash after sign-in | no | **FAIL** | 12 | 36 s | **fail** | **fail** |
+| fix-crash-vs-good | crash after sign-in | yes | **FAIL** | 12 | 23 s | **fail** | **fail** |
+| fix-good-after | good, built again | yes | PASS | 0 | 45 s | pass | pass |
+
+```text
+✗ check crashes: 1 crash report of dev.tapdance.demo during the run
+✗ check fault_logs: 1 fault-level log line of dev.tapdance.demo during the run
+FAIL iOS demo sign-in · 2 failed, 0 unsure, 11 passed · 36.4 s
+```
+
+In fix-crash-plain the fatal line is at 17:17:19 UTC and the report (`EXC_BREAKPOINT (SIGTRAP)`) was
+written at 17:17:26; the run ended at 17:17:27 with the `.ips` file in its folder. In
+fix-crash-vs-good the checkpoint compared as the same screen (0.000 %) and the report was saved the
+same way. The good build passed and compared as equal with the baseline taken on the earlier lease;
+its 45 seconds were a slow `launch_app` (21 s) on a busy Mac, not a wait for a report.
+
+Still not seen by `crashes`: a crash in the last seconds of a run that writes no fault-level line.
 
 ## Not shown by this run
 
@@ -172,5 +203,6 @@ unsure · 14 passed" with the checkpoint's row. Neither was opened in a browser 
 - The proof page in a browser, and a run with a recording (the checkpoint's offset into the video).
 - A screen that moves, or one with a field that has the focus: after finding 2 the demo screen is
   still.
-- A crash that writes no fault-level line and whose report is written after the run's last step.
+- A crash that writes no fault-level line and whose report is written after the run's last step:
+  the `crashes` check waits for a report only when there are fault-level lines.
 - Another simulator model, another iOS version, or a simulator on a rented Mac or through the guard.

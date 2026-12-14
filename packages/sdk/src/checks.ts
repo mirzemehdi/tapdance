@@ -45,6 +45,8 @@ interface CrashReport {
 
 const MAX_DETAILS = 30;
 const LOG_LINES = 500;
+/** How long the crashes check waits for an iOS crash report: a simulator writes it some seconds after the crash. */
+const REPORT_WAIT_MS = 15_000;
 /** A provider's own remark at the end of a log, not a line of the log. */
 const NOTE = /^Note: /;
 
@@ -85,10 +87,16 @@ async function keep(file: string | undefined, dir: string, name: string): Promis
   return { files: [await copyFile(file, kept).then(() => kept, () => file)] };
 }
 
-async function crashes(t: Tapdance, platform: Platform, appId: string, before: ChecksBefore, dir: string): Promise<Omit<CheckResult, "id">> {
+async function crashes(t: Tapdance, platform: Platform, appId: string, before: ChecksBefore, dir: string, waitMs = 0): Promise<Omit<CheckResult, "id">> {
   if (!before.crashes) return { status: "unsure", summary: "The crashes on the device could not be read before the first step, so the run's own cannot be told apart" };
   if (platform === "ios") {
-    const fresh = (await crashReports(t, appId)).filter((r) => !before.crashes!.has(r.name));
+    const list = async () => (await crashReports(t, appId)).filter((r) => !before.crashes!.has(r.name));
+    const until = Date.now() + waitMs;
+    let fresh = await list();
+    while (fresh.length === 0 && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 1000));
+      fresh = await list();
+    }
     if (fresh.length === 0) return { status: "pass", summary: `No crash report of ${appId} during the run` };
     // The newest report, saved beside the run's other evidence; the list is newest first.
     const saved = await t.device({ kind: "crash-pull", name: fresh[0]!.name, outPath: join(dir, fresh[0]!.name), appId }).catch(() => undefined);
@@ -169,10 +177,15 @@ export async function runChecks(
       return { id, status: "unsure", summary: `The check could not run: ${toTapdanceError(error).message}` };
     }
   };
-  const crashed = await run("crashes", () => (!appId ? noApp : input.notInstalled ? notRun : crashes(t, platform, appId, before, dir)));
+  let crashed = await run("crashes", () => (!appId ? noApp : input.notInstalled ? notRun : crashes(t, platform, appId, before, dir)));
+  const faults = await run("fault_logs", () => (!appId ? noApp : input.notInstalled ? notRun : faultLogs(t, appId, before, dir, crashed.status === "fail" ? (crashed.details ?? []) : [])));
+  // An iOS simulator writes a crash report some seconds after the crash: fault lines with no report yet may be one.
+  if (platform === "ios" && appId && crashed.status === "pass" && faults.status === "fail") {
+    crashed = await run("crashes", () => crashes(t, platform, appId, before, dir, REPORT_WAIT_MS));
+  }
   return [
     crashed,
-    await run("fault_logs", () => (!appId ? noApp : input.notInstalled ? notRun : faultLogs(t, appId, before, dir, crashed.status === "fail" ? (crashed.details ?? []) : []))),
+    faults,
     await run("accessibility", () => accessibility(audits)),
     await run("frames", () => (appId ? frames(t, platform, appId, dir) : noApp)),
   ];

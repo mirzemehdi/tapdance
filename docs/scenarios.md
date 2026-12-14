@@ -297,7 +297,7 @@ makes the run FAIL even when every step passed. Run on an Android emulator
 
 | Check | What fails it | On iOS | On Android |
 | --- | --- | --- | --- |
-| `crashes` | The app crashed during the run. | A new crash report (`.ips`) of the app; the newest is saved into the evidence folder. The simulator writes the report some seconds after the crash (five to seven in the recorded run), so a crash in the last seconds of a run is not seen by this check; `fault_logs` sees it when the app wrote a fault-level line. | New lines in the crash buffer that name the app's package. |
+| `crashes` | The app crashed during the run. | A new crash report (`.ips`) of the app; the newest is saved into the evidence folder. The simulator writes the report some seconds after the crash (five to seven in the recorded run): when none is there and the app wrote fault-level lines, the check waits for one, up to 15 seconds. A crash in the last seconds of a run that wrote no fault-level line is not seen. | New lines in the crash buffer that name the app's package. |
 | `fault_logs` | The app wrote fault-level log lines during the run. | The simulator log of the app's process, last 3 minutes. | The log of the app's running process. After a crash that ended the process: the lines of the process the crash lines name. |
 | `accessibility` | An error finding of the accessibility audit at a `checkpoint` step (a control with nothing to announce). Warnings are counted, not failed. | yes | yes |
 | `frames` | Nothing: the frame data is saved as `checks-frames.json` and reported, not judged. | Not available on simulators. | yes |
