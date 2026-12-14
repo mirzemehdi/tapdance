@@ -267,8 +267,9 @@ function iosCompactLevel(line: string): string | undefined {
   return /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+\s+(Df|Db|I|E|F|A)\s/.exec(line)?.[1];
 }
 
-// "fault" must not match inside "default", which Android logs at every level (#106).
-const FAULT_WORD = /(?<!de)fault/i;
+// "fault" must not match inside "default", which Android logs at every level (#106), nor "faulted in" and
+// "faulting", which XCTest logs in the app's process each time the screen is read.
+const FAULT_WORD = /(?<!de)fault(?!ed|ing)/i;
 const LOG_LEVELS: Record<"error" | "fault", (line: string) => boolean> = {
   // A logcat line's own level decides: an I or W line that mentions an exception is not an error (#106).
   // A crash is E (AndroidRuntime: FATAL EXCEPTION) or F (libc: Fatal signal).

@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { copyFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { redactObject, toTapdanceError, type Platform } from "@tapdance/core";
 import type { AuditReport } from "./audit.js";
@@ -78,6 +78,13 @@ export async function checksBefore(t: Tapdance, platform: Platform, appId: strin
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+/** A log the session saved among its artifacts, copied into the run's folder so the folder is complete on its own. */
+async function keep(file: string | undefined, dir: string, name: string): Promise<{ files?: string[] }> {
+  if (!file) return {};
+  const kept = join(dir, name);
+  return { files: [await copyFile(file, kept).then(() => kept, () => file)] };
+}
+
 async function crashes(t: Tapdance, platform: Platform, appId: string, before: ChecksBefore, dir: string): Promise<Omit<CheckResult, "id">> {
   if (!before.crashes) return { status: "unsure", summary: "The crashes on the device could not be read before the first step, so the run's own cannot be told apart" };
   if (platform === "ios") {
@@ -96,18 +103,34 @@ async function crashes(t: Tapdance, platform: Platform, appId: string, before: C
   const fresh = now.lines.filter((l) => !before.crashes!.has(l));
   // The crash buffer holds every process: a crash is this app's when its lines name the package.
   if (!fresh.some((l) => l.includes(appId))) return { status: "pass", summary: `No crash of ${appId} during the run` };
-  return { status: "fail", summary: `${appId} crashed during the run`, details: fresh.slice(0, MAX_DETAILS), ...(now.file ? { files: [now.file] } : {}) };
+  return { status: "fail", summary: `${appId} crashed during the run`, details: fresh.slice(0, MAX_DETAILS), ...(await keep(now.file, dir, "checks-crashes.txt")) };
 }
 
-async function faultLogs(t: Tapdance, appId: string, before: ChecksBefore): Promise<Omit<CheckResult, "id">> {
+/** The process ids in Android's crash lines of the app ("Process: <app>, PID: 4242"). */
+const crashedPids = (lines: string[], appId: string) => lines.flatMap((l) => (l.includes(`Process: ${appId},`) ? (/, PID: (\d+)/.exec(l)?.[1] ?? []) : []));
+/** The process id of a logcat line ("12-13 22:29:54.035  8637  8637 E Tag: text"). */
+const logcatPid = (line: string) => /^\d\d-\d\d [\d:.]+\s+(\d+)\s/.exec(line)?.[1];
+
+async function faultLogs(t: Tapdance, appId: string, before: ChecksBefore, dir: string, crashed: string[]): Promise<Omit<CheckResult, "id">> {
   if (!before.faults) {
     return { status: "unsure", summary: `The log of ${appId} was not read before the first step, so the run's own lines cannot be told apart; name the app in the scenario (app: { id: ${appId} })` };
   }
   const r = await t.logs({ level: "fault", appId, lines: LOG_LINES });
-  // Android filters by the running app's process; with the app gone the lines are every process's.
-  if (/all processes/.test(r.source)) return { status: "unsure", summary: `${appId} was not running after the last step, so its log lines could not be told apart` };
   const fresh = r.lines.filter((l) => !NOTE.test(l) && !before.faults!.has(l));
-  const files = r.artifact ? { files: [r.artifact.path] } : {};
+  // Android filters by the running app's process; with the app gone the lines are every process's.
+  if (/all processes/.test(r.source)) {
+    // After a crash the crash lines name the app's process, so its lines can still be told apart.
+    const pids = crashedPids(crashed, appId);
+    const own = fresh.filter((l) => pids.includes(logcatPid(l) ?? ""));
+    if (own.length === 0) return { status: "unsure", summary: `${appId} was not running after the last step, so its log lines could not be told apart` };
+    return {
+      status: "fail",
+      summary: `${plural(own.length, "fault-level log line")} of ${appId} during the run (of the process that crashed)`,
+      details: own.slice(0, MAX_DETAILS),
+      ...(await keep(r.artifact?.path, dir, "checks-fault-logs.txt")),
+    };
+  }
+  const files = await keep(r.artifact?.path, dir, "checks-fault-logs.txt");
   if (fresh.length === 0) return { status: "pass", summary: `No fault-level log line of ${appId} during the run`, ...files };
   return { status: "fail", summary: `${plural(fresh.length, "fault-level log line")} of ${appId} during the run`, details: fresh.slice(0, MAX_DETAILS), ...files };
 }
@@ -134,10 +157,11 @@ async function frames(t: Tapdance, platform: Platform, appId: string, dir: strin
 /** Runs the four checks, in a fixed order. A check that cannot run is unsure, with the reason; it never throws. */
 export async function runChecks(
   t: Tapdance,
-  input: { platform: Platform; appId?: string; before: ChecksBefore; audits: CheckpointAudit[]; dir: string },
+  input: { platform: Platform; appId?: string; before: ChecksBefore; audits: CheckpointAudit[]; dir: string; notInstalled?: boolean },
 ): Promise<CheckResult[]> {
   const { platform, appId, before, audits, dir } = input;
   const noApp = { status: "unsure" as const, summary: "The scenario names no app, so this cannot be matched to it; add app: { id } to the scenario" };
+  const notRun = { status: "unsure" as const, summary: "The scenario's app could not be installed, so it did not run and this cannot be judged" };
   const run = async (id: CheckId, check: () => Promise<Omit<CheckResult, "id">> | Omit<CheckResult, "id">): Promise<CheckResult> => {
     try {
       return { id, ...(await check()) };
@@ -145,9 +169,10 @@ export async function runChecks(
       return { id, status: "unsure", summary: `The check could not run: ${toTapdanceError(error).message}` };
     }
   };
+  const crashed = await run("crashes", () => (!appId ? noApp : input.notInstalled ? notRun : crashes(t, platform, appId, before, dir)));
   return [
-    await run("crashes", () => (appId ? crashes(t, platform, appId, before, dir) : noApp)),
-    await run("fault_logs", () => (appId ? faultLogs(t, appId, before) : noApp)),
+    crashed,
+    await run("fault_logs", () => (!appId ? noApp : input.notInstalled ? notRun : faultLogs(t, appId, before, dir, crashed.status === "fail" ? (crashed.details ?? []) : []))),
     await run("accessibility", () => accessibility(audits)),
     await run("frames", () => (appId ? frames(t, platform, appId, dir) : noApp)),
   ];

@@ -11,7 +11,8 @@ of screenshots (Y-06), the proof page (Y-20) and the smaller MCP screenshot (Y-2
 not move. Each broken build ran twice (with and without a baseline) and the good build five times;
 that is not a measure of how often the same build compares as equal. iOS was not part of it: nothing
 here says anything about an iOS simulator, the iOS status-bar strip or iOS crash reports. Six things
-did not work as they should or read badly; they are listed under "Found in this run".
+did not work as they should or read badly; they are listed under "Found in this run", as they were in
+this run.
 
 ## Environment
 
@@ -137,6 +138,10 @@ shows the welcome and a frame at 8.5 s does not.
 
 ## Found in this run
 
+Findings 2 to 6 were changed afterwards. The changes for 2, 3 and 5 and the step count of 6 then ran
+on an iOS simulator ([evidence](2026-12-14-proof-broken-builds-ios.md)); the changes for 4 and for the
+refused install of 6 are unit-tested only.
+
 1. **A second build of the demo app does not install over the first.** `build.sh` makes a new debug
    key on every build, so the next `tapdance run` fails at its first step with
    `INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package dev.tapdance.demo signatures do not match
@@ -145,16 +150,16 @@ shows the welcome and a frame at 8.5 s does not.
    README did not say so; it does now.
 2. **The last line counts steps, not criteria.** A run that fails on a checkpoint or a check prints
    `FAIL Android demo sign-in · 9 passed, 0 failed, 0 skipped`. `proof.html` and `proof.md` count
-   criteria ("1 failed, 0 unsure, 12 passed"). Open.
+   criteria ("1 failed, 0 unsure, 12 passed").
 3. **Two evidence files are written outside the `--out` folder.** The crash log and the fault-log
    file that the checks point to go to the session's artifacts folder, and `proof.md` lists that
-   absolute path. The folder is then not complete on its own. Open.
+   absolute path. The folder is then not complete on its own.
 4. **`fault_logs` gave two answers for the same crash.** crash-plain: `unsure` ("was not running
    after the last step, so its log lines could not be told apart"); crash-vs-good, the same APK:
-   `fail` with two lines. The verdict was FAIL both times through `crashes`. Open.
+   `fail` with two lines. The verdict was FAIL both times through `crashes`.
 5. **The comparison reports a share only.** No count of changed pixels, no image size and nothing
-   about the rows it left out are in the output or in `report.json`. Open.
-6. Smaller, all open: the first line says "(8 steps)" and nine are listed, as installing the app is
+   about the rows it left out are in the output or in `report.json`.
+6. Smaller: the first line says "(8 steps)" and nine are listed, as installing the app is
    a step; in the run that failed at the install, `crashes` and `fault_logs` say "pass … during the
    run" for an app that never ran.
 

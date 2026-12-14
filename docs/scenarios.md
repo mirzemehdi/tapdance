@@ -9,8 +9,9 @@ device, one step after another, and writes a PASS/FAIL report with evidence for 
 > first run hit adb timeouts on an overloaded test Mac). Both files have since changed their last
 > step: a `checkpoint` and a wait in place of the screenshot. The Android file passed in that form on
 > a Tapdance Cloud Android emulator, where the checks, `--out`, `--baseline` and the proof page also
-> ran for the first time ([evidence](testing/evidence/2026-12-13-proof-broken-builds.md)); the iOS file has
-> not run in that form. MCP `run_scenario` has run only against FakeProvider. Unit tests:
+> ran for the first time ([evidence](testing/evidence/2026-12-13-proof-broken-builds.md)); the iOS file
+> passed in that form, with one more step, on an iPhone 16 simulator
+> ([evidence](testing/evidence/2026-12-14-proof-broken-builds-ios.md)). MCP `run_scenario` has run only against FakeProvider. Unit tests:
 > `packages/sdk/src/scenario.test.ts`.
 
 Every step goes through the same Tapdance calls as `tapdance ui …` and the MCP tools. It does not use
@@ -29,31 +30,32 @@ tapdance run examples/ios-demo/signin.scenario.yaml
 ```
 
 ```text
-✓  1 install the scenario's app 4210 ms
-✓  2 launch_app dev.tapdance.demo 1830 ms
-✓  3 expect_visible id "email" 410 ms
-✓  4 type_text (15 chars) into id "email" 920 ms
-✓  5 type_text (7 chars) into id "password" 870 ms
-✓  6 tap text "Sign in" 640 ms
-✓  7 expect_visible text "Welcome, ada@example.com" 300 ms
-✓  8 checkpoint "signed in" 1900 ms
-✓  9 sleep 7000 ms 7000 ms
+✓  1 install the scenario's app 670 ms
+✓  2 launch_app dev.tapdance.demo 1285 ms
+✓  3 expect_visible id "email" 49 ms
+✓  4 type_text (15 chars) into id "email" 2155 ms
+✓  5 type_text (7 chars) into id "password" 2879 ms
+✓  6 press_key enter 1020 ms
+✓  7 tap text "Sign in" 883 ms
+✓  8 expect_visible text "Welcome, ada@example.com" 20 ms
+✓  9 checkpoint "signed in" 394 ms
+✓ 10 sleep 7000 ms 7000 ms
 
 ✓ check crashes: No crash report of dev.tapdance.demo during the run
 ✓ check fault_logs: No fault-level log line of dev.tapdance.demo during the run
-✓ check accessibility: 1 checkpoint audited, no errors
+✓ check accessibility: 1 checkpoint audited, no errors, 3 warnings
 · check frames: Frame health is not available on iOS simulators
 
-PASS iOS demo sign-in · 9 passed, 0 failed, 0 skipped · 18.1 s
-device: iPhone 16 (ios 18.5)  app: dev.tapdance.demo
+PASS iOS demo sign-in · 0 failed, 0 unsure, 13 passed · 20.7 s
+device: iPhone 16 (ios 26.5)  app: dev.tapdance.demo
 report: ./tapdance-artifacts/<session>/runs/<time>-ios-demo-sign-in/report.md
 proof: ./tapdance-artifacts/<session>/runs/<time>-ios-demo-sign-in/proof.html
 ```
 
-(The lines above show the format; the timings and the results of the checks are illustrative. The
-checkpoint and the wait of the iOS scenario have not run on a simulator yet, so what the
-accessibility check finds on that screen is not known. A scenario without a `checkpoint` step ends with UNSURE, not
-PASS: no screen was audited; see [The verdict](#the-verdict).)
+(The lines above are from a run on an iPhone 16 simulator, [evidence](testing/evidence/2026-12-14-proof-broken-builds-ios.md);
+the two paths are shortened. A scenario without a `checkpoint` step ends with UNSURE, not
+PASS: no screen was audited; see [The verdict](#the-verdict). The last line counts what the verdict
+counts: the steps, the checks that are judged and the checkpoints compared with a baseline.)
 
 - `--json` prints the whole report (below) on stdout; the step lines go to stderr.
 - `--continue-on-failure` runs every step even after one fails.
@@ -124,7 +126,7 @@ Any step may also have:
 | `expect_visible` | exactly one of `text`, `id`; `timeout_ms?` (default 10000) | The text (through the device backend's wait) or an element with that accessibility id or resource id is on screen in time. |
 | `expect_not_visible` | exactly one of `text`, `id`; `timeout_ms?` | The text or element is gone in time. |
 | `expect_app` | `app_id` | The foreground app the backend reports is `app_id`. When the backend does not report it, the step fails with `NOT_SUPPORTED`. |
-| `checkpoint` | `name` (used once per scenario) | The screenshot, the UI tree and the accessibility audit of the screen were saved into the evidence folder. Run on an Android emulator ([evidence](testing/evidence/2026-12-13-proof-broken-builds.md)); not yet on iOS. |
+| `checkpoint` | `name` (used once per scenario) | The screenshot, the UI tree and the accessibility audit of the screen were saved into the evidence folder. Run on an Android emulator ([evidence](testing/evidence/2026-12-13-proof-broken-builds.md)) and an iOS simulator ([evidence](testing/evidence/2026-12-14-proof-broken-builds-ios.md)). |
 
 `ref` targets (`@e7`) belong to one screen and will usually not match on replay. Use `text` or `id`.
 
@@ -152,6 +154,9 @@ steps:
   - expect_visible: { id: email }
   - type_text: { text: ada@example.com, into_id: email }
   - type_text: { text: secret1, into_id: password }
+  # Return closes the keyboard and takes the cursor out of the field: a blinking cursor would differ
+  # between two screenshots of the same screen.
+  - press_key: { key: enter }
   - tap: { text: Sign in }
   - expect_visible: { text: "Welcome, ada@example.com", timeout_ms: 10000 }
   - checkpoint: { name: signed in }
@@ -231,6 +236,9 @@ Each run writes an evidence folder in the session's artifacts folder (`artifacts
 | `step-NN-diff.json` | With `--baseline`, at a `checkpoint` step whose UI tree differs from the baseline's: the added, removed and changed elements. |
 | `step-NN-diff.png` | With `--baseline`, at a `checkpoint` step whose UI tree is the same and whose screenshot differs: this run's screenshot in grey with the changed pixels in red. |
 | `recording.mp4` | A `start_recording` step's video. |
+| `checks-crashes.txt` | Android, when the `crashes` check failed: the crash buffer it read. |
+| `checks-fault-logs.txt` | The fault-level log lines the `fault_logs` check read after the last step. |
+| `checks-frames.json` | Android: the frame data of the `frames` check. |
 
 Every file is also recorded in the session's artifact manifest, so `tapdance artifacts` (MCP:
 `get_test_artifacts`) lists them.
@@ -284,12 +292,13 @@ Typed text is never written into step names. Secrets Tapdance recognises are red
 After the last step, and before a device the run leased is released, every run makes four checks. A
 scenario cannot switch them off, and `continue_on_failure` does not apply to them: a failed check
 makes the run FAIL even when every step passed. Run on an Android emulator
-([evidence](testing/evidence/2026-12-13-proof-broken-builds.md)); not yet on iOS.
+([evidence](testing/evidence/2026-12-13-proof-broken-builds.md)) and an iOS simulator
+([evidence](testing/evidence/2026-12-14-proof-broken-builds-ios.md)).
 
 | Check | What fails it | On iOS | On Android |
 | --- | --- | --- | --- |
-| `crashes` | The app crashed during the run. | A new crash report (`.ips`) of the app; the newest is saved into the evidence folder. | New lines in the crash buffer that name the app's package. |
-| `fault_logs` | The app wrote fault-level log lines during the run. | The simulator log of the app's process, last 3 minutes. | The log of the app's running process. |
+| `crashes` | The app crashed during the run. | A new crash report (`.ips`) of the app; the newest is saved into the evidence folder. The simulator writes the report some seconds after the crash (five to seven in the recorded run), so a crash in the last seconds of a run is not seen by this check; `fault_logs` sees it when the app wrote a fault-level line. | New lines in the crash buffer that name the app's package. |
+| `fault_logs` | The app wrote fault-level log lines during the run. | The simulator log of the app's process, last 3 minutes. | The log of the app's running process. After a crash that ended the process: the lines of the process the crash lines name. |
 | `accessibility` | An error finding of the accessibility audit at a `checkpoint` step (a control with nothing to announce). Warnings are counted, not failed. | yes | yes |
 | `frames` | Nothing: the frame data is saved as `checks-frames.json` and reported, not judged. | Not available on simulators. | yes |
 
@@ -304,7 +313,9 @@ not judged). `unsure` does not fail the run. A check is unsure when:
 - the app is only known from a step, not from `app.id` (`fault_logs`): its log was not read before the
   first step;
 - no `checkpoint` step passed (`accessibility`);
-- the app was not running after the last step on Android (`fault_logs`; a crash is the `crashes` check's);
+- the app was not running after the last step on Android and did not crash (`fault_logs`): its lines
+  cannot be told from other processes';
+- the scenario's own install (`app.path`) failed (`crashes`, `fault_logs`): the app did not run;
 - the read itself failed, for example after the lease was lost.
 
 The results are the `checks` list of `report.json`, a table in `report.md`, and one line each at the
@@ -325,8 +336,9 @@ the reads after the last add device calls to every run; on iOS each log read can
 ## Compare with a baseline run
 
 A checkpoint says "the run reached this screen". A baseline says what that screen held last time.
-Run on an Android emulator on one still screen
-([evidence](testing/evidence/2026-12-13-proof-broken-builds.md)); not yet on iOS.
+Run on one still screen of an Android emulator
+([evidence](testing/evidence/2026-12-13-proof-broken-builds.md)) and of an iOS simulator
+([evidence](testing/evidence/2026-12-14-proof-broken-builds-ios.md)).
 
 ```bash
 tapdance run signin.scenario.yaml --out runs/before          # the build you trust
@@ -366,11 +378,16 @@ A changed screenshot is drawn in `step-NN-diff.png`, this run's screenshot in gr
 pixels in red:
 
 ```text
-✗ checkpoint "signed in": The UI tree is the same as the baseline but the screenshot differs: 3.412 % of the pixels (limit 0.020 %); the changed pixels are red in the last file
+✗ checkpoint "signed in": The UI tree is the same as the baseline but the screenshot differs: 0.280 % of the pixels (6867 of 2449440, limit 0.020 %); the changed pixels are red in the last file; the top 132 rows (the status bar) were not compared
 ```
 
-The two numbers (32 of 255, 0.020 %) and the iOS strip are fixed, and they have not been tuned on a
-device yet. Take both runs on the same device model: screenshots of different sizes are not compared.
+The reason gives the number of changed pixels, the number compared and the rows left out, for a
+passing comparison too. The two numbers (32 of 255, 0.020 %) and the iOS strip are fixed. They held
+on one still screen of an Android emulator ([evidence](testing/evidence/2026-12-13-proof-broken-builds.md)):
+0.000 % for the same build, 0.272 % for a line of text that had become invisible; and of an iPhone 16
+simulator ([evidence](testing/evidence/2026-12-14-proof-broken-builds-ios.md)): 0.000 % for the same
+build with the clock inside the strip, 0.395 % for the invisible line, and 0.043 % for a text cursor
+that was drawn in one run and not in the other. Take both runs on the same device model: screenshots of different sizes are not compared.
 
 An element that is gone and one that is new count as one changed element when they have the same
 role and id, or the same role and label. A screen that shows the time, a counter, an animation, a
@@ -381,8 +398,8 @@ The run's own folder cannot be its baseline.
 To see a comparison fail, the demo apps come with builds broken on purpose (the welcome text made
 invisible, a crash after the sign-in), as patch files: see
 [examples/android-demo](../examples/android-demo/README.md#builds-broken-on-purpose) and
-[examples/ios-demo](../examples/ios-demo/README.md#builds-broken-on-purpose). They have not been run
-on a device yet.
+[examples/ios-demo](../examples/ios-demo/README.md#builds-broken-on-purpose). Both were caught on an
+Android emulator and on an iOS simulator (the two evidence files above).
 
 ## The verdict
 

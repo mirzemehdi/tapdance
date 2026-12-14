@@ -1063,6 +1063,18 @@ describe("iOS gaps (#48-#50)", () => {
     expect(keep("error")).toEqual([lines[4], lines[5], lines[6], lines[7], lines[8], lines[10], lines[11], lines[12]]);
   });
 
+  it("does not read \"faulted in\" or \"faulting\" (an element loaded on demand) as a fault", () => {
+    // What XCTest writes in the app's own process each time the driver reads the screen.
+    const lines = [
+      "2026-12-14 17:13:53.500 Df TapdanceDemo[85493:f50545] [com.apple.dt.xctest:Default] Returning faulting root node. Data source will be attached when needed on MT.",
+      "2026-12-14 17:13:53.501 Df TapdanceDemo[85493:f50520] [com.apple.dt.xctest:Default] App element pid: 85493 (App element pid: 85493) faulted in {",
+      "2026-12-14 17:13:53.600 Df TapdanceDemo[85493:f50520] Segmentation fault: 11",
+    ];
+    const keep = (level: "error" | "fault") => toLogResult("log", lines.join("\n"), 100, { level }).lines;
+    expect(keep("fault")).toEqual([lines[2]]);
+    expect(keep("error")).toEqual([lines[2]]);
+  });
+
   it("names the launcher, not the session's app, when the launcher's elements fill the screen (#73, MOCKED client)", async () => {
     const launcher = androidWith([
       { ref: "e1", type: "android.view.View", identifier: "com.google.android.apps.nexuslauncher:id/workspace" },

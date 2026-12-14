@@ -22,6 +22,10 @@ class FakeDeviceOpsProvider extends FakeProvider {
 class FakeChecksProvider extends FakeProvider {
   crashLines: string[] = [];
   logLines: string[] = [];
+  /** What `logs` says it read; Android says "logcat (all processes)" when the app is not running. */
+  logSource = "fake";
+  /** Makes the next installs fail, as a device does when it refuses an app. */
+  installError?: Error;
   reports: Array<{ name: string; bundleId: string; exception?: string; time: string }> = [];
   afterTap?: () => void;
   /** The PNG the next screenshots hold, instead of the fake's 1×1 image. */
@@ -40,7 +44,11 @@ class FakeChecksProvider extends FakeProvider {
     return { source: "fake crash", lines: [...this.crashLines], truncated: false };
   }
   async logs() {
-    return { source: "fake", lines: [...this.logLines], truncated: false };
+    return { source: this.logSource, lines: [...this.logLines], truncated: false };
+  }
+  async installApp(...args: Parameters<FakeProvider["installApp"]>) {
+    if (this.installError) throw this.installError;
+    return super.installApp(...args);
   }
   async device(_handle: LeaseHandle, operation: DeviceOperation): Promise<DeviceOperationResult> {
     if (operation.kind === "crash-list") return { ok: true, message: "", data: { reports: this.reports.filter((r) => !operation.appId || r.bundleId === operation.appId) } };
@@ -332,6 +340,10 @@ describe("scenario files (FakeProvider)", () => {
     expect(crashes).toMatchObject({ status: "fail", summary: expect.stringContaining("dev.tapdance.demo") });
     // Only what the run added: the crash from before the first step is not this run's.
     expect(crashes.details).toEqual(crash);
+    // The crash lines are a file of this run's folder, so the folder is complete on its own.
+    expect(crashes.files).toEqual([join(report.evidenceDir, "checks-crashes.txt")]);
+    expect(readFileSync(crashes.files![0]!, "utf8")).toContain(crash[1]);
+    expect(await readFile(report.proofMarkdownPath, "utf8")).toContain("[checks-crashes.txt](checks-crashes.txt)");
     const md = await readFile(report.summaryPath, "utf8");
     expect(md).toContain("# Crash: FAIL");
     expect(md).toMatch(/## Checks[\s\S]*\| crashes \| FAIL \|/);
@@ -363,7 +375,8 @@ describe("scenario files (FakeProvider)", () => {
     const bad = await runScenario(t, scenario);
     expect(bad.steps.map((s) => s.status)).toEqual(["pass", "pass"]);
     expect(bad.status).toBe("fail");
-    expect(bad.checks.find((c) => c.id === "fault_logs")).toMatchObject({ status: "fail", details: [fault] });
+    expect(bad.checks.find((c) => c.id === "fault_logs")).toMatchObject({ status: "fail", details: [fault], files: [join(bad.evidenceDir, "checks-fault-logs.txt")] });
+    expect(readFileSync(join(bad.evidenceDir, "checks-fault-logs.txt"), "utf8")).toContain(fault);
     const a11y = bad.checks.find((c) => c.id === "accessibility")!;
     expect(a11y).toMatchObject({ status: "fail", files: [bad.steps[1]!.evidence!.audit] });
     expect(a11y.details![0]).toMatch(/^home: /);
@@ -378,6 +391,47 @@ describe("scenario files (FakeProvider)", () => {
     expect(report.checks.map((c) => [c.id, c.status])).toEqual([["crashes", "unsure"], ["fault_logs", "unsure"], ["accessibility", "unsure"], ["frames", "unsure"]]);
     expect(report.checks[0]!.summary).toMatch(/names no app/);
     expect(report.checks[2]!.summary).toMatch(/No checkpoint/);
+  });
+
+  // MOCKED (FakeChecksProvider). On a device (2026-12-13) the same crash gave `unsure` in one run and
+  // `fail` in the next, depending on whether the crashed process was still there when the log was read.
+  it("checks: after a crash with the app gone, fault_logs counts the lines of the process that crashed; without a crash it stays unsure", async () => {
+    const provider = new FakeChecksProvider();
+    provider.logSource = "logcat (all processes), 3 of 59 lines matched";
+    const fatal = "12-12 10:00:01.000  4242  4242 E AndroidRuntime: FATAL EXCEPTION: main";
+    const others = "12-12 10:00:01.500   600   700 F libc    : Fatal signal 6 (SIGABRT) in another process";
+    provider.afterTap = () => {
+      provider.crashLines.push(fatal, "12-12 10:00:01.000  4242  4242 E AndroidRuntime: Process: dev.tapdance.demo, PID: 4242");
+      provider.logLines.push(fatal, others);
+    };
+    const { t } = await setup(provider);
+    await t.lease({ platform: "android" });
+    const scenario = validateScenario({ name: "Gone", app: { id: "dev.tapdance.demo" }, steps: [{ tap: { text: "Sign in" } }] });
+    const report = await runScenario(t, scenario);
+    expect(report.checks.find((c) => c.id === "crashes")).toMatchObject({ status: "fail" });
+    expect(report.checks.find((c) => c.id === "fault_logs")).toMatchObject({ status: "fail", details: [fatal], files: [join(report.evidenceDir, "checks-fault-logs.txt")] });
+
+    // No crash, and the app is not running at the end (a scenario may stop it): nothing can be told apart.
+    provider.afterTap = () => provider.logLines.push("12-12 10:05:00.000  4242  4242 F libc    : Fatal signal 11 (SIGSEGV) with no crash line");
+    const stopped = await runScenario(t, scenario);
+    expect(stopped.checks.find((c) => c.id === "crashes")).toMatchObject({ status: "pass" });
+    expect(stopped.checks.find((c) => c.id === "fault_logs")).toMatchObject({ status: "unsure", summary: expect.stringContaining("was not running") });
+  });
+
+  // MOCKED (FakeChecksProvider). On a device (2026-12-13) a run whose install was refused said "No crash
+  // of the app during the run" for an app that never ran.
+  it("checks: when the scenario's app could not be installed, crashes and fault_logs are unsure, not passed", async () => {
+    const provider = new FakeChecksProvider();
+    provider.installError = new TapdanceError("DEVICE_ERROR", "INSTALL_FAILED_UPDATE_INCOMPATIBLE");
+    const { t, cwd } = await setup(provider);
+    await t.lease({ platform: "android" });
+    const scenario = validateScenario({ name: "Refused", app: { path: "app.apk", id: "dev.tapdance.demo" }, steps: [{ tap: { text: "Sign in" } }] });
+    const report = await runScenario(t, scenario, { file: join(cwd, "a.yaml") });
+    expect(report.steps.map((s) => s.status)).toEqual(["fail", "skipped"]);
+    expect(report.status).toBe("fail");
+    for (const id of ["crashes", "fault_logs"]) {
+      expect(report.checks.find((c) => c.id === id)).toMatchObject({ status: "unsure", summary: expect.stringContaining("could not be installed") });
+    }
   });
 
   // MOCKED (FakeChecksProvider): iOS reads crash report files, not a crash buffer.
@@ -501,7 +555,7 @@ describe("scenario files (FakeProvider)", () => {
 
       // The same picture again: the tree and the pixels are the baseline's.
       const same = await runScenario(t, scenario, { baseline: out });
-      expect(same.verdict.criteria.at(-1)).toMatchObject({ kind: "checkpoint", status: "pass", reason: expect.stringMatching(/^The same UI tree as the baseline, and the same screenshot \(0\.000 % of the pixels differ/) });
+      expect(same.verdict.criteria.at(-1)).toMatchObject({ kind: "checkpoint", status: "pass", reason: expect.stringMatching(/^The same UI tree as the baseline, and the same screenshot: 0\.000 % of the pixels differ \(0 of 80000\), limit 0\.020 %$/) });
       expect(existsSync(join(same.evidenceDir, "step-02-diff.png"))).toBe(false);
 
       provider.shot = picture({ text: false });
@@ -510,7 +564,7 @@ describe("scenario files (FakeProvider)", () => {
       expect(invisible).toMatchObject({ status: "fail", verdict: { status: "fail" } });
       const line = invisible.verdict.criteria.at(-1)!;
       // The block is 100 × 20 of 200 × 400 pixels.
-      expect(line).toMatchObject({ kind: "checkpoint", name: "signed in", status: "fail", reason: expect.stringMatching(/^The UI tree is the same as the baseline but the screenshot differs: 2\.500 % of the pixels/) });
+      expect(line).toMatchObject({ kind: "checkpoint", name: "signed in", status: "fail", reason: expect.stringMatching(/^The UI tree is the same as the baseline but the screenshot differs: 2\.500 % of the pixels \(2000 of 80000, limit 0\.020 %\)/) });
       const diff = join(invisible.evidenceDir, "step-02-diff.png");
       expect(line.files).toEqual([invisible.steps[1]!.evidence!.screenshot, first.steps[1]!.evidence!.screenshot, diff]);
       const marked = decodePng(readFileSync(diff));
@@ -542,7 +596,9 @@ describe("scenario files (FakeProvider)", () => {
       // One pixel below the bar is under the limit, and the reason gives the number.
       provider.shot = picture({ dot: [5, 24] });
       const stray = (await runScenario(t, scenario, { baseline: out })).verdict.criteria.at(-1)!;
-      expect(stray).toMatchObject({ status: "pass", reason: expect.stringContaining("0.001 % of the pixels differ") });
+      expect(stray).toMatchObject({ status: "pass", reason: expect.stringContaining("0.001 % of the pixels differ (1 of 75200), limit 0.020 %") });
+      // The rows that were left out are named, so a reader knows the clock was not compared.
+      expect(stray.reason).toContain("the top 24 rows (the status bar) were not compared");
 
       provider.shot = picture({ width: 100, height: 200, text: false });
       const other = (await runScenario(t, scenario, { baseline: out })).verdict.criteria.at(-1)!;
