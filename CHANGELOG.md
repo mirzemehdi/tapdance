@@ -10,6 +10,8 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-14
+
 ### Added
 
 - Scenario files have a `checkpoint` step (`checkpoint: { name: signed in }`). When it passes it saves
