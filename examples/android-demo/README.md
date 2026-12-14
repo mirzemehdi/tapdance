@@ -21,8 +21,8 @@ tapdance device release
 ```
 
 Or replay the same flow from a scenario file, which writes a report and a proof page with evidence
-(see [docs/scenarios.md](../../docs/scenarios.md)). The steps up to the welcome text passed on a real
-emulator; the checkpoint and the wait at the end of the file have not run on a device yet.
+(see [docs/scenarios.md](../../docs/scenarios.md)). The whole file passed on a Tapdance Cloud Android
+emulator ([evidence](../../docs/testing/evidence/2026-12-13-proof-broken-builds.md)).
 
 ```bash
 tapdance run examples/android-demo/signin.scenario.yaml
@@ -42,13 +42,18 @@ examples/android-demo/test.sh   # prints "6 passed"
 `breaks/` holds two patch files. Each breaks the app in a way the unit test does not see and the
 scenario's steps do not see: the welcome text is still set and still in the UI tree.
 
-| Patch | What it does | What should catch it |
+| Patch | What it does | What catches it |
 | --- | --- | --- |
 | `breaks/invisible-welcome.patch` | The result text is drawn transparent, so nobody can read the welcome. | The comparison of the checkpoint's screenshot with a baseline run. |
 | `breaks/crash-after-sign-in.patch` | The app crashes five seconds after a successful sign-in. | The `crashes` check every run makes. |
 
-Built and unit-tested with each patch applied; not yet run on a device, so "should catch" is what the
-checks are built to do, not a recorded result.
+Both were caught on a Tapdance Cloud Android emulator, with the unit test passing on each
+([evidence](../../docs/testing/evidence/2026-12-13-proof-broken-builds.md)): the invisible welcome by the
+screenshot comparison (it passes without a baseline), the crash by the `crashes` check.
+
+`build.sh` signs every build with a new debug key, and a device refuses an app whose key differs from
+the installed one (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`). Remove the app before the first run of each
+new build: `tapdance app uninstall dev.tapdance.demo`.
 
 ```bash
 examples/android-demo/build.sh
@@ -57,6 +62,7 @@ tapdance run examples/android-demo/signin.scenario.yaml --out runs/android-good 
 git apply examples/android-demo/breaks/invisible-welcome.patch
 examples/android-demo/test.sh                                                     # still "6 passed"
 examples/android-demo/build.sh
+tapdance app uninstall dev.tapdance.demo                                          # the new build has a new key
 tapdance run examples/android-demo/signin.scenario.yaml --out runs/android-broken --baseline runs/android-good
 git apply -R examples/android-demo/breaks/invisible-welcome.patch                 # back to the good app
 ```

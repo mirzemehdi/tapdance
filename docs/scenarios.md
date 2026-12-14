@@ -7,8 +7,10 @@ device, one step after another, and writes a PASS/FAIL report with evidence for 
 > 45 s; [evidence](testing/evidence/2026-11-01-device-state-and-profiles.md)), and
 > `examples/android-demo/signin.scenario.yaml` on a real Pixel 8 emulator (8 steps, 24.6 s, after a
 > first run hit adb timeouts on an overloaded test Mac). Both files have since changed their last
-> step: a `checkpoint` and a wait in place of the screenshot, and those two steps have not run on a
-> device. MCP `run_scenario` has run only against FakeProvider. Unit tests:
+> step: a `checkpoint` and a wait in place of the screenshot. The Android file passed in that form on
+> a Tapdance Cloud Android emulator, where the checks, `--out`, `--baseline` and the proof page also
+> ran for the first time ([evidence](testing/evidence/2026-12-13-proof-broken-builds.md)); the iOS file has
+> not run in that form. MCP `run_scenario` has run only against FakeProvider. Unit tests:
 > `packages/sdk/src/scenario.test.ts`.
 
 Every step goes through the same Tapdance calls as `tapdance ui …` and the MCP tools. It does not use
@@ -49,8 +51,8 @@ proof: ./tapdance-artifacts/<session>/runs/<time>-ios-demo-sign-in/proof.html
 ```
 
 (The lines above show the format; the timings and the results of the checks are illustrative. The
-checkpoint and the wait of this scenario have not run on a device yet, so what the accessibility
-check finds on this screen is not known. A scenario without a `checkpoint` step ends with UNSURE, not
+checkpoint and the wait of the iOS scenario have not run on a simulator yet, so what the
+accessibility check finds on that screen is not known. A scenario without a `checkpoint` step ends with UNSURE, not
 PASS: no screen was audited; see [The verdict](#the-verdict).)
 
 - `--json` prints the whole report (below) on stdout; the step lines go to stderr.
@@ -122,7 +124,7 @@ Any step may also have:
 | `expect_visible` | exactly one of `text`, `id`; `timeout_ms?` (default 10000) | The text (through the device backend's wait) or an element with that accessibility id or resource id is on screen in time. |
 | `expect_not_visible` | exactly one of `text`, `id`; `timeout_ms?` | The text or element is gone in time. |
 | `expect_app` | `app_id` | The foreground app the backend reports is `app_id`. When the backend does not report it, the step fails with `NOT_SUPPORTED`. |
-| `checkpoint` | `name` (used once per scenario) | The screenshot, the UI tree and the accessibility audit of the screen were saved into the evidence folder. Unit-tested only; not yet run on a device. |
+| `checkpoint` | `name` (used once per scenario) | The screenshot, the UI tree and the accessibility audit of the screen were saved into the evidence folder. Run on an Android emulator ([evidence](testing/evidence/2026-12-13-proof-broken-builds.md)); not yet on iOS. |
 
 `ref` targets (`@e7`) belong to one screen and will usually not match on replay. Use `text` or `id`.
 
@@ -281,7 +283,8 @@ Typed text is never written into step names. Secrets Tapdance recognises are red
 
 After the last step, and before a device the run leased is released, every run makes four checks. A
 scenario cannot switch them off, and `continue_on_failure` does not apply to them: a failed check
-makes the run FAIL even when every step passed. Unit-tested only; not yet run on a device.
+makes the run FAIL even when every step passed. Run on an Android emulator
+([evidence](testing/evidence/2026-12-13-proof-broken-builds.md)); not yet on iOS.
 
 | Check | What fails it | On iOS | On Android |
 | --- | --- | --- | --- |
@@ -322,7 +325,8 @@ the reads after the last add device calls to every run; on iOS each log read can
 ## Compare with a baseline run
 
 A checkpoint says "the run reached this screen". A baseline says what that screen held last time.
-Unit-tested only; not yet run on a device.
+Run on an Android emulator on one still screen
+([evidence](testing/evidence/2026-12-13-proof-broken-builds.md)); not yet on iOS.
 
 ```bash
 tapdance run signin.scenario.yaml --out runs/before          # the build you trust
