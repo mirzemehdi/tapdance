@@ -15,35 +15,39 @@ file means the code exists, not that it has been tested on every platform.
 - Scenario files have a `checkpoint` step (`checkpoint: { name: signed in }`). When it passes it saves
   the screenshot, the UI tree without unlabelled containers and the accessibility audit of that screen
   into the run's evidence folder, and the report says how far into the running recording it was
-  taken. A name is used once per scenario. Unit-tested only; not yet run on a device.
+  taken. A name is used once per scenario. Run on an Android emulator ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)); not yet on iOS.
 - Every scenario run ends with four checks: `crashes` and `fault_logs` of the app, `accessibility`
   (error findings of the audit at the checkpoints) and `frames` (Android frame data, reported and not
   judged). They are in `report.json` (`checks`), `report.md` and the output of `tapdance run`. Only
   what the run added counts: crashes and fault lines are read before the first step and after the
-  last. A check that cannot decide is `unsure`. Unit-tested only; not yet run on a device.
+  last. A check that cannot decide is `unsure`. Run on an Android emulator ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)); not yet on iOS.
 - `tapdance run --out <folder>` writes the report and the evidence to a folder you name, and
   `tapdance run --baseline <folder>` compares the UI tree of each checkpoint with the checkpoint of
   the same name in an earlier run's folder: role, label, value, id and states of each element, not
   positions or order. Added, removed or changed elements fail the run and are listed in the
   output, in `report.md` and in `step-NN-diff.json`. MCP `run_scenario` takes `out` and `baseline`;
-  SDK `runScenario` takes `baseline`. Unit-tested only; not yet run on a device.
+  SDK `runScenario` takes `baseline`. Run on an Android emulator ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)); not yet on iOS.
 - With `--baseline`, a checkpoint whose UI tree is the same as the baseline's also has its screenshot
   compared. A pixel counts as changed when one colour channel differs by more than 32 of 255; more
   than 0.020 % changed pixels fail the run, and `step-NN-diff.png` shows them in red. The status bar
-  is left out (iOS: the top 62 points). Screenshots of different sizes are `unsure`. Unit-tested
-  only; the limits are not tuned on a device yet.
+  is left out (iOS: the top 62 points). Screenshots of different sizes are `unsure`. Run on an
+  Android emulator on one still screen ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)); not
+  yet on iOS.
 - Every scenario run writes `proof.html` and `proof.md` beside `report.json`. `proof.html` is the run
   as one page to open in a browser: the verdict, each checkpoint's screenshot (with `--baseline`:
   before, after and the picture of the changed pixels), every step, the checks, and the recording
   with a step list that moves the video to each step. It is one file with the screenshots inside it;
   it loads nothing from a network. `proof.md` is the verdict as Markdown for a pull request.
   `report.json` has `proofPath`, `proofMarkdownPath` and, for steps that ran during a recording,
-  `recordingOffsetMs`; `tapdance run` prints the page's path. Unit-tested and opened in a browser
-  with sample data; not yet written by a run on a device.
+  `recordingOffsetMs`; `tapdance run` prints the page's path. Written by runs on an Android
+  emulator and opened in a browser ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)); not yet
+  on iOS.
 - The demo apps (`examples/android-demo`, `examples/ios-demo`) have a unit test of the sign-in rule
   (`test.sh`, no device) and two builds broken on purpose as patch files under `breaks/` (the welcome
   text made invisible, a crash after the sign-in). Their scenarios end with a `checkpoint` and a wait
-  in place of the screenshot. The broken builds have not been run on a device yet.
+  in place of the screenshot. Both broken builds of the Android demo were caught on an Android emulator
+  ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)); the iOS demo's have not been run on a
+  simulator yet.
 - `report.json` has a `verdict`: one criterion per step, per check and per compared checkpoint with
   `pass`, `fail` or `unsure`, a reason and file paths. `verdict.status` is `fail` if any criterion
   fails, otherwise `unsure` if any is unsure, otherwise `pass`.
@@ -61,7 +65,7 @@ file means the code exists, not that it has been tested on every platform.
 - MCP `take_screenshot` sends the inline image scaled down so its longer side is at most 1000 px (a
   1080 × 2400 screen comes as 450 × 1000) and reports both sizes in `image`. The file on disk keeps
   its full size. A PNG that cannot be scaled is sent at full size with a note. No new dependency: the
-  PNG code is Tapdance's own. Unit-tested only; not yet run on a real device's screenshot.
+  PNG code is Tapdance's own. Run once on an Android emulator ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)); not yet on an iOS simulator.
 
 ## [0.6.2] - 2026-12-12
 

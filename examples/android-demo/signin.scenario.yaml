@@ -1,8 +1,7 @@
 # Sign in to the Android demo app and check the welcome message.
 # Build the app first: examples/android-demo/build.sh
 # Then, from the repository root: tapdance run examples/android-demo/signin.scenario.yaml
-# The steps up to the welcome text passed on a real emulator, after a first run hit adb timeouts on an
-# overloaded test Mac. The checkpoint and the wait after it have not run on a device yet.
+# Passed on a Tapdance Cloud Android emulator (docs/testing/evidence/2026-12-13-proof-broken-builds.md).
 # Proof run: add --out <folder>, and --baseline <folder of a run of the build you trust>.
 name: Android demo sign-in
 platform: android
