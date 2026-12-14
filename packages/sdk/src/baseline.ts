@@ -188,16 +188,21 @@ async function comparePixels(
   if (now.width !== before.width || now.height !== before.height) {
     return unsure(`the screenshots have different sizes (${before.width} × ${before.height} and ${now.width} × ${now.height})`, files);
   }
-  const diff = diffPixels(before, now, { skipTop: statusBarRows(platform, [mine.screen, theirs.screen], now.width), tolerance: PIXEL_TOLERANCE });
+  const skipTop = statusBarRows(platform, [mine.screen, theirs.screen], now.width);
+  const diff = diffPixels(before, now, { skipTop, tolerance: PIXEL_TOLERANCE });
   const share = diff.compared ? diff.changed / diff.compared : 0;
-  const numbers = `${percent(share)} of the pixels differ, limit ${percent(CHANGED_SHARE_LIMIT)}`;
-  if (share <= CHANGED_SHARE_LIMIT) return { kind: "checkpoint", name, status: "pass", reason: `The same UI tree as the baseline, and the same screenshot (${numbers})`, files: [mine.tree, mine.screenshot] };
+  const counted = `${diff.changed} of ${diff.compared}`;
+  const left = skipTop ? `; the top ${skipTop} rows (the status bar) were not compared` : "";
+  if (share <= CHANGED_SHARE_LIMIT) {
+    const reason = `The same UI tree as the baseline, and the same screenshot: ${percent(share)} of the pixels differ (${counted}), limit ${percent(CHANGED_SHARE_LIMIT)}${left}`;
+    return { kind: "checkpoint", name, status: "pass", reason, files: [mine.tree, mine.screenshot] };
+  }
   await writeFile(diffFile, encodePng(diff.picture));
   return {
     kind: "checkpoint",
     name,
     status: "fail",
-    reason: `The UI tree is the same as the baseline but the screenshot differs: ${percent(share)} of the pixels (limit ${percent(CHANGED_SHARE_LIMIT)}); the changed pixels are red in the last file`,
+    reason: `The UI tree is the same as the baseline but the screenshot differs: ${percent(share)} of the pixels (${counted}, limit ${percent(CHANGED_SHARE_LIMIT)}); the changed pixels are red in the last file${left}`,
     files: [...files, diffFile],
   };
 }

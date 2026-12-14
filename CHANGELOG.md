@@ -15,24 +15,24 @@ file means the code exists, not that it has been tested on every platform.
 - Scenario files have a `checkpoint` step (`checkpoint: { name: signed in }`). When it passes it saves
   the screenshot, the UI tree without unlabelled containers and the accessibility audit of that screen
   into the run's evidence folder, and the report says how far into the running recording it was
-  taken. A name is used once per scenario. Run on an Android emulator ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)); not yet on iOS.
+  taken. A name is used once per scenario. Run on an Android emulator ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)) and an iOS simulator ([evidence](docs/testing/evidence/2026-12-14-proof-broken-builds-ios.md)).
 - Every scenario run ends with four checks: `crashes` and `fault_logs` of the app, `accessibility`
   (error findings of the audit at the checkpoints) and `frames` (Android frame data, reported and not
   judged). They are in `report.json` (`checks`), `report.md` and the output of `tapdance run`. Only
   what the run added counts: crashes and fault lines are read before the first step and after the
-  last. A check that cannot decide is `unsure`. Run on an Android emulator ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)); not yet on iOS.
+  last. A check that cannot decide is `unsure`. Run on an Android emulator ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)) and an iOS simulator ([evidence](docs/testing/evidence/2026-12-14-proof-broken-builds-ios.md)).
 - `tapdance run --out <folder>` writes the report and the evidence to a folder you name, and
   `tapdance run --baseline <folder>` compares the UI tree of each checkpoint with the checkpoint of
   the same name in an earlier run's folder: role, label, value, id and states of each element, not
   positions or order. Added, removed or changed elements fail the run and are listed in the
   output, in `report.md` and in `step-NN-diff.json`. MCP `run_scenario` takes `out` and `baseline`;
-  SDK `runScenario` takes `baseline`. Run on an Android emulator ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)); not yet on iOS.
+  SDK `runScenario` takes `baseline`. Run on an Android emulator ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)) and an iOS simulator ([evidence](docs/testing/evidence/2026-12-14-proof-broken-builds-ios.md)).
 - With `--baseline`, a checkpoint whose UI tree is the same as the baseline's also has its screenshot
   compared. A pixel counts as changed when one colour channel differs by more than 32 of 255; more
   than 0.020 % changed pixels fail the run, and `step-NN-diff.png` shows them in red. The status bar
-  is left out (iOS: the top 62 points). Screenshots of different sizes are `unsure`. Run on an
-  Android emulator on one still screen ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)); not
-  yet on iOS.
+  is left out (iOS: the top 62 points). Screenshots of different sizes are `unsure`. Run on one
+  still screen of an Android emulator ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)) and of an
+  iOS simulator ([evidence](docs/testing/evidence/2026-12-14-proof-broken-builds-ios.md)).
 - Every scenario run writes `proof.html` and `proof.md` beside `report.json`. `proof.html` is the run
   as one page to open in a browser: the verdict, each checkpoint's screenshot (with `--baseline`:
   before, after and the picture of the changed pixels), every step, the checks, and the recording
@@ -66,6 +66,33 @@ file means the code exists, not that it has been tested on every platform.
   1080 × 2400 screen comes as 450 × 1000) and reports both sizes in `image`. The file on disk keeps
   its full size. A PNG that cannot be scaled is sent at full size with a note. No new dependency: the
   PNG code is Tapdance's own. Run once on an Android emulator ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)); not yet on an iOS simulator.
+
+### Fixed
+
+Found in the first runs of the features above on a device: the first six on Android
+([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)), the last two on iOS
+([evidence](docs/testing/evidence/2026-12-14-proof-broken-builds-ios.md)). The Android ones are unit-tested; the
+folder, the last line, the pixel numbers and the step count then ran on an iOS simulator.
+
+- The folder of a run is complete on its own: the crash buffer and the fault-level log lines the
+  checks read are saved in it as `checks-crashes.txt` and `checks-fault-logs.txt`, and `proof.md`
+  links them by name. They were listed by their path in the session's artifacts folder.
+- The last line of `tapdance run` counts what the verdict counts (steps, checks, compared
+  checkpoints): `FAIL … · 1 failed, 0 unsure, 12 passed`. It counted steps only, so a run that failed
+  on a check said "FAIL … 9 passed, 0 failed".
+- `fault_logs` gives the same answer for the same Android crash: when the crash ended the app's
+  process, the fault-level lines of the process the crash lines name are counted. It was `unsure`
+  when the process was already gone and `fail` when it was not.
+- When the scenario's own install (`app.path`) fails, `crashes` and `fault_logs` are `unsure`. They
+  said "pass … during the run" for an app that did not run.
+- A screenshot comparison gives the number of changed pixels, the number compared and the rows left
+  out for the status bar, not the share alone.
+- `Running "<name>" (N steps)` counts the install of `app.path`, as the step lines after it do.
+- `fault_logs`, `tapdance logs --level fault` and `--level error` no longer take "faulted in" and
+  "faulting" for a fault. XCTest writes such lines in the app's own process each time the screen is
+  read, so a healthy iOS run failed `fault_logs` with 191 lines.
+- The iOS demo scenario presses Return after the password, so no text cursor is in a field at its
+  checkpoint. A cursor drawn in one run and not in the other failed the comparison of the same build.
 
 ## [0.6.2] - 2026-12-12
 

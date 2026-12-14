@@ -86,12 +86,14 @@ describe("lease notices in CLI output (field run 2d; MOCKED provider)", () => {
     const t = await Tapdance.create({ cwd, env: { TAPDANCE_HOME: home }, session: { id: "run-wait", source: "test" }, provider: new FakeProvider() });
     const lease = vi.spyOn(t, "lease");
     const file = join(cwd, "x.scenario.json");
-    await writeFile(file, JSON.stringify({ name: "x", device: { platform: "android" }, steps: [{ press_key: { key: "home" } }] }));
+    await writeFile(file, JSON.stringify({ name: "x", device: { platform: "android" }, app: { path: "app.apk" }, steps: [{ press_key: { key: "home" } }] }));
     vi.doMock("./context.js", async (original) => ({
       ...(await original<typeof import("./context.js")>()),
-      run: async (_opts: unknown, body: (session: Tapdance, out: Output) => Promise<void>) => body(t, new Output(true, true)),
+      run: async (_opts: unknown, body: (session: Tapdance, out: Output) => Promise<void>) => body(t, new Output(true, false)),
     }));
     const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const progress: string[] = [];
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => (progress.push(String(chunk)), true));
     try {
       const { registerRunCommand } = await import("./commands-run.js");
       const program = new Command();
@@ -99,9 +101,12 @@ describe("lease notices in CLI output (field run 2d; MOCKED provider)", () => {
       await program.parseAsync(["node", "tapdance", "run", file]);
     } finally {
       stdout.mockRestore();
+      stderr.mockRestore();
       vi.doUnmock("./context.js");
     }
     expect(lease.mock.calls[0]![0]).toMatchObject({ platform: "android", machineWaitSeconds: 600 });
+    // Installing app.path is a step of the run, so the count names it too: two step lines follow.
+    expect(progress.join("")).toContain('Running "x" (2 steps)');
     await t.close();
   });
 
@@ -138,6 +143,9 @@ describe("lease notices in CLI output (field run 2d; MOCKED provider)", () => {
     // The scenario names no app, so the crash check cannot decide: nothing failed, and it is not a pass.
     expect(text).toMatch(/UNSURE.* x /);
     expect(text).not.toMatch(/PASS|FAIL/);
+    // The last line counts what the verdict counts (steps, checks, compared checkpoints), as the proof page does.
+    expect(text).toMatch(/UNSURE.* x .*0 failed, 3 unsure, 3 passed/);
+    expect(text).not.toContain("skipped");
     // The page a person opens, named after the report.
     expect(text).toContain(`proof: ${join(cwd, "second", "proof.html")}`);
     expect(existsSync(join(cwd, "second", "proof.html"))).toBe(true);

@@ -704,7 +704,9 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
   }
 
   // Before the device goes back: the checks read it.
-  const checks = await runChecks(tapdance, { platform: h.platform, ...(ctx.appId ? { appId: ctx.appId } : {}), before, audits: ctx.audits, dir });
+  // The scenario's own install is step 1; when the device refused it, the app did not run.
+  const notInstalled = Boolean(scenario.app?.path) && reports[0]?.status === "fail";
+  const checks = await runChecks(tapdance, { platform: h.platform, ...(ctx.appId ? { appId: ctx.appId } : {}), before, audits: ctx.audits, dir, ...(notInstalled ? { notInstalled } : {}) });
 
   let released = false;
   if (leased && !options.keepLease) released = (await tapdance.release().catch(() => ({ released: false }))).released;

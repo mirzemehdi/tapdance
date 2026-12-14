@@ -43,7 +43,8 @@ Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main
     .action(async (file: string, o: { keepLease?: boolean; continueOnFailure?: boolean; out?: string; baseline?: string }) =>
       run(globals(), async (t, out) => {
         const scenario = await loadScenario(file);
-        out.progress(`Running "${scenario.name}" (${scenario.steps.length} steps)`);
+        // Installing app.path is step 1 of the run.
+        out.progress(`Running "${scenario.name}" (${scenario.steps.length + (scenario.app?.path ? 1 : 0)} steps)`);
         const report = await runScenario(t, scenario, {
           file,
           ...(o.keepLease ? { keepLease: true } : {}),
@@ -61,6 +62,8 @@ Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main
           if (pid) await t.store.update(t.sessionId, (r) => ({ ...r, keepalivePid: pid }));
           keepalive = `the lease is kept and renewed in the background (pid ${pid ?? "?"}); release it with \`tapdance device release\``;
         }
+        // What the verdict counts: steps, checks and compared checkpoints, as on the proof page.
+        const count = (status: VerdictStatus) => report.verdict.criteria.filter((c) => c.status === status).length;
         out.result(report, () =>
           [
             "",
@@ -69,7 +72,7 @@ Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main
               .filter((c) => c.kind === "checkpoint")
               .flatMap((c) => [`${CHECK_MARK[c.status]} checkpoint "${c.name}": ${c.status === "fail" ? red(c.reason) : dim(c.reason)}`, ...(c.details ?? []).map((d) => `     ${d}`)]),
             "",
-            `${VERDICT[report.verdict.status]} ${report.scenario} ${dim(`· ${report.summary.passed} passed, ${report.summary.failed} failed, ${report.summary.skipped} skipped · ${(report.durationMs / 1000).toFixed(1)} s`)}`,
+            `${VERDICT[report.verdict.status]} ${report.scenario} ${dim(`· ${count("fail")} failed, ${count("unsure")} unsure, ${count("pass")} passed · ${(report.durationMs / 1000).toFixed(1)} s`)}`,
             `${dim("device:")} ${report.device.model} (${report.device.platform} ${report.device.osVersion})${report.app ? `  ${dim("app:")} ${report.app.id}` : ""}`,
             `${dim("report:")} ${report.summaryPath}`,
             `${dim("proof:")} ${report.proofPath}`,

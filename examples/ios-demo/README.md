@@ -24,9 +24,8 @@ tapdance device release
 ```
 
 Or replay the same flow from a scenario file, which writes a report and a proof page with evidence
-(see [docs/scenarios.md](../../docs/scenarios.md)). The steps up to the welcome text passed on a real
-simulator on 2026-11-01; the checkpoint and the wait at the end of the file have not run on a device
-yet.
+(see [docs/scenarios.md](../../docs/scenarios.md)). It passed on a real iPhone 16
+simulator on 2026-12-14 ([evidence](../../docs/testing/evidence/2026-12-14-proof-broken-builds-ios.md)).
 
 ```bash
 tapdance run examples/ios-demo/signin.scenario.yaml
@@ -46,13 +45,14 @@ examples/ios-demo/test.sh   # prints "6 passed"
 `breaks/` holds two patch files. Each breaks the app in a way the unit test does not see and the
 scenario's steps do not see: the welcome text is still set and still in the UI tree.
 
-| Patch | What it does | What should catch it |
+| Patch | What it does | What caught it |
 | --- | --- | --- |
 | `breaks/invisible-welcome.patch` | The result text is drawn in the background colour, so nobody can read the welcome. | The comparison of the checkpoint's screenshot with a baseline run. |
-| `breaks/crash-after-sign-in.patch` | The app crashes five seconds after a successful sign-in. | The `crashes` check every run makes. |
+| `breaks/crash-after-sign-in.patch` | The app crashes five seconds after a successful sign-in. | The `fault_logs` check every run makes (Swift's `fatalError` writes a fault-level line). The `crashes` check did not: the simulator's crash report was written after the run's last step. |
 
-Built and unit-tested with each patch applied; not yet run on a simulator, so "should catch" is what
-the checks are built to do, not a recorded result.
+Both ran on an iPhone 16 simulator on 2026-12-14
+([evidence](../../docs/testing/evidence/2026-12-14-proof-broken-builds-ios.md)): the unit test printed
+"6 passed" with each patch applied, and `tapdance run` ended with FAIL for both.
 
 ```bash
 examples/ios-demo/build.sh
