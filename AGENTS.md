@@ -137,8 +137,10 @@ Change them **in the same change** as the code:
   VM), AXe, the Android CLI on a local lease, two machines over Tailscale in device-only mode (worker
   guard), a rented Scaleway Mac driven from a Mac and from a Linux VPS, one agent with several
   connect targets (a Linux VPS with an N2 host for Android and a rented Mac for iOS at once, one host
-  down; stage 4), a 16 GB rented Mac, and Android on a Tapdance Cloud machine through the deployed
-  service. **Not** proven yet: a gateway with a joined worker across two machines (it has run
+  down; stage 4), a 16 GB rented Mac, Android on a Tapdance Cloud machine through the deployed
+  service, and scenario runs with checkpoints, the checks, a baseline comparison and the proof page
+  (`tapdance run` on a Tapdance Cloud Android emulator and a local iOS simulator).
+  **Not** proven yet: a gateway with a joined worker across two machines (it has run
   on one Mac only), MacStadium and AWS EC2 Mac, the Android CLI on a remote host,
   an iOS install from CI on a Mac host, a host build through a deploy key, the full device loop over
   Streamable HTTP MCP, and a real agent (Claude Code, Codex, Cursor) as the MCP client; say so

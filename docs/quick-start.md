@@ -64,7 +64,7 @@ In your app's folder, tell Claude Code what you want, in plain words. For exampl
 - **One screen:** "Send me a screenshot of the settings screen in dark mode."
 - **A crash:** "The app crashes after login. Reproduce it and get me the crash log."
 - **Again next time:** "Turn what you just did into a Tapdance scenario file." Later, `tapdance run
-  <file>` replays it and says PASS or FAIL.
+  <file>` replays it and says PASS, FAIL or UNSURE.
 
 More ideas, and what the agent does behind the scenes: [use cases](use-cases.md).
 

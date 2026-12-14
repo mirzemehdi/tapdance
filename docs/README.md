@@ -27,7 +27,7 @@ fits.
 | [Google Cloud N2](deployment/google-cloud-n2.md) | Android emulators on a VM in your Google Cloud project. Proven. Terraform: [module README](../infrastructure/terraform/google-cloud-n2/README.md). |
 | [Scaleway Mac mini](ios/scaleway-mac.md) | A rented Mac as an iOS host. Proven. |
 | [Other cloud Macs](ios/other-cloud-macs.md) | MacStadium and AWS EC2 Mac. Not run. |
-| [Tapdance Cloud](cloud.md) | Android phones on a machine Tapdance Cloud runs for you: `tapdance login`, then `provider: "cloud"`. The client ran against the deployed service in three recorded sessions; iOS is not offered. |
+| [Tapdance Cloud](cloud.md) | Android phones on a machine Tapdance Cloud runs for you: `tapdance login`, then `provider: "cloud"`. The client ran against the deployed service in four recorded sessions; iOS is not offered. |
 | [Android and iOS for one agent](guides/android-and-ios.md) | Two hosts, one agent: several connect targets. Proven. |
 | [Gateway mode](deployment/gateway-mode.md) | Advanced: pool workers behind a Simlock gateway. Run on one Mac only. |
 | [iOS overview](ios/overview.md) | Where iOS simulators can run, and how. |
@@ -48,7 +48,7 @@ fits.
 | [Private repositories](guides/private-repositories.md) | Give the host read access to a private repository for host builds. |
 | [Build in CI, test with Tapdance](guides/ci-builds.md) | Install the app your CI built; Xcode Cloud and `asc`. |
 | [Testing in-app purchases](guides/purchase-testing.md) | StoreKit and Play Billing tests, with a person in the loop. |
-| [Scenarios](scenarios.md) | Replay saved steps with `tapdance run` and get PASS or FAIL. |
+| [Scenarios](scenarios.md) | Replay saved steps with `tapdance run` and get PASS, FAIL or UNSURE. |
 | [Browser viewer](deployment/browser-access.md) | Watch the device live, take over, hand back. |
 | [Android](platforms/android.md) | Android SDK, KVM, system image choices. |
 | [iOS](platforms/ios.md) | Xcode, runtimes, what works on simulators. |

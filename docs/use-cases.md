@@ -269,8 +269,8 @@ The last line is for iOS.
    `launch_app`, `type_text`, `tap`, `expect_visible` and `take_screenshot`. No tool records the steps
    for it. Ask it to find elements by text or accessibility id, not by the short-lived refs it uses
    while exploring: refs do not replay. On iOS, `id` matches SwiftUI's `.accessibilityIdentifier`.
-2. `run_scenario`, or `tapdance run` in its terminal, replays the file and returns PASS or FAIL for
-   each step. One file per platform, because each names its phone and app.
+2. `run_scenario`, or `tapdance run` in its terminal, replays the file and returns PASS, FAIL or UNSURE
+   for the run. One file per platform, because each names its phone and app.
 
 To start each run signed out, put `clear_app_data` first, and on iOS also `set_device_setting` with
 `reset-keychain`.
@@ -301,15 +301,17 @@ platform: android
 device:
   platform: android
   device: Pixel 8
+app:
+  id: com.example.app
 steps:
   - launch_app: { app_id: com.example.app, relaunch: true }
   - type_text: { text: ada@example.com, into_text: Email }
   - tap: { text: Sign in }
   - expect_visible: { text: "Welcome", timeout_ms: 10000 }
-  - take_screenshot: { note: signed in }
+  - checkpoint: { name: signed in }
 ```
 
-**What you get back:** a PASS or FAIL report. A failed step comes with a screenshot and the screen's
+**What you get back:** a PASS, FAIL or UNSURE report. A failed step comes with a screenshot and the screen's
 contents, in an evidence folder.
 
 **Limits:** `tapdance run` has passed on a real iPhone simulator and Android emulator; the MCP tool

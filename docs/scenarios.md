@@ -1,7 +1,8 @@
-# Scenarios: replay a flow and get PASS/FAIL
+# Scenarios: replay a flow and get PASS, FAIL or UNSURE
 
 A scenario file is a saved flow of device steps. `tapdance run <file>` replays it on this session's
-device, one step after another, and writes a PASS/FAIL report with evidence for every failed step.
+device, one step after another, and writes a PASS, FAIL or UNSURE report with evidence for every
+failed step.
 
 > **Status:** `examples/ios-demo/signin.scenario.yaml` passed on a real iPhone 16 simulator (8 steps,
 > 45 s; [evidence](testing/evidence/2026-11-01-device-state-and-profiles.md)), and
@@ -15,9 +16,9 @@ device, one step after another, and writes a PASS/FAIL report with evidence for 
 > `packages/sdk/src/scenario.test.ts`.
 
 Every step goes through the same Tapdance calls as `tapdance ui …` and the MCP tools. It does not use
-agent-device's own replay or test commands. Scenarios have run only on a local worker (the real iOS
-simulator and Android emulator above). Through device-only mode or a gateway they should work the same
-way, because the calls are the same, but nobody has run one there yet.
+agent-device's own replay or test commands. Scenarios have run on a local worker (the real iOS
+simulator and Android emulator above) and on a Tapdance Cloud Android emulator. Through a gateway they
+should work the same way, because the calls are the same, but nobody has run one there yet.
 
 A replay repeats the steps. It does not restore the app's data, a signed-in account, the network,
 the location or the clock that the original run saw. If the flow depends on any of them, set them up
@@ -96,8 +97,8 @@ YAML (`.yaml`, `.yml`) or JSON (`.json`). Unknown keys are refused, so a typo fa
 ### Steps
 
 A step is an object with one step type as its key and that type's arguments as its value. A step type
-without arguments may be written as a bare name (`- stop_recording`). Step types and their arguments
-are the MCP tool names and arguments, so a flow an agent ran can be saved as it was called.
+without arguments may be written as a bare name (`- stop_recording`). Step types are the MCP tool
+names, and a step takes a subset of the arguments of the MCP tool of the same name.
 
 Any step may also have:
 
@@ -430,7 +431,10 @@ stays `pass` or `fail` and matches the exit code; `verdict.status` is the one th
 ## The proof page
 
 Every run writes `proof.html` and `proof.md` beside `report.json`. Unit-tested, and the page was
-opened from disk in headless Chrome with sample data; not yet written by a run on a device.
+opened from disk in headless Chrome with sample data. Written by runs on an Android emulator and
+opened in a browser there ([evidence](testing/evidence/2026-12-13-proof-broken-builds.md)), and by
+runs on an iOS simulator, not opened in a browser there
+([evidence](testing/evidence/2026-12-14-proof-broken-builds-ios.md)).
 
 `proof.html` is one file to open in a browser. It loads nothing from a network and links to nothing
 outside the run's folder, so the folder can be zipped, moved or attached as it is.
