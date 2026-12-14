@@ -10,7 +10,7 @@ import { Tapdance, TapdanceError, processSessionIdentity, renewIfDue, type Tapda
 import { FEEDBACK_INSTRUCTION, FEEDBACK_TOOL, SERVER_INSTRUCTIONS, TOOLS, errorResult, type ToolExtra } from "./tools.js";
 
 export const SERVER_NAME = "tapdance";
-/** This package's version, which the MCP server reports to clients (it was a fixed "0.1.0"). */
+/** This package's version, which the MCP server reports to clients. */
 export const SERVER_VERSION = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 /**

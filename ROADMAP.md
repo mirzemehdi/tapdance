@@ -10,7 +10,9 @@ Legend: ✅ done and exercised on real devices · 🟡 partly done or not yet pr
 **We are here: late Phase 1.** The device loop works for real on Android and iOS: locally on one Mac,
 and across machines in device-only mode (a Linux VPS or a Mac as the agent's machine; the owner's Mac,
 a Google Cloud N2 VM and a rented Mac mini as hosts; one agent reaching two hosts at once). A gateway
-with a joined worker has run on one Mac only. Phase 1 closes when the items below are ✅.
+with a joined worker has run on one Mac only. Android also runs on a Tapdance Cloud machine through the
+deployed service; scenario runs with checkpoints, the checks, a comparison with a baseline run and a
+proof page have run there and on a local iOS simulator. Phase 1 closes when the items below are ✅.
 
 Where devices run, stage by stage (your Mac → a Google Cloud N2 VM for Android → a rented Mac for iOS →
 one agent across both → machines in your own cloud with one command), is planned in
@@ -85,7 +87,7 @@ fastlane is ⏸ for iOS: `asc` already covers App Store Connect.
 | Rented Mac for iOS (Scaleway first) | 🟡 run twice on a Scaleway M1-M (8 GB), from a Mac and from a Linux VPS ([evidence](docs/testing/evidence/2026-11-07-vps-rented-mac-ios.md), [hosting plan](docs/hosting-plan.md) stage 3); a 16 GB M2-L ran on 2026-11-09 ([evidence](docs/testing/evidence/2026-11-09-byoc-self-run.md)); MacStadium and AWS EC2 Mac not run | G-05, G-06 |
 | One agent across a Linux and a Mac host | ✅ several connect targets ([evidence](docs/testing/evidence/2026-11-07-two-hosts-android-ios.md), [hosting plan](docs/hosting-plan.md) stage 4); a gateway pool across machines not run | M-06, Y-17 |
 | Browser console (many sessions) | ⬜ | V-* |
-| Tapdance Cloud: Android devices on a machine the hosted service runs for an account (the client is in this repository under the MIT License; the service is not) | 🟡 the client ran against the deployed service in three recorded sessions ([evidence](docs/testing/evidence/2026-12-12-tapdance-cloud-field-test-3.md), [cloud.md](docs/cloud.md)); iOS not offered | M-04, M-08, P-04 |
+| Tapdance Cloud: Android devices on a machine the hosted service runs for an account (the client is in this repository under the MIT License; the service is not) | 🟡 the client ran against the deployed service in four recorded sessions ([evidence](docs/testing/evidence/2026-12-12-tapdance-cloud-field-test-3.md), [fourth](docs/testing/evidence/2026-12-13-proof-broken-builds.md), [cloud.md](docs/cloud.md)); iOS not offered | M-04, M-08, P-04 |
 | Usage metering | 🟡 done by the hosted service, which is not in this repository; the client prints the account's balance (`tapdance login`, `tapdance doctor`) | P-04 |
 
 ## Not planned for now

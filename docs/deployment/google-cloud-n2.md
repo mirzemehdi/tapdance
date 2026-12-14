@@ -426,7 +426,7 @@ after a release, so the CPU check almost never ended calm, and the snapshot help
 on every restore (the retry worked).
 
 Those runs used Simlock 0.5.0, which saved a clean snapshot per device and restored it at each
-release. Simlock 0.6.0, which Tapdance now pins (not yet run on an N2 host), makes one seed per device
+release. Simlock 0.6.0, which Tapdance now pins, makes one seed per device
 kind instead, saves its boot snapshot once, and boots every device as a copy of it; a released device is
 deleted. With Tapdance's patch it logs the guest CPU when it saves a boot snapshot:
 `tapdance worker logs --contains "boot snapshot"` on the VM shows "Saving the Android boot snapshot"

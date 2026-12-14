@@ -78,7 +78,7 @@ drives your app, and brings back screenshots, videos and logs. You don't need to
 | [Record a video](docs/use-cases.md#record-a-video) | "Record a video of the login flow and give me the MP4." | An MP4 you can attach to a pull request. |
 | [Watch live, or take over](docs/use-cases.md#watch-live-or-take-over) | "Open a live view so I can watch, and let me take over when you get stuck." | A link to the phone in your browser. You type passwords yourself. |
 | [Find out why it crashed](docs/use-cases.md#find-out-why-it-crashed) | "The app crashes after login. Get the crash log and tell me why." | The crash log, the steps that cause it, and the agent's explanation. |
-| [Make a repeatable test](docs/use-cases.md#make-a-repeatable-test) ◐ | "Turn what you just did into a scenario file and run it again on iOS and Android." | A scenario file in your repo, and PASS or FAIL for each step. |
+| [Make a repeatable test](docs/use-cases.md#make-a-repeatable-test) ◐ | "Turn what you just did into a scenario file and run it again on iOS and Android." | A scenario file in your repo, and PASS, FAIL or UNSURE for each run. Each run also writes `proof.html`, one page with the result and the screenshots of its checkpoints. |
 | [Check accessibility](docs/use-cases.md#check-accessibility) | "Check the sign-up screens for unlabelled buttons and small touch targets, then try the largest text size." | A list of problems per screen, with screenshots. |
 | [Measure performance](docs/use-cases.md#measure-performance) ◐ | "Scroll the feed for 30 seconds and tell me how many frames were janky." | Frame and memory numbers. |
 | [Test in-app purchases](docs/use-cases.md#test-in-app-purchases) ◐ | "Buy the monthly subscription with the test account and check that the premium badge appears." | The purchase checked; the agent asks you when a sign-in needs a person. |
@@ -163,10 +163,11 @@ has not run on a real account yet.
 
 **Tapdance Cloud.** You don't need a machine of your own: after `tapdance login` and
 `tapdance init --mode cloud`, your agent gets Android phones on a machine Tapdance Cloud runs for your
-account. The client ran against the deployed service in three recorded sessions
+account. The client ran against the deployed service in four recorded sessions
 ([first](docs/testing/evidence/2026-12-11-tapdance-cloud-field-test.md),
 [second](docs/testing/evidence/2026-12-11-tapdance-cloud-field-test-2.md),
-[third](docs/testing/evidence/2026-12-12-tapdance-cloud-field-test-3.md)), after one run against a real
+[third](docs/testing/evidence/2026-12-12-tapdance-cloud-field-test-3.md),
+[fourth](docs/testing/evidence/2026-12-13-proof-broken-builds.md)), after one run against a real
 Tapdance Cloud machine with the service's code running locally
 ([evidence](docs/testing/evidence/2026-12-10-tapdance-cloud-real-run.md)). iOS is not offered there. See
 [Tapdance Cloud](docs/cloud.md).
@@ -179,7 +180,7 @@ When the setup is done, ask your agent something from [the table above](#what-yo
 
 ## Project status
 
-Tapdance is an early release, 0.2.x on npm. What has run for real:
+Tapdance is an early release, 0.7.x on npm. What has run for real:
 
 - The whole test loop on a Mac, with iPhone simulators and Android emulators.
 - An agent on one machine testing a real app on phones on another machine: the owner's Mac, Google

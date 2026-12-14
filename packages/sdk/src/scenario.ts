@@ -43,7 +43,7 @@ const selector = z.string().min(1).max(1000);
 const coordinate = z.number().nonnegative();
 const waitTimeout = z.number().int().min(100).max(30_000).optional();
 
-/** Argument schemas per step type. The MCP tools of the same name take the same arguments. */
+/** Argument schemas per step type. A step takes a subset of the arguments of the MCP tool of the same name. */
 export const STEP_ARGS = {
   install_app: z.object({ path: z.string().min(1).max(4096), app_id: appId.optional() }).strict(),
   launch_app: z.object({ app_id: appId, relaunch: z.boolean().optional(), url: z.string().url().max(2048).optional() }).strict(),
@@ -591,8 +591,9 @@ function slug(name: string): string {
 }
 
 /**
- * Replays a scenario on the session's device and writes an evidence folder with report.json and
- * report.md. Leases the scenario's `device` when the session holds none (and releases it at the end
+ * Replays a scenario on the session's device and writes an evidence folder with report.json,
+ * report.md, proof.html and proof.md.
+ * Leases the scenario's `device` when the session holds none (and releases it at the end
  * unless `keepLease`). Steps run in order; a failed step gets a screenshot and the UI tree, and stops
  * the run unless it (or the options) say continue_on_failure. Problems before the first step (no
  * device, a lease that fails, a platform mismatch) throw instead of returning a report.

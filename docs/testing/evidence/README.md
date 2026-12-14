@@ -30,7 +30,7 @@ the runbooks link here instead of repeating it.
 | 2026-11-07 | [vps-rented-mac-ios](2026-11-07-vps-rented-mac-ios.md) | The same Mac mini driven from a Linux VPS: all six checklists, a host build, a `.app` upload. |
 | 2026-11-07 | [two-hosts-android-ios](2026-11-07-two-hosts-android-ios.md) | One Linux VPS agent with two connect targets: an N2 host for Android and a rented Mac for iOS, with one host down. |
 | 2026-11-09 | [byoc-self-run](2026-11-09-byoc-self-run.md) | `tapdance machine` on a real Google Cloud account (create, destroy, auto mode) and a Scaleway Mac mini (`--server-id`); #153 on 0.2.1 for Android and iOS; the guard fix against forged installs. |
-| 2026-11-09 | [machine-auto-issues](2026-11-09-machine-auto-issues.md) | Auto mode on 0.3.0 from a Linux VPS: the output behind #167, #168 and #169 (open issues; their tests are marked `it.fails`). |
+| 2026-11-09 | [machine-auto-issues](2026-11-09-machine-auto-issues.md) | Auto mode on 0.3.0 from a Linux VPS: the output behind #167, #168 and #169 (fixed in 0.3.1). |
 | 2026-12-10 | [tapdance-cloud-real-run](2026-12-10-tapdance-cloud-real-run.md) | The Tapdance Cloud client (`tapdance-cli@0.4.0`) on a real Tapdance Cloud machine, with the service's code running locally: first lease, device use over public HTTPS, idle stop, restart, stop, delete; two setup faults found and fixed on the service side. |
 | 2026-12-11 | [feedback-first-note](2026-12-11-feedback-first-note.md) | `tapdance feedback` with `tapdance-cli@0.5.0` from npm: the default refusal, then one note accepted by the deployed Tapdance Cloud service; the other refusals only against a development copy. |
 | 2026-12-11 | [tapdance-cloud-field-test](2026-12-11-tapdance-cloud-field-test.md) | First run of the deployed Tapdance Cloud service by a coding agent on a build VPS with `tapdance-cli@0.5.0`: what worked, and the problems that 0.6.0 answers. |
@@ -65,6 +65,8 @@ so records of the same run sort together. For a repeat of a run, add `-rerun` or
 | `rented-mac-ios` | A rented Mac driven from a Mac | [field-test-rented-mac-ios.md](../field-test-rented-mac-ios.md) | G-05, G-06, Q-08 |
 | `vps-rented-mac-ios` | A rented Mac driven from a Linux VPS | [field-test-rented-mac-ios.md](../field-test-rented-mac-ios.md); procedure 6, device-only | Q-08 |
 | `two-hosts-android-ios` | One agent, two connect targets | [field-testing.md](../field-testing.md#runbooks), "Two hosts at once" | M-06, Q-06 |
+| `tapdance-cloud-field-test` | The Tapdance Cloud client against the deployed service | — | M-08 |
+| `proof-broken-builds` | A demo app and its builds broken on purpose, with `tapdance run` | — | Y-06, Y-18 to Y-21 |
 
 Names for runs that have not happened yet: `local-android-linux-kvm` (procedure 3), `laptop-worker`
 (procedure 4), `gateway-n2-android` and `gateway-mac-ios` (procedures 5 and 6 through a gateway),
@@ -165,10 +167,11 @@ Add these when they apply, after "Results by requirement":
 ## Before you commit a record
 
 1. Search the record and every committed file for secrets. Simlock secrets start with `slk_`,
-   pairing tokens with `tdg_`, GitHub tokens with `github_pat_` or `ghp_`:
+   pairing tokens with `tdg_`, share link secrets with `tdv_`, GitHub tokens with `github_pat_` or
+   `ghp_`; Tapdance Cloud API keys contain `tdc_`:
 
    ```bash
-   grep -rnE 'slk_[A-Za-z0-9_-]{8,}|tdg_[A-Za-z0-9_-]{8,}|github_pat_[A-Za-z0-9_]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|Bearer [A-Za-z0-9._-]{8,}|BEGIN [A-Z ]*PRIVATE KEY' docs/testing/evidence/
+   grep -rnE 'slk_[A-Za-z0-9_-]{8,}|tdg_[A-Za-z0-9_-]{8,}|tdc_[A-Za-z0-9_-]{8,}|tdv_[A-Za-z0-9_-]{8,}|github_pat_[A-Za-z0-9_]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|Bearer [A-Za-z0-9._-]{8,}|BEGIN [A-Z ]*PRIVATE KEY' docs/testing/evidence/
    ```
 
    The command must print nothing.

@@ -42,14 +42,14 @@ file means the code exists, not that it has been tested on every platform.
   it loads nothing from a network. `proof.md` is the verdict as Markdown for a pull request.
   `report.json` has `proofPath`, `proofMarkdownPath` and, for steps that ran during a recording,
   `recordingOffsetMs`; `tapdance run` prints the page's path. Written by runs on an Android
-  emulator and opened in a browser ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)); not yet
-  on iOS.
+  emulator and opened in a browser ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)), and by
+  runs on an iOS simulator, not opened in a browser there ([evidence](docs/testing/evidence/2026-12-14-proof-broken-builds-ios.md)).
 - The demo apps (`examples/android-demo`, `examples/ios-demo`) have a unit test of the sign-in rule
   (`test.sh`, no device) and two builds broken on purpose as patch files under `breaks/` (the welcome
   text made invisible, a crash after the sign-in). Their scenarios end with a `checkpoint` and a wait
   in place of the screenshot. Both broken builds of the Android demo were caught on an Android emulator
-  ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)); the iOS demo's have not been run on a
-  simulator yet.
+  ([evidence](docs/testing/evidence/2026-12-13-proof-broken-builds.md)); both of the iOS demo's were caught on an
+  iOS simulator ([evidence](docs/testing/evidence/2026-12-14-proof-broken-builds-ios.md)).
 - `report.json` has a `verdict`: one criterion per step, per check and per compared checkpoint with
   `pass`, `fail` or `unsure`, a reason and file paths. `verdict.status` is `fail` if any criterion
   fails, otherwise `unsure` if any is unsure, otherwise `pass`.

@@ -1,7 +1,7 @@
 # Tapdance Cloud
 
 > **Status:** the Tapdance Cloud service is open. The client side described here ran against the
-> deployed service in three recorded sessions (2026-12-11 twice, 2026-12-12), after one run against a
+> deployed service in four recorded sessions (2026-12-11 twice, 2026-12-12, 2026-12-13), after one run against a
 > real Tapdance Cloud machine with the service's code running locally. What has not run for real is
 > listed in [What is verified](#what-is-verified).
 
@@ -81,7 +81,7 @@ user config or `TAPDANCE_PROVIDER` already chooses `cloud`. Connect targets and 
    (`POST /machines/ensure`).
 2. When there is no machine yet, the service creates one. This takes a few minutes: the service sets up
    a new virtual machine with the Android emulator and the worker guard, and an HTTPS certificate for
-   its address. A stopped machine is started instead, which is quicker. In the one real run so far, a
+   its address. A stopped machine is started instead, which is quicker. In the first real run, a
    new machine gave out its first device 6 min 53 s after the first lease call, and a stopped one
    after 86 s.
 3. While the machine is on its way, the lease asks again as often as the service says.
@@ -276,10 +276,12 @@ Every error has a code, a message and a hint. `--json` shows them as `error.code
   guard: `packages/sdk/src/cloud/cloud.test.ts`, `packages/sdk/src/tapdance.test.ts`,
   `packages/cli/src/cloud-login.test.ts`, `packages/cli/src/cli.test.ts` and
   `packages/core/src/core.test.ts`.
-- Three sessions against the deployed service: on 2026-12-11 with `tapdance-cli@0.5.0`
+- Four sessions against the deployed service: on 2026-12-11 with `tapdance-cli@0.5.0`
   ([evidence](testing/evidence/2026-12-11-tapdance-cloud-field-test.md)) and with `tapdance-cli@0.6.0`
-  ([evidence](testing/evidence/2026-12-11-tapdance-cloud-field-test-2.md)), and on 2026-12-12 with
-  `tapdance-cli@0.6.1` ([evidence](testing/evidence/2026-12-12-tapdance-cloud-field-test-3.md)): the
+  ([evidence](testing/evidence/2026-12-11-tapdance-cloud-field-test-2.md)), on 2026-12-12 with
+  `tapdance-cli@0.6.1` ([evidence](testing/evidence/2026-12-12-tapdance-cloud-field-test-3.md)), and on
+  2026-12-13 with a client built from `main`
+  ([evidence](testing/evidence/2026-12-13-proof-broken-builds.md)): the
   first lease on a new machine, idle stop, a lease on a stopped machine, `device release
   --stop-machine`, installs, UI actions, screenshots, recordings, logs, scenarios and the MCP server
   over stdio. Each file lists what failed in that session.
@@ -295,5 +297,5 @@ Every error has a code, a message and a hint. `--json` shows them as `error.code
 - Not run: credit running out on a real machine, and a second computer on one account. Buying credit
   is not covered by an evidence file here.
 - The waits above follow the service's API contract. Create and start times come from the run on
-  2026-12-10; the three sessions' own times are in their evidence files.
+  2026-12-10; the first three sessions' own times are in their evidence files.
 - [STATUS.md](../STATUS.md) rows M-08 and C-08 track this; C-09 and S-08 track feedback.
