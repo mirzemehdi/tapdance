@@ -311,7 +311,7 @@ instead of repeating the action. If the target is behind the keyboard, `press_ke
 | `stop_recording` | none | `{artifact}` with `path`, `bytes`, `extra`, `durationMs?` (how long it ran), `capturedDurationMs?` (how much video the files hold) and `warning?`. The MP4 is downloaded to the server's machine. An Android recording longer than about 170 s comes as several MP4 parts: `artifact` is the first, and `extra` lists the others in order, each with `partOf` set to the artifact's id. They are not joined. |
 | `get_logs` | `lines?` (1–2000), `app_id?`, `contains?` (1–200 chars, case-insensitive), `level?` (`error` or `fault`) | `{source, lines, omittedLines, artifact}`: Android logcat or iOS simulator log. The last 50 lines inline by default (or `lines`, when passed), never more than about 10 000 characters; `omittedLines` says how many were left out. The full log is saved as an artifact. |
 | `get_crash_logs` | same as `get_logs` | Same shape: Android crash buffer, or iOS faults and crash messages from the last 10 minutes. |
-| `get_test_artifacts` | none | `{artifacts: [{id, kind, path, bytes, createdAt, sessionId, leaseId?, note?, partOf?}]}` for this session. `partOf` is on the further parts of a long recording: the id of the recording they continue. |
+| `get_test_artifacts` | none | `{artifacts: [{id, kind, path, bytes, createdAt, sessionId, leaseId?, note?, partOf?}]}` for this session. `partOf` is on the further parts of a long recording: the id of the recording they continue. The list includes `session.scenario.yaml`, [the session as a scenario](#the-session-as-a-scenario) (kind `other`; `bytes` is its size when it was first written). |
 
 Artifact paths are on the machine running the server, under `artifacts.directory/<session>/`.
 
@@ -390,6 +390,44 @@ app's id, targets by text or id and not by ref, a `checkpoint` at each screen th
 `run_scenario` with its path before `release_device` so that it replays on the same device, run it
 again after a fix, and report its verdict and `proofPath`. See
 [a first proof](agents.md#a-first-proof).
+
+### The session as a scenario
+
+The server writes down what the session does. After each tool call it rewrites
+`session.scenario.yaml` in the session's artifacts folder (`./tapdance-artifacts/<session>/` by
+default, so inside the project); `get_test_artifacts` lists the file with kind `other`. The file is a
+[scenario](scenarios.md) that `run_scenario` (with its `path`) and `tapdance run <file>` replay, and
+the server's instructions tell the agent to start its proof from it:
+
+- `lease_device` gives the `device` block and the first launch gives `app.id`.
+- Each successful device action is a step. `install_app` is written with the whole path of the app,
+  and its `launch` as a `launch_app` step with `relaunch`.
+- Each `take_screenshot` is a `checkpoint`, named by its note. A session without a screenshot gets one
+  checkpoint at the end.
+- A `tap` or `type_text` on a ref is written with the element's id, or else its exact text, as the
+  latest `inspect_screen` gave them, when that names one element on that screen. Otherwise the ref
+  stays.
+- Failed calls, reads and calls that are not steps (`execute_tool`, `tap_sequence`,
+  `set_device_setting` and others) are left out.
+
+Comments at the top of the file name what was left out, what was changed and which refs stayed. There
+is no file until the session has made one call that is a step.
+
+What the file is not:
+
+- It holds the actions, not the state they started from. A replay does not clear the app's data, sign
+  out or restart the app unless the session did; add `clear_app_data` or `relaunch` where the flow
+  needs a fresh start.
+- It adds no waits. Only the session's own `wait_for` calls are steps.
+- It is one file for the whole session. A session that releases its device and leases another has the
+  actions of both in the file, under the device it leased last.
+- A ref that came from a reply's `changes`, not from `inspect_screen`, stays a ref and will not
+  replay.
+- Typed text is written as it was typed, a password included. Take out what is secret before you
+  keep or share the file.
+
+Tested with a fake device only; no recorded session has been replayed on a real device yet
+([STATUS](../STATUS.md) Y-23).
 
 A reply with `screenChanged`, or without `changes`, may mean a new screen: inspect again rather than
 repeating the action. A target behind the keyboard: `press_key dismiss_keyboard` (or `enter` to submit)

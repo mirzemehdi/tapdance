@@ -20,6 +20,16 @@ file means the code exists, not that it has been tested on every platform.
   `proofPath`; `tapdance init --mode cloud` names `tapdance run` in its next steps. Unit-tested as
   text only: no agent has followed it in a recorded run yet.
 
+- The MCP server keeps each session's actions as a scenario (Y-23): after each tool call it rewrites
+  `session.scenario.yaml` in the session's artifacts folder, and `get_test_artifacts` lists it.
+  `run_scenario` and `tapdance run` replay the file. A `tap` or `type_text` on a ref is written with
+  the element's id or exact text from the latest `inspect_screen` when that names one element;
+  otherwise the ref stays. Comments at the top name what was left out and what will not replay. The
+  server's instructions tell the agent to start from this file. Typed text is written as typed. Not
+  in it: waits the session did not make, a fresh start of the app, refs from a reply's `changes`.
+  Tested with a fake device only.
+- SDK `stringifyScenario(scenario)`: a scenario as the YAML of a scenario file.
+
 ### Changed
 
 - SDK `scenarioFromToolCalls` writes a scenario that replays as more than UNSURE, from the calls a
@@ -27,8 +37,9 @@ file means the code exists, not that it has been tested on every platform.
   `checkpoint` named by its note (or `screen-N`), and a session without one gets a checkpoint at the
   end; a tool argument that a step does not take (`settle_ms`, `delay_ms`, `locale` and others) is
   left out with a note, where the conversion used to fail with "Invalid scenario"; a `wait_for`
-  longer than 30 s is cut to 30 s with a note. Unit-tested only; the MCP server does not record a
-  session yet.
+  longer than 30 s is cut to 30 s with a note; a call that cannot be a step (`install_app` from a CI
+  build) is left out with a note, where it too failed the whole conversion; `install_app` with
+  `launch` also gives a `launch_app` step with `relaunch`. Unit-tested only.
 
 ## [0.7.0] - 2026-12-14
 

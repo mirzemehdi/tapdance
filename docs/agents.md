@@ -282,6 +282,10 @@ and each checkpoint's screenshot. Notes for the agent:
 - For a video on the page, put a `start_recording` step before the flow and `stop_recording` after it.
 - After a fix, run the same file again. `--baseline <folder>` (MCP: `baseline`) compares the new run
   with an earlier one.
+- Over MCP the agent does not start from an empty file. The server keeps the session's successful
+  actions as `session.scenario.yaml` in the session's artifacts folder, with refs written as id or
+  text where it can, and comments on what will not replay. Typed text is in it as typed, so a
+  password too. See [the session as a scenario](mcp.md#the-session-as-a-scenario).
 
 The MCP server's instructions tell the agent the same. No agent has followed this in a recorded run
 yet ([STATUS](../STATUS.md) Y-22).

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { Tapdance, TapdanceError, describeStep, loadScenario, parseScenario, runScenario, scenarioFromToolCalls, validateScenario, type DeviceOperation, type DeviceOperationResult, type LeaseHandle, type StepReport } from "./index.js";
+import { Tapdance, TapdanceError, describeStep, loadScenario, parseScenario, runScenario, scenarioFromToolCalls, stringifyScenario, validateScenario, type DeviceOperation, type DeviceOperationResult, type LeaseHandle, type StepReport } from "./index.js";
 import { decodePng, encodePng, pngSize } from "./image.js";
 import { FakeProvider } from "./testing.js";
 
@@ -757,6 +757,31 @@ describe("scenario files (FakeProvider)", () => {
   });
 });
 
+describe("stringifyScenario", () => {
+  it("writes a scenario as the YAML file that parseScenario reads back unchanged", () => {
+    const scenario = validateScenario({
+      name: "Sign in",
+      description: "Recorded: yes, with a # in it",
+      device: { platform: "android", device: "Pixel 8" },
+      app: { id: "dev.tapdance.demo" },
+      steps: [
+        { launch_app: { app_id: "dev.tapdance.demo" } },
+        { tap: { text: "Sign in" }, name: "open the form", continue_on_failure: true },
+        // Typed text that YAML would read as a number or a boolean stays the text it was.
+        { type_text: { text: "123456", into_id: "code" } },
+        { type_text: { text: "true" } },
+        "start_recording",
+        { checkpoint: { name: "end" } },
+      ],
+    });
+    const yaml = stringifyScenario(scenario);
+    // The file's own shape (one key per step), not the normalised { action, args } the runner works with.
+    expect(yaml).toMatch(/- tap:\n\s+text: Sign in\n\s+name: open the form\n\s+continue_on_failure: true/);
+    expect(yaml).not.toContain("action:");
+    expect(parseScenario(yaml)).toEqual(scenario);
+  });
+});
+
 describe("scenarioFromToolCalls", () => {
   it("turns MCP tool calls into a scenario and notes what will not replay", () => {
     const { scenario, notes } = scenarioFromToolCalls(
@@ -788,6 +813,32 @@ describe("scenarioFromToolCalls", () => {
       expect.stringContaining("(tap) failed"),
       expect.stringContaining("execute_tool asc"),
     ]);
+  });
+
+  it("leaves out a call that cannot be a step, with a note, where it used to refuse the whole session", () => {
+    // install_app from a CI build has no path, and a step installs from a path.
+    const { scenario, notes } = scenarioFromToolCalls([
+      { tool: "install_app", arguments: { from_ci: { repo: "acme/app", artifact: "app-debug" } } },
+      { tool: "launch_app", arguments: { app_id: "dev.tapdance.demo" } },
+    ]);
+    expect(scenario.steps.map((s) => s.action)).toEqual(["launch_app", "checkpoint"]);
+    expect(notes).toContainEqual(expect.stringMatching(/^Call 1 \(install_app\) cannot be written as a step \(.+\) and was left out\.$/));
+  });
+
+  it("writes install_app's launch as the launch_app step it stands for, also when the install itself cannot be a step", () => {
+    const local = scenarioFromToolCalls([
+      { tool: "install_app", arguments: { path: "build/app.apk", launch: "dev.tapdance.demo" } },
+      { tool: "tap", arguments: { text: "Sign in" } },
+    ]);
+    expect(local.scenario.steps.slice(0, 3)).toEqual([
+      { action: "install_app", args: { path: "build/app.apk" } },
+      { action: "launch_app", args: { app_id: "dev.tapdance.demo", relaunch: true } },
+      { action: "tap", args: { text: "Sign in" } },
+    ]);
+    expect(local.scenario.app).toEqual({ id: "dev.tapdance.demo" });
+    expect(local.notes).toEqual([]);
+    const ci = scenarioFromToolCalls([{ tool: "install_app", arguments: { from_ci: { repo: "acme/app", artifact: "app-debug" }, launch: "dev.tapdance.demo" } }]);
+    expect(ci.scenario.steps[0]).toEqual({ action: "launch_app", args: { app_id: "dev.tapdance.demo", relaunch: true } });
   });
 
   it("leaves out tool arguments a step does not take, with a note, where it used to refuse the whole session", () => {
@@ -848,7 +899,8 @@ describe("scenarioFromToolCalls", () => {
 
   it("refuses calls with nothing to replay and invalid arguments", () => {
     expect(() => scenarioFromToolCalls([{ tool: "inspect_screen" }])).toThrow(/None of these tool calls/);
-    expect(() => scenarioFromToolCalls([{ tool: "tap", arguments: {} }])).toThrow(/Invalid scenario/);
+    // A call that cannot be a step is left out, so one alone leaves nothing to replay.
+    expect(() => scenarioFromToolCalls([{ tool: "tap", arguments: {} }])).toThrow(/None of these tool calls/);
   });
 });
 

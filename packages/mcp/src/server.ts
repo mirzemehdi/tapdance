@@ -7,7 +7,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { Tapdance, TapdanceError, processSessionIdentity, renewIfDue, type TapdanceOptions } from "@tapdance/sdk";
-import { FEEDBACK_INSTRUCTION, FEEDBACK_TOOL, SERVER_INSTRUCTIONS, TOOLS, errorResult, type ToolExtra } from "./tools.js";
+import { createSessionRecorder } from "./recorder.js";
+import { FEEDBACK_INSTRUCTION, FEEDBACK_TOOL, SERVER_INSTRUCTIONS, TOOLS, errorResult, type ToolExtra, type ToolResult } from "./tools.js";
 
 export const SERVER_NAME = "tapdance";
 /** This package's version, which the MCP server reports to clients. */
@@ -45,17 +46,21 @@ export function createMcpServer(tapdance: Tapdance, version = SERVER_VERSION, pr
   // send_feedback and its instruction line exist only when the user's own config turned feedback on.
   const feedback = tapdance.resolved.config.feedback.enabled;
   const server = new McpServer({ name: SERVER_NAME, version }, { instructions: feedback ? `${SERVER_INSTRUCTIONS}\n${FEEDBACK_INSTRUCTION}` : SERVER_INSTRUCTIONS });
+  const recorder = createSessionRecorder(tapdance);
   for (const tool of feedback ? [...TOOLS, FEEDBACK_TOOL] : TOOLS) {
     server.registerTool(
       tool.name,
       { title: tool.title, description: tool.description, inputSchema: tool.input, annotations: tool.annotations },
       (async (args: Record<string, unknown>, extra: ToolExtra) => {
         const call = async () => {
+          let result: ToolResult;
           try {
-            return await tool.run(tapdance, args ?? {}, extra);
+            result = await tool.run(tapdance, args ?? {}, extra);
           } catch (error) {
-            return errorResult(error);
+            result = errorResult(error);
           }
+          await recorder.record(tool.name, args ?? {}, result);
+          return result;
         };
         return progress ? progress.run(progressSink(extra), call) : call();
       }) as never,

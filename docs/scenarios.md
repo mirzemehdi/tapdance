@@ -488,7 +488,11 @@ it. `scenarioFromToolCalls(calls)` turns a list of MCP tool calls (`{ tool, argu
 a scenario: `lease_device` becomes the `device` block, the first `launch_app` gives `app.id`, device
 actions become steps, each `take_screenshot` becomes a `checkpoint` (named by its note, or `screen-N`;
 a session without a screenshot gets one checkpoint at the end), reads such as `inspect_screen` are
-dropped, and failed calls are left out. It also returns `notes` about what will not replay faithfully:
-taps on a `ref`, `execute_tool` calls, a tool argument that a step does not take (it is left out), and
-a `wait_for` longer than a step allows (cut to 30 s). Unit-tested only; the MCP server does not call it
-yet ([STATUS](../STATUS.md) Y-23).
+dropped, and failed calls are left out. `install_app` with `launch` becomes an install step and a
+`launch_app` step with `relaunch`. It also returns `notes` about what will not replay faithfully:
+taps on a `ref`, `execute_tool` calls, a tool argument that a step does not take (it is left out), a
+call that cannot be a step at all (`install_app` from a CI build has no path; it is left out), and a
+`wait_for` longer than a step allows (cut to 30 s). `stringifyScenario(scenario)` writes a scenario as
+the YAML of a scenario file. The MCP server calls both after each tool call and keeps the result as
+`session.scenario.yaml`: see [the session as a scenario](mcp.md#the-session-as-a-scenario). Tested
+with a fake device only ([STATUS](../STATUS.md) Y-23).
