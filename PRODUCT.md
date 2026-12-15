@@ -290,6 +290,7 @@ phase by phase (§19).
 | Y-19 | A verification run: replay a scenario with checks that always run (crashes, fault-level log lines, accessibility, frame health), compare each checkpoint with the same checkpoint of a baseline run (UI tree first, pixels second), and return a compact verdict with artifact references and no inline images. | C |
 | Y-20 | A proof bundle per run: one self-contained page (the verdict, before and after pairs per checkpoint, the recording with its step list, the checks) and the same verdict as Markdown for a pull request. | C |
 | Y-21 | The screenshot an agent gets inline is scaled down by default; the file keeps its full size, and the full-size image is sent on request. | C |
+| Y-22 | Agent-run setup: from one instruction an agent goes from nothing to its first proof, with human steps only where a person must act. | C |
 
 ## 20. Landscape (keep current)
 

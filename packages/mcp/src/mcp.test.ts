@@ -9,7 +9,7 @@ import { FakeProvider } from "@tapdance/sdk/testing";
 import { createServer } from "node:http";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
-import { SERVER_VERSION, TOOLS, createMcpServer, createProgressRouter, runHttp, startRenewal } from "./index.js";
+import { SERVER_INSTRUCTIONS, SERVER_VERSION, TOOLS, createMcpServer, createProgressRouter, runHttp, startRenewal } from "./index.js";
 
 const REQUIRED = [
   "list_workers", "list_devices", "lease_device", "get_device_status", "release_device", "install_app", "launch_app", "stop_app",
@@ -140,6 +140,13 @@ describe("MCP tool surface", () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(TOOLS.map((t) => t.name).sort());
     expect(tools.find((t) => t.name === "lease_device")?.inputSchema.required).toContain("platform");
+  });
+
+  it("the instructions say how a session ends in a proof (text only, no device)", () => {
+    // What an agent needs for a run that is not UNSURE, and what to report from it.
+    for (const word of ["run_scenario", "app.id", "checkpoint", "text or id", "before release_device", "proofPath"]) {
+      expect(SERVER_INSTRUCTIONS, word).toContain(word);
+    }
   });
 });
 

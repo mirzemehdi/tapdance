@@ -356,6 +356,15 @@ describe("tapdance CLI (built)", () => {
     expect(help).toContain("https://github.com/mirzemehdi/tapdance/blob/main/docs/scenarios.md");
   });
 
+  it("the first-proof scenario in docs/agents.md parses and would not end UNSURE for lack of an app or a checkpoint", () => {
+    const section = readFileSync(join(root, "docs/agents.md"), "utf8").split("### A first proof")[1];
+    expect(section, "docs/agents.md has a section 'A first proof'").toBeDefined();
+    const example = section!.split("```yaml")[1]!.split("```")[0]!;
+    const scenario = parseScenario(example);
+    expect(scenario.app?.id).toBeTruthy();
+    expect(scenario.steps.map((s) => s.action)).toContain("checkpoint");
+  });
+
   it("refuses a token in config", () => {
     const r = tapdance(["--json", "config", "set", "token", "x"]);
     expect(r.code).toBe(2);
@@ -372,6 +381,7 @@ describe("tapdance CLI (built)", () => {
     const init = tapdance(["init", "--mode", "cloud", "--global", "--yes"], { TAPDANCE_HOME: home });
     expect(init.code, init.stderr).toBe(0);
     expect(init.stdout).toContain("tapdance login");
+    expect(init.stdout).toContain("tapdance run");
     expect(JSON.parse(readFileSync(join(home, "config.json"), "utf8"))).toMatchObject({ provider: "cloud" });
   });
 

@@ -62,6 +62,21 @@ details for each option are in [set it up by hand](#or-set-it-up-by-hand).
   passwords.
   ```
 
+- **No machine of your own: Android phones on Tapdance Cloud** (you need an account with credit):
+
+  ```text
+  Set up Tapdance Cloud so you can test my Android app without a machine of mine, following
+  https://github.com/mirzemehdi/tapdance/blob/main/docs/cloud.md ("Set it up"). Install tapdance-cli
+  0.7.0 or newer with npm and run `tapdance init --mode cloud`. Then stop and ask me to run
+  `tapdance login` myself in a terminal on this machine: never ask for the API key and never print
+  it. After that run `tapdance doctor`, add the Tapdance MCP server for this project, lease an
+  Android phone, install my app and go through its first screens (ask me for a test account if it
+  needs one). Save that flow as a scenario file with the app's id and a checkpoint, as in
+  https://github.com/mirzemehdi/tapdance/blob/main/docs/agents.md#a-first-proof, run it with
+  `tapdance run`, and tell me its verdict and the path of `proof.html`. Use the `tapdance` CLI with
+  `--json` until the MCP tools are loaded. Release the phone at the end.
+  ```
+
 When your agent says it is done, restart Claude Code (or reconnect `tapdance` under `/mcp`) so it
 loads the Tapdance tools, then ask it something from the next section.
 
