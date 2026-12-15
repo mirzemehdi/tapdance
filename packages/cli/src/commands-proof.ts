@@ -1,7 +1,7 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Command } from "commander";
-import { parseProofReport, renderProofComment, TapdanceError, type ProofReport } from "@tapdance/sdk";
+import { ERROR_CODES, parseProofReport, renderProofComment, TapdanceError, type ProofReport } from "@tapdance/sdk";
 import { output, type GlobalOptions } from "./context.js";
 
 /** A report of a long run is some hundred kilobytes; a larger file is not read. */
@@ -20,9 +20,11 @@ export function registerProofCommands(program: Command, globals: () => GlobalOpt
     .option("--run-url <url>", "an https link to the workflow run that made the reports")
     .option("--commit <sha>", "the commit the scenarios ran on")
     .option("--out <file>", "write the comment to this file instead of printing it")
-    .action(async (folders: string[], o: { filesUrl?: string; runUrl?: string; commit?: string; out?: string }) => {
+    .option("--fail-on <verdict>", "exit with code 12 when the worst verdict is this bad: `fail`, `unsure` (unsure or fail) or `never`", "never")
+    .action(async (folders: string[], o: { filesUrl?: string; runUrl?: string; commit?: string; out?: string; failOn: string }) => {
       const out = output(globals());
       try {
+        if (!["fail", "unsure", "never"].includes(o.failOn)) throw new TapdanceError("USAGE", "--fail-on must be fail, unsure or never");
         const reports: ProofReport[] = [];
         for (const folder of folders) {
           const file = join(folder, "report.json");
@@ -38,10 +40,13 @@ export function registerProofCommands(program: Command, globals: () => GlobalOpt
         const comment = renderProofComment(reports, { filesUrl: o.filesUrl, runUrl: o.runUrl, commit: o.commit });
         // Printed as it is: each text in it had its secrets taken out before it was wrapped as code, and
         // taking them out of the whole comment again could take a closing code mark with them.
-        if (o.out === undefined) return out.secretResult(comment, () => comment.body.trimEnd());
-        await writeFile(o.out, comment.body);
-        const { body: _body, ...rest } = comment;
-        out.result({ ...rest, file: o.out }, () => `Wrote ${o.out}: ${comment.verdict.toUpperCase()}, ${comment.scenarios} scenario${comment.scenarios === 1 ? "" : "s"}${comment.cut ? ", shortened to fit" : ""}`);
+        if (o.out === undefined) out.secretResult(comment, () => comment.body.trimEnd());
+        else {
+          await writeFile(o.out, comment.body);
+          const { body: _body, ...rest } = comment;
+          out.result({ ...rest, file: o.out }, () => `Wrote ${o.out}: ${comment.verdict.toUpperCase()}, ${comment.scenarios} scenario${comment.scenarios === 1 ? "" : "s"}${comment.cut ? ", shortened to fit" : ""}`);
+        }
+        if (o.failOn === "unsure" ? comment.verdict !== "pass" : o.failOn === "fail" && comment.verdict === "fail") process.exitCode = ERROR_CODES.SCENARIO_FAILED;
       } catch (error) {
         process.exitCode = out.error(error);
       }

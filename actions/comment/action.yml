@@ -1,0 +1,83 @@
+name: Tapdance comment
+description: Post the verdict of Tapdance scenario runs as one pull request comment and keep that comment current.
+
+# Runs in a job of its own, on a GitHub-hosted runner, with `pull-requests: write` and no checkout.
+# It runs none of the pull request's code: it downloads the runs' folders, reads each report.json as
+# data and writes the comment with `tapdance proof comment`.
+
+inputs:
+  artifact-name:
+    description: The name of the artifact the verify action uploaded.
+    default: tapdance-proof
+  pull-request:
+    description: The number of the pull request to comment on.
+    default: ${{ github.event.pull_request.number }}
+  commit:
+    description: The commit the scenarios ran on, shown in the comment.
+    default: ${{ github.event.pull_request.head.sha }}
+  github-token:
+    description: "The workflow's own token, with `pull-requests: write`. With another token the comment is not found again and each run posts a new one."
+    default: ${{ github.token }}
+  version:
+    description: "The tapdance-cli version to install. Default: the version of the release this action comes from."
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ">=22.13 <23"
+        package-manager-cache: false
+
+    - name: Install Tapdance
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        TAPDANCE_VERSION: ${{ inputs.version }}
+      run: |
+        version="$TAPDANCE_VERSION"
+        if [ -z "$version" ]; then
+          version="$(node -p 'require(process.argv[1]).version' "$ACTION_PATH/../../packages/cli/package.json")"
+        fi
+        npm install --global "tapdance-cli@$version"
+
+    - name: Download the runs
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ runner.temp }}/tapdance-proof/runs
+
+    - name: Write the comment
+      shell: bash
+      env:
+        COMMIT: ${{ inputs.commit }}
+      run: |
+        dir="$RUNNER_TEMP/tapdance-proof"
+        run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+        # Only the folders the verify action numbers: no other name from the artifact reaches a command or the log.
+        tapdance proof comment "$dir"/runs/[0-9][0-9] --run-url "$run_url" --files-url "$run_url#artifacts" --commit "$COMMIT" --out "$dir/comment.md"
+        cat "$dir/comment.md" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Post the comment
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PULL_REQUEST: ${{ inputs.pull-request }}
+      run: |
+        case "$PULL_REQUEST" in
+          "" | *[!0-9]*)
+            echo "::error::The pull-request input is not a number"
+            exit 1
+            ;;
+        esac
+        body="$RUNNER_TEMP/tapdance-proof/comment.md"
+        # The comment this action wrote before: it starts with the marker and its author is the workflow's own token.
+        ids="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST/comments?per_page=100" \
+          --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- tapdance-proof -->"))) | .id')"
+        id="${ids%%$'\n'*}"
+        if [ -n "$id" ]; then
+          gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F "body=@$body"
+        else
+          gh api --silent --method POST "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST/comments" -F "body=@$body"
+        fi

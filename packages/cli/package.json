@@ -35,7 +35,8 @@
   },
   "devDependencies": {
     "@types/ws": "8.18.2",
-    "@modelcontextprotocol/sdk": "1.32.2"
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "yaml": "2.9.1"
   },
   "keywords": [
     "mcp",
