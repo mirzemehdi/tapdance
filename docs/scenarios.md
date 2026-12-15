@@ -485,6 +485,10 @@ console.log(report.verdict.status, report.proofPath);
 
 `parseScenario(text, { filename })` and `validateScenario(object)` check a scenario without running
 it. `scenarioFromToolCalls(calls)` turns a list of MCP tool calls (`{ tool, arguments, isError? }`) into
-a scenario: `lease_device` becomes the `device` block, device actions become steps, reads such as
-`inspect_screen` are dropped, and failed calls are left out. It also returns `notes` about what will not
-replay faithfully, such as taps on a `ref` and `execute_tool` calls.
+a scenario: `lease_device` becomes the `device` block, the first `launch_app` gives `app.id`, device
+actions become steps, each `take_screenshot` becomes a `checkpoint` (named by its note, or `screen-N`;
+a session without a screenshot gets one checkpoint at the end), reads such as `inspect_screen` are
+dropped, and failed calls are left out. It also returns `notes` about what will not replay faithfully:
+taps on a `ref`, `execute_tool` calls, a tool argument that a step does not take (it is left out), and
+a `wait_for` longer than a step allows (cut to 30 s). Unit-tested only; the MCP server does not call it
+yet ([STATUS](../STATUS.md) Y-23).
