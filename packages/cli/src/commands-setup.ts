@@ -155,7 +155,7 @@ export function registerSetupCommands(program: Command, globals: () => GlobalOpt
             mode === "local"
               ? "  tapdance worker install    # set up and start the local device worker (Simlock)\n  tapdance doctor\n  tapdance device lease --platform android"
               : mode === "cloud"
-                ? "  tapdance login             # sign in with an API key from your Tapdance Cloud account\n  tapdance device lease --platform android"
+                ? "  tapdance login             # sign in with an API key from your Tapdance Cloud account\n  tapdance device lease --platform android\n  tapdance run <file>        # replay a saved flow: PASS, FAIL or UNSURE, and a proof page"
                 : `  tapdance config set-token  # if you skipped it (or export TAPDANCE_TOKEN)\n  tapdance doctor\n  tapdance workers list\n  tapdance device lease --platform android`,
             "  claude mcp add tapdance -- tapdance mcp   # give your agent the tools",
           ]

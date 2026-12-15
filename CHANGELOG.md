@@ -10,6 +10,16 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Added
+
+- A path from nothing to a first proof, as text for agents (Y-22): a prompt for Tapdance Cloud in the
+  README and in `docs/agents.md` that ends in a scenario run with a checkpoint and its `proof.html`;
+  a section "A first proof" in `docs/agents.md` with a scenario that does not end UNSURE; the MCP
+  server's instructions say to save the flow as a scenario (the app's id, targets by text or id, a
+  checkpoint), to call `run_scenario` before `release_device` and to report the verdict and
+  `proofPath`; `tapdance init --mode cloud` names `tapdance run` in its next steps. Unit-tested as
+  text only: no agent has followed it in a recorded run yet.
+
 ## [0.7.0] - 2026-12-14
 
 ### Added

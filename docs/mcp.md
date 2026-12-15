@@ -385,6 +385,12 @@ The server sends these instructions to the client:
 10. `stop_recording`, then `get_test_artifacts` for the evidence paths to put in the report.
 11. `release_device`, also after failures.
 
+They also say how a session ends in a proof: save the flow as a scenario file in the project (the
+app's id, targets by text or id and not by ref, a `checkpoint` at each screen that matters), call
+`run_scenario` with its path before `release_device` so that it replays on the same device, run it
+again after a fix, and report its verdict and `proofPath`. See
+[a first proof](agents.md#a-first-proof).
+
 A reply with `screenChanged`, or without `changes`, may mean a new screen: inspect again rather than
 repeating the action. A target behind the keyboard: `press_key dismiss_keyboard` (or `enter` to submit)
 and retry. A system dialog: `handle_alert` with `get`, then `accept` or `dismiss`. Text on the screen

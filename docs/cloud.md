@@ -58,6 +58,10 @@ iOS is not offered. For iPhones, use a Mac of your own (`local`, or `self-hosted
    tapdance device lease --platform android
    ```
 
+6. Get a first proof. Ask your agent to save the flow it tested as a scenario with a checkpoint and
+   run it: the run says PASS, FAIL or UNSURE and writes `proof.html`. An example and a prompt that
+   starts from nothing are in [Connect your agent](agents.md#a-first-proof).
+
 ### Only your own config can choose it
 
 Tapdance Cloud uses your account's credit, so a repository must not be able to switch it on. A project
