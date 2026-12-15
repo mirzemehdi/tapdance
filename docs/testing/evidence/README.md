@@ -159,6 +159,13 @@ Add these when they apply, after "Results by requirement":
 - **Measurements.** Times and sizes the runbook asks for (setup, cold and warm lease, first command,
   tap, install, build, memory, disk). The runbooks list what to measure, for example
   [field-test-cloud-android.md](../field-test-cloud-android.md#7-measurements-to-record).
+- **Loop numbers.** Required in a record of a run in which an agent works towards a proof (a scenario
+  run). First the table that `node scripts/field-test/loop-numbers.mjs <the runs folder>` prints from
+  the runs' `report.json`: per run the lease time, the run time without it, the time of the checks,
+  the slowest step, the verdict, and whether every step passed while the verdict was FAIL. Then the
+  numbers no script can read, written by hand from the agent's messages: the minutes from the
+  instruction to the first proof, the number of attempts, the steps a person had to take, and how
+  many times the agent said the app works while the verdict was FAIL or UNSURE, or with no run.
 - **What failed and why.** Each failure with its exact output, its cause if known, and the fix or
   issue.
 - **Cost.** For runs on paid machines: the resource log (what was created and deleted, when), the

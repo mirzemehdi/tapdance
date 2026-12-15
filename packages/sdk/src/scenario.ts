@@ -281,6 +281,8 @@ export interface ScenarioReport {
   /** This run leased the device (it had none), and whether it released it at the end. */
   leased: boolean;
   released: boolean;
+  /** How long this run's own lease took, a part of `durationMs`; absent when the run leased nothing. */
+  leaseMs?: number;
   environment: { tapdance: string; node: string; host: string; git?: { commit: string; branch?: string } };
   summary: { passed: number; failed: number; skipped: number };
   steps: StepReport[];
@@ -613,9 +615,11 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
     throw new TapdanceError("USAGE", `The run cannot be written to its own baseline folder ${baseline.dir}`, { hint: "Name another folder for this run, or the baseline would be overwritten." });
   }
   let leased = false;
+  let leaseMs: number | undefined;
   // A device the session already holds is used as it is; `device` only says what to lease when there is none.
   if (scenario.device && (await tapdance.current()) === undefined) {
     const d = scenario.device;
+    const leaseStarted = Date.now();
     const r = await tapdance.lease({
       reuse: true,
       platform: d.platform,
@@ -625,6 +629,7 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
       ...(options.machineWaitSeconds !== undefined ? { machineWaitSeconds: options.machineWaitSeconds } : {}),
     });
     leased = !r.reused;
+    if (leased) leaseMs = Date.now() - leaseStarted;
   }
   const record = await tapdance.current();
   if (record === undefined) {
@@ -741,6 +746,7 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
     ...(appId ? { app: { id: appId } } : {}),
     leased,
     released,
+    ...(leaseMs !== undefined ? { leaseMs } : {}),
     environment: { tapdance: sdkVersion(), node: process.version, host: `${osPlatform()} ${osRelease()}`, ...(git ? { git } : {}) },
     summary: { passed: reports.filter((s) => s.status === "pass").length, failed, skipped: reports.filter((s) => s.status === "skipped").length },
     steps: reports,

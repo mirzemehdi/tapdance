@@ -23,6 +23,8 @@ export interface CheckResult {
   details?: string[];
   /** Files with the full data: a log, a crash report, the audits, the frame data. */
   files?: string[];
+  /** How long the check took. Absent in reports written before the report had it. */
+  durationMs?: number;
 }
 
 /** Crash and fault lines (or crash report names) the device held before the first step. */
@@ -171,17 +173,21 @@ export async function runChecks(
   const noApp = { status: "unsure" as const, summary: "The scenario names no app, so this cannot be matched to it; add app: { id } to the scenario" };
   const notRun = { status: "unsure" as const, summary: "The scenario's app could not be installed, so it did not run and this cannot be judged" };
   const run = async (id: CheckId, check: () => Promise<Omit<CheckResult, "id">> | Omit<CheckResult, "id">): Promise<CheckResult> => {
+    const started = Date.now();
     try {
-      return { id, ...(await check()) };
+      return { id, ...(await check()), durationMs: Date.now() - started };
     } catch (error) {
-      return { id, status: "unsure", summary: `The check could not run: ${toTapdanceError(error).message}` };
+      return { id, status: "unsure", summary: `The check could not run: ${toTapdanceError(error).message}`, durationMs: Date.now() - started };
     }
   };
   let crashed = await run("crashes", () => (!appId ? noApp : input.notInstalled ? notRun : crashes(t, platform, appId, before, dir)));
   const faults = await run("fault_logs", () => (!appId ? noApp : input.notInstalled ? notRun : faultLogs(t, appId, before, dir, crashed.status === "fail" ? (crashed.details ?? []) : [])));
   // An iOS simulator writes a crash report some seconds after the crash: fault lines with no report yet may be one.
   if (platform === "ios" && appId && crashed.status === "pass" && faults.status === "fail") {
+    const first = crashed.durationMs ?? 0;
     crashed = await run("crashes", () => crashes(t, platform, appId, before, dir, REPORT_WAIT_MS));
+    // The time of the check is that of both reads.
+    crashed.durationMs = first + (crashed.durationMs ?? 0);
   }
   return [
     crashed,

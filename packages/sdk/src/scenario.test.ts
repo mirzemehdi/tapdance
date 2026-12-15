@@ -1,7 +1,7 @@
 // Every test here runs against FakeProvider (an in-memory stand-in, not a device).
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -389,6 +389,35 @@ describe("scenario files (FakeProvider)", () => {
   });
 
   // MOCKED (FakeChecksProvider).
+  it("numbers for the loop: the report has the time of the run's own lease and of each check", async () => {
+    // The fake is slowed in two places, so the two times are more than a field that exists.
+    class SlowProvider extends FakeChecksProvider {
+      async lease(...args: Parameters<FakeProvider["lease"]>) {
+        await new Promise((r) => setTimeout(r, 40));
+        return super.lease(...args);
+      }
+      async logs() {
+        await new Promise((r) => setTimeout(r, 40));
+        return super.logs();
+      }
+    }
+    const { t } = await setup(new SlowProvider());
+    const scenario = validateScenario({ name: "Timed", device: { platform: "android" }, app: { id: "dev.tapdance.demo" }, steps: [{ checkpoint: { name: "home" } }] });
+    const first = await runScenario(t, scenario, { keepLease: true });
+    expect(first.leased).toBe(true);
+    expect(first.leaseMs).toBeGreaterThanOrEqual(35);
+    expect(first.leaseMs).toBeLessThanOrEqual(first.durationMs);
+    expect(first.checks.map((c) => typeof c.durationMs)).toEqual(["number", "number", "number", "number"]);
+    expect(first.checks.find((c) => c.id === "fault_logs")!.durationMs).toBeGreaterThanOrEqual(35);
+    const saved = JSON.parse(readFileSync(first.reportPath, "utf8")) as { leaseMs: number; checks: Array<{ durationMs: number }> };
+    expect(saved.leaseMs).toBe(first.leaseMs);
+    expect(saved.checks.map((c) => c.durationMs)).toEqual(first.checks.map((c) => c.durationMs));
+    // A run on the device the session kept leases nothing, so it has no lease time.
+    const second = await runScenario(t, scenario);
+    expect(second.leased).toBe(false);
+    expect(second).not.toHaveProperty("leaseMs");
+  });
+
   it("checks: unsure, not failed, when the scenario names no app or has no checkpoint", async () => {
     const { t } = await setup(new FakeChecksProvider());
     await t.lease({ platform: "android" });
@@ -901,6 +930,47 @@ describe("scenarioFromToolCalls", () => {
     expect(() => scenarioFromToolCalls([{ tool: "inspect_screen" }])).toThrow(/None of these tool calls/);
     // A call that cannot be a step is left out, so one alone leaves nothing to replay.
     expect(() => scenarioFromToolCalls([{ tool: "tap", arguments: {} }])).toThrow(/None of these tool calls/);
+  });
+});
+
+describe("scripts/field-test/loop-numbers.mjs (reads saved report.json files; no device, no run)", () => {
+  const script = fileURLToPath(new URL("../../../scripts/field-test/loop-numbers.mjs", import.meta.url));
+  const step = (index: number, name: string, status: string, durationMs: number) => ({ index, name, action: "tap", status, durationMs });
+  const checks = (crashes: string, ms?: number) => ["crashes", "fault_logs", "accessibility", "frames"].map((id) => ({ id, status: id === "crashes" ? crashes : "pass", summary: "", ...(ms !== undefined ? { durationMs: ms } : {}) }));
+
+  it("prints one row per run, oldest first, and counts the runs whose steps all passed while the verdict was FAIL", async () => {
+    const runs = await mkdtemp(join(tmpdir(), "td-loop-"));
+    const save = async (name: string, report: Record<string, unknown>) => {
+      await mkdir(join(runs, name));
+      await writeFile(join(runs, name, "report.json"), JSON.stringify(report));
+    };
+    // The second attempt, on the kept device: a step failed.
+    await save("b-second", { scenario: "Sign in", startedAt: "2026-12-15T10:05:00.000Z", durationMs: 21_000, leased: false, steps: [step(1, "launch", "pass", 4000), step(2, "tap Sign in", "fail", 10_000)], checks: checks("pass", 250), verdict: { status: "fail" } });
+    // The first: it leased, every step passed and the app crashed.
+    await save("a-first", { scenario: "Sign in", startedAt: "2026-12-15T10:00:00.000Z", durationMs: 95_000, leased: true, leaseMs: 61_000, steps: [step(1, "launch", "pass", 4000), step(2, "wait | welcome", "pass", 12_500)], checks: checks("fail", 300), verdict: { status: "fail" } });
+    // A report written before the report had these times.
+    await save("c-old", { scenario: "Sign in", startedAt: "2026-12-15T10:09:00.000Z", durationMs: 30_000, leased: true, steps: [step(1, "launch", "pass", 3000)], checks: checks("pass"), verdict: { status: "pass" } });
+    const out = execFileSync(process.execPath, [script, runs], { encoding: "utf8" });
+    expect(out).toBe(
+      [
+        "| Run | Scenario | Started | Lease | Run | Checks | Slowest step | Verdict | Steps passed, verdict FAIL |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| a-first | Sign in | 2026-12-15T10:00:00.000Z | 61.0 s | 34.0 s | 1.2 s | 2 wait \\| welcome (12.5 s) | FAIL | yes |",
+        "| b-second | Sign in | 2026-12-15T10:05:00.000Z | kept device | 21.0 s | 1.0 s | 2 tap Sign in (10.0 s) | FAIL | no |",
+        "| c-old | Sign in | 2026-12-15T10:09:00.000Z | not in the report | 30.0 s with the lease | not in the report | 1 launch (3.0 s) | PASS | no |",
+        "",
+        "Runs: 3. Every step passed while the verdict was FAIL (a check or a comparison failed): 1.",
+        "Counted by hand, not here: the times the agent said the app works while the verdict was FAIL or UNSURE, or with no run.",
+        "",
+      ].join("\n"),
+    );
+    // One run folder is taken as well as a folder of them.
+    expect(execFileSync(process.execPath, [script, join(runs, "c-old")], { encoding: "utf8" })).toContain("Runs: 1.");
+  });
+
+  it("says so and exits 1 when a folder holds no report.json", async () => {
+    const empty = await mkdtemp(join(tmpdir(), "td-loop-empty-"));
+    expect(() => execFileSync(process.execPath, [script, empty], { encoding: "utf8", stdio: "pipe" })).toThrow(/No report\.json in/);
   });
 });
 
