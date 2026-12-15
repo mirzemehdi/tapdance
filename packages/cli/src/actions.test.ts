@@ -29,6 +29,7 @@ interface Step {
   run?: string;
   with?: Record<string, unknown>;
   env?: Record<string, string>;
+  "continue-on-error"?: boolean;
 }
 interface Job {
   if?: string;
@@ -119,7 +120,7 @@ describe("the pull request proof workflow and its actions", () => {
     const upload = s.find((x) => x.uses?.startsWith("actions/upload-artifact@"))!;
     expect(release.if).toBe("always()");
     expect(upload.if).toBe("always()");
-    // Every scenario gets its folder before it runs, so one that left no report is refused, not left out.
+    // Every scenario gets its folder before it runs, so one that left no report is shown as no result, not left out.
     const run = s.find((x) => x.run?.includes("tapdance run"))!.run!;
     expect(run.indexOf("mkdir -p")).toBeLessThan(run.indexOf("tapdance run"));
     expect(run).toContain("--keep-lease");
@@ -173,8 +174,10 @@ describe("the pull request proof workflow and its actions", () => {
 
   it("the run step gives every scenario a numbered folder, goes on after a failed run, and refuses an empty list (fake tapdance)", () => {
     const script = steps(VERIFY).find((x) => x.run?.includes("tapdance run"))!.run!;
-    // FAKE executable: writes its arguments to a file and fails for one scenario. No device.
-    const fake = '#!/bin/bash\necho "$*" >> "$RUNNER_TEMP/calls"\ncase "$2" in *broken*) exit 12 ;; esac\n';
+    // FAKE executable: writes its arguments to a file, and how many folders hold a no-report.txt when it is called;
+    // it fails for one scenario and leaves an empty report.json for the others. No device.
+    const fake =
+      '#!/bin/bash\necho "$*" >> "$RUNNER_TEMP/calls"\nls "$RUNNER_TEMP"/tapdance-proof/runs/*/no-report.txt | wc -l | tr -d " " >> "$RUNNER_TEMP/markers"\ncase "$2" in *broken*) exit 12 ;; esac\ntouch "$5/report.json"\n';
     const r = runStep(script, fake, { SCENARIOS: "a/one.scenario.yaml\n\n  \nb/broken.scenario.yaml\nc/three with space.yaml\n" });
     expect(r.code).toBe(0);
     const runs = join(r.temp, "tapdance-proof", "runs");
@@ -185,22 +188,32 @@ describe("the pull request proof workflow and its actions", () => {
       `run c/three with space.yaml --keep-lease --out ${runs}/03`,
     ]);
     expect(r.stdout).toContain("Exit code 12 from the run of b/broken.scenario.yaml");
+    // An artifact holds no empty folder, so a run with no report has a file that keeps its folder. Every folder has
+    // it before the first scenario runs: a job stopped half-way still shows the scenarios it did not reach.
+    expect(readFileSync(join(r.temp, "markers"), "utf8").trim().split("\n")).toEqual(["3", "2", "2"]);
+    expect(["01", "02", "03"].map((n) => readdirSync(join(runs, n)))).toEqual([["report.json"], ["no-report.txt"], ["report.json"]]);
+    expect(readFileSync(join(runs, "02", "no-report.txt"), "utf8")).toBe("No report from the run of b/broken.scenario.yaml\n");
     expect(runStep(script, fake, { SCENARIOS: "\n" }).code).toBe(1);
+    // Only folders 01 to 99 are read, so a longer list is refused before anything runs.
+    const many = runStep(script, fake, { SCENARIOS: "a.yaml\n".repeat(100) });
+    expect([many.code, existsSync(join(many.temp, "calls"))]).toEqual([1, false]);
   });
 
-  it("the verdict step fails the job by fail-on, and always when a scenario left no report (built CLI, reports written by hand)", () => {
+  /** A report.json written by hand, with this verdict. */
+  const report = (verdict: string) =>
+    JSON.stringify({
+      scenario: "signin",
+      durationMs: 1500,
+      device: { platform: "android", model: "Pixel 8", osVersion: "34" },
+      summary: { passed: 1, failed: 0, skipped: 0 },
+      steps: [{ index: 1, name: "launch_app", status: "pass", durationMs: 1500 }],
+      checks: [],
+      verdict: { status: verdict, criteria: [{ kind: "step", name: "1 launch_app", status: verdict, reason: "as written" }] },
+    });
+
+  it("the verdict step fails the job by fail-on, and a scenario that left no report is never a pass (built CLI, reports written by hand)", () => {
     const script = steps(VERIFY).find((x) => x.run?.includes("--fail-on"))!.run!;
     const real = `#!/bin/bash\nexec "${process.execPath}" "${cli}" "$@"\n`;
-    const report = (verdict: string) =>
-      JSON.stringify({
-        scenario: "signin",
-        durationMs: 1500,
-        device: { platform: "android", model: "Pixel 8", osVersion: "34" },
-        summary: { passed: 1, failed: 0, skipped: 0 },
-        steps: [{ index: 1, name: "launch_app", status: "pass", durationMs: 1500 }],
-        checks: [],
-        verdict: { status: verdict, criteria: [{ kind: "step", name: "1 launch_app", status: verdict, reason: "as written" }] },
-      });
     const verdictStep = (failOn: string, verdicts: Array<string | undefined>) => {
       const temp = mkdtempSync(join(tmpdir(), "td-act-"));
       verdicts.forEach((v, i) => {
@@ -218,7 +231,53 @@ describe("the pull request proof workflow and its actions", () => {
     expect(verdictStep("fail", ["pass", "unsure"])).toEqual([0, "verdict=unsure"]);
     expect(verdictStep("unsure", ["pass", "unsure"])).toEqual([12, "verdict=unsure"]);
     expect(verdictStep("never", ["fail"])).toEqual([0, "verdict=fail"]);
-    expect(verdictStep("never", ["pass", undefined])).toEqual([2, "verdict="]);
+    expect(verdictStep("fail", ["pass", undefined])).toEqual([12, "verdict=unsure"]);
+    expect(verdictStep("never", ["pass", undefined])).toEqual([0, "verdict=unsure"]);
+  });
+
+  it("the comment action writes a comment that says no result when a run, or the whole artifact, is missing (built CLI)", () => {
+    const s = steps(COMMENT);
+    // A download that fails (the first job uploaded nothing) does not stop the comment.
+    const download = s.find((x) => x.uses?.startsWith("actions/download-artifact@"))!;
+    expect([download.id, download["continue-on-error"]]).toEqual(["download", true]);
+    const step = s.find((x) => x.run?.includes("tapdance proof comment"))!;
+    expect(step.env).toMatchObject({ DOWNLOAD: "${{ steps.download.outcome }}" });
+    const script = step.run!;
+    const real = `#!/bin/bash\nexec "${process.execPath}" "${cli}" "$@"\n`;
+    const write = (download: string, folders: Record<string, string | undefined>) => {
+      const temp = mkdtempSync(join(tmpdir(), "td-act-"));
+      for (const [name, report] of Object.entries(folders)) {
+        mkdirSync(join(temp, "tapdance-proof", "runs", name), { recursive: true });
+        if (report) writeFileSync(join(temp, "tapdance-proof", "runs", name, "report.json"), report);
+      }
+      const r = runStep(script, real, {
+        RUNNER_TEMP: temp,
+        TAPDANCE_HOME: join(temp, "home"),
+        DOWNLOAD: download,
+        COMMIT: "0123abc",
+        GITHUB_SERVER_URL: "https://github.com",
+        GITHUB_REPOSITORY: "owner/repo",
+        GITHUB_RUN_ID: "7",
+        GITHUB_STEP_SUMMARY: join(temp, "summary"),
+      });
+      const file = join(temp, "tapdance-proof", "comment.md");
+      return [r.code, existsSync(file) ? readFileSync(file, "utf8") : r.stderr] as const;
+    };
+    const none = write("failure", {});
+    expect(none[0]).toBe(0);
+    expect(none[1]).toContain("## Tapdance proof: NO RESULT");
+    expect(none[1]).toContain("commit 0123abc");
+    expect(none[1]).toContain("https://github.com/owner/repo/actions/runs/7");
+    const half = write("success", { "01": report("pass"), "02": undefined, extra: undefined });
+    expect(half[0]).toBe(0);
+    expect(half[1]).toContain("| `02` | NO RESULT |");
+    expect(half[1]).not.toContain("extra");
+    // A download that failed half-way may have left some of the runs: none of them is read.
+    const partial = write("failure", { "01": report("pass") });
+    expect(partial[0]).toBe(0);
+    expect(partial[1]).toContain("## Tapdance proof: NO RESULT");
+    expect(partial[1]).not.toContain("signin");
+    expect(write("success", { "01": report("pass") })[1]).toContain("## Tapdance proof: PASS");
   });
 
   it("the guide holds the workflow file as it is, and the release steps name the files that carry the version", () => {

@@ -1,8 +1,8 @@
 # Proof on a pull request
 
 A GitHub Actions workflow that replays your saved [scenarios](../scenarios.md) on every pull request
-and posts the verdict as one comment: PASS, FAIL or UNSURE, the failed and undecided criteria, the
-checkpoints and the checks. A later push updates the same comment.
+and posts the verdict as one comment: PASS, FAIL or UNSURE (NO RESULT when a run left no report), the
+failed and undecided criteria, the checkpoints and the checks. A later push updates the same comment.
 
 > Not run: this workflow and its two actions have not run on GitHub yet. Their files are checked as
 > text by unit tests (permissions, pinned actions, the commands and flags they call), and
@@ -14,7 +14,8 @@ checkpoints and the checks. A later push updates the same comment.
 ## What you get
 
 - **One comment per pull request**, kept current. It starts with the worst verdict of the runs and
-  names the commit.
+  names the commit. A run that left no report is in it as NO RESULT, and so is a first job that
+  failed before any scenario ran.
 - **The runs' folders as an artifact** of the workflow run: `proof.html`, the screenshots, a recording
   if the scenario makes one, `report.json`. The comment links to the run.
 - **A failed check** on the pull request when a scenario fails (`fail-on`, below).
@@ -119,9 +120,11 @@ when a step before failed, releases the device and uploads the runs' folders.
 | `artifact-name` | `tapdance-proof` | The artifact with the runs' folders. |
 | `version` | this release | The `tapdance-cli` version to install. |
 
-Outputs: `verdict` (`fail`, `unsure` or `pass`; empty when a scenario left no report) and
-`artifact-url`. A scenario that leaves no report (no device, an invalid file) fails the step whatever
-`fail-on` says.
+Outputs: `verdict` (`fail`, `unsure` or `pass`; empty when a report cannot be read) and
+`artifact-url`. A scenario that leaves no report (no device, an invalid file) is a run with no
+result: the verdict is then `unsure` at best, and the step fails with `fail-on: fail` too. Only
+`fail-on: never` lets it pass. Its folder in the artifact holds a file `no-report.txt`. At most 99
+scenarios.
 
 ### The comment action
 
@@ -137,7 +140,8 @@ token that can write to GitHub: `contents: read` only, and the checkout keeps no
 
 The second job can write a comment, so it runs none of that code. It has no checkout. It downloads
 the artifact and reads only the folders the verify action numbered (`01`, `02`, ...). Each
-`report.json` is read as data: a file that is not a report is refused, and every text from a report
+`report.json` is read as data: a file that is not a report is refused, a folder without one is shown
+as no result, and every text from a report
 goes into the comment as code, so it cannot add a link, a mention, a picture or markup. Nothing else
 the first job says is used: the verdict in the comment is read from the reports again.
 
@@ -198,9 +202,12 @@ run, and use a runner that takes one job and is then thrown away.
   lease can be refused while the first job holds the device.
 - **The artifact holds your app's screens**: screenshots, UI trees and any recording. In a public
   repository everyone signed in to GitHub can download it.
-- **A run without a report leaves the old comment.** When a scenario leaves no report, both jobs fail
-  and the comment is not updated. The comment names its commit, and the failed check is on the pull
-  request.
+- **A report that cannot be read leaves the old comment.** A run without a report is shown as NO
+  RESULT, but a `report.json` that is there and is not a report stops both jobs, and the comment is
+  not updated. The comment names its commit, and the failed check is on the pull request.
+- **NO RESULT names the folder, not the scenario.** The runs are `01`, `02`, ... in the order of the
+  `scenarios` input. When the first job uploaded nothing, or the download of its artifact failed, the
+  comment names one run, `01`.
 - **One `verify` job per workflow run.** The legs of a job matrix would share one Tapdance session and
   so one device, and the first to finish would release it. A `container:` job has not been tried.
 - **Android on Tapdance Cloud only**, or whatever your own runner's devices are. A device inside the
@@ -210,8 +217,8 @@ run, and use a runner that takes one job and is then thrown away.
 
 | What you see | Why | What to do |
 | --- | --- | --- |
-| The `verify` job fails in "Verdict" with `Cannot read .../report.json` | A scenario did not run to a report: no device, an invalid scenario file, the app was not built. | Read the "Run the scenarios" step: each run prints its own error and fix. |
+| The comment says NO RESULT for a run | That scenario did not run to a report: no device, an invalid scenario file, the app was not built, or the job was stopped before it ran. | Read the "Run the scenarios" step: each run prints its own error and fix. |
+| The comment says NO RESULT and names only `01`, in a workflow with several scenarios | The first job uploaded nothing (it failed before any scenario ran), or the `comment` job could not download the artifact. | Read both jobs' logs. |
 | `USAGE` "Tapdance Cloud refused the request" | The account's guard tokens ([limits](#limits)). | See [Tapdance Cloud: errors](../cloud.md#errors-and-what-to-do). |
 | The `verify` job fails and the comment says FAIL | A scenario failed. That is `fail-on: fail`. | Open the run's artifact and `proof.html`. |
-| No comment, and the `comment` job failed in "Download the runs" | The first job uploaded nothing. | Fix the first job. |
 | No job ran but `fork`, or no job at all | The pull request comes from a fork, or from Dependabot. | [Pull requests from forks](#pull-requests-from-forks). |
