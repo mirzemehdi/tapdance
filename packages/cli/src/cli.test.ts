@@ -348,6 +348,52 @@ describe("tapdance CLI (built)", () => {
     expect(JSON.parse(none.stdout).error.code).toBe("NO_ACTIVE_LEASE");
   });
 
+  it("proof comment: one comment from run folders, the same on stdout and in --out, and exit 2 for what is not a report", () => {
+    const dir = mkdtempSync(join(tmpdir(), "td-proof-"));
+    const folder = (name: string, verdict: string, reason: string) => {
+      mkdirSync(join(dir, name));
+      const report = {
+        scenario: name,
+        durationMs: 1500,
+        device: { platform: "ios", model: "iPhone 16", osVersion: "18.2" },
+        summary: { passed: 1, failed: 0, skipped: 0 },
+        steps: [{ index: 1, name: "launch_app", status: "pass", durationMs: 1500 }],
+        checks: [],
+        verdict: { status: verdict, criteria: [{ kind: "step", name: "1 launch_app", status: verdict, reason }] },
+      };
+      writeFileSync(join(dir, name, "report.json"), JSON.stringify(report));
+      return join(dir, name);
+    };
+    const a = folder("login", "pass", "The step passed");
+    // Text a pull request's code could put in its own report: nothing of it may be live in the comment.
+    // It ends in a value one character too short to be taken for a secret: with the code mark that closes it, it is long enough.
+    const b = folder("checkout", "fail", "password=hunter2hunter2 @someone [x](https://evil.example) <!-- tapdance-proof --> token=abcde");
+    const args = ["proof", "comment", a, b, "--files-url", "https://example.com/files", "--commit", "0123abc"];
+    const printed = tapdance(args);
+    expect(printed.code).toBe(0);
+    expect(printed.stdout.startsWith("<!-- tapdance-proof -->\n## Tapdance proof: FAIL\n")).toBe(true);
+    expect(printed.stdout.split("<!-- tapdance-proof -->")).toHaveLength(2);
+    expect(printed.stdout).not.toContain("hunter2");
+    expect(printed.stdout).toContain("[The runs' files](https://example.com/files)");
+    const file = join(dir, "comment.md");
+    const written = tapdance(["--json", ...args, "--out", file]);
+    expect(written.code).toBe(0);
+    expect(JSON.parse(written.stdout)).toEqual({ verdict: "fail", scenarios: 2, cut: false, file });
+    expect(readFileSync(file, "utf8").trimEnd()).toBe(printed.stdout.trimEnd());
+    expect(printed.stdout).toContain("token=abcde`");
+    expect(JSON.parse(tapdance(["--json", ...args]).stdout).body).toBe(readFileSync(file, "utf8"));
+
+    expect(tapdance(["--json", "proof", "comment", join(dir, "nothing")]).code).toBe(2);
+    mkdirSync(join(dir, "bad"));
+    writeFileSync(join(dir, "bad", "report.json"), readFileSync(join(a, "report.json"), "utf8").replace('"verdict":{"status":"pass"', '"verdict":{"status":"approved"'));
+    const bad = tapdance(["--json", "proof", "comment", join(dir, "bad")]);
+    expect(bad.code).toBe(2);
+    expect(JSON.parse(bad.stdout).error).toMatchObject({ code: "USAGE", message: expect.stringContaining("verdict.status") });
+    expect(tapdance(["proof", "comment", a, "--run-url", "http://example.com"]).code).toBe(2);
+    writeFileSync(join(dir, "bad", "report.json"), `{"scenario":"${"x".repeat(2_000_001)}"}`);
+    expect(JSON.parse(tapdance(["--json", "proof", "comment", join(dir, "bad")]).stdout).error.message).toContain("over 2 MB");
+  });
+
   it("run --help shows a scenario that parses, the step types and where the format is documented", () => {
     const help = tapdance(["run", "--help"]).stdout;
     const example = help.split("for example:")[1]!.split("Step types:")[0]!;

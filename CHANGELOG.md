@@ -10,6 +10,15 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Added
+
+- `tapdance proof comment <run-folder>...`: the verdict of one or more scenario runs as one pull
+  request comment in Markdown, printed or written to `--out <file>`. Each run's `report.json` is read
+  as data: a file that is not a report is refused with exit code 2, and text from a report goes into
+  the comment as code, so it cannot add a link, a mention or markup. `--files-url` and `--run-url`
+  are the comment's only links, and `--commit` names the commit. It posts nothing. In the SDK:
+  `renderProofComment` and `parseProofReport`. Unit-tested only.
+
 ### Fixed
 
 - A ref from the `changes` of a `type_text` reply (CLI: `tapdance ui type` with a target) was refused by the next

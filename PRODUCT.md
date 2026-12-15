@@ -292,6 +292,7 @@ phase by phase (§19).
 | Y-21 | The screenshot an agent gets inline is scaled down by default; the file keeps its full size, and the full-size image is sent on request. | C |
 | Y-22 | Agent-run setup: from one instruction an agent goes from nothing to its first proof, with human steps only where a person must act. | C |
 | Y-23 | A short loop for agents: the MCP server records a session's calls and writes them as a scenario, so a flow is saved without rewriting it; the device is kept between attempts; a run reports where its time went. | C |
+| Y-24 | Proof on a pull request: a GitHub Action runs the saved scenarios on a pull request, also when a repository collaborator asks for it in a comment, and posts the verdict as one comment that is kept current; the result is read as data by a job that runs none of the pull request's code, and a fork's code is not run without explicit approval. | C |
 
 ## 20. Landscape (keep current)
 

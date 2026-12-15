@@ -35,7 +35,7 @@ Global flags for every command: `--json`, `-c, --config <path>`, `--session <id>
 | Apps | [`app install / launch / stop / kill / build / uninstall / clear / list`](#app) |
 | UI | [`ui inspect / audit / tap / type / swipe / wait / sequence / alert / key`](#ui) |
 | Evidence | [`screenshot`](#screenshot), [`record start / stop`](#record), [`logs`](#logs), [`artifacts`](#artifacts) |
-| Scenarios | [`run`](#run) |
+| Scenarios | [`run`](#run), [`proof comment`](#proof-comment) |
 | Hosting (on the host) | [`host up`](#host-up), [`host status / pause / resume / warm / builds / artifacts / token / gh-login / down`](#host) |
 | Hosting (on the agent's machine) | [`connect`](#connect), [`connect --list`](#connect), [`disconnect`](#connect) |
 | Machines in your own cloud (on the agent's machine) | [`machine create / list / stop / start / destroy`](#machine), [`machine auto / auto on / auto off`](#machine-auto) |
@@ -639,6 +639,37 @@ something could not be decided (no app named, no checkpoint, a checkpoint the ba
 checkpoint) and the step lines to stderr. Exit code 0 on PASS and on UNSURE, 12 on FAIL, 2 for an
 invalid scenario file or a baseline folder without a run, and the usual codes when the run cannot
 start (3 when there is no device and nothing to lease).
+
+### `proof comment`
+
+```text
+tapdance proof comment <run-folder...> [--files-url <url>] [--run-url <url>] [--commit <sha>] [--out <file>]
+```
+
+Writes the verdict of one or more finished runs as one pull request comment in Markdown: the worst
+verdict of the runs as the heading (FAIL, then UNSURE, then PASS), a table of the runs when there are
+several, and for each run the failed and undecided criteria, the checkpoints, the checks and, folded,
+the steps. Each `<run-folder>` is a folder `tapdance run` wrote (its `--out`) and must hold a
+`report.json`. The command needs no device and no session, and it posts nothing: it prints the
+comment, or writes it to `--out <file>` and prints one line.
+
+The reports are read as data, because a report can hold text that came from the code under test.
+A file that is not a report (not JSON, a missing field, a verdict other than `pass`, `fail` or
+`unsure`, a number that is negative or too large, a file over 2 MB) is refused with exit code 2 and
+the fields that did not fit. Every text taken from a report
+(scenario, step and check names, reasons, details, the device and the app id) is put in the comment as
+code on one line, at most 300 characters, with tokens taken out, so it cannot add a link, a mention,
+a picture or markup; `##[`, which a GitHub Actions runner reads as a command when the comment is
+printed in a job's log, is broken up. Files are named without their folders. The comment's only links are `--files-url`
+(where the runs' files can be downloaded) and `--run-url` (the workflow run); both must be `https://`
+URLs. `--commit` is 7 to 40 hex characters and is shown as its first 12.
+
+The comment's first line is `<!-- tapdance-proof -->`, there once, so a later run can find the comment
+it wrote. A comment over 60,000 characters (GitHub refuses one over 65,536) loses the steps and the
+detail lines first, then everything but the table of the runs, and says that it was shortened. With
+`--json` stdout is `{ verdict, body, scenarios, cut }`, or `{ verdict, scenarios, cut, file }` with
+`--out`. Exit code 0 whatever the verdict; 2 for a folder without a readable report or a refused
+option.
 
 ## People
 
@@ -2365,6 +2396,49 @@ A scenario file is YAML or JSON, for example:
 
 Step types: install_app, launch_app, stop_app, clear_app_data, tap, type_text, swipe, press_key, wait_for, handle_alert, take_screenshot, start_recording, stop_recording, sleep, expect_visible, expect_not_visible, expect_app, checkpoint
 Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main/docs/scenarios.md
+```
+
+### `tapdance proof`
+
+```text
+Usage: tapdance proof [options] [command]
+
+Put the proof of finished runs where a person reads it
+
+Options:
+  -h, --help                         display help for command
+
+Commands:
+  comment [options] <run-folder...>  Write the verdict of one or more `tapdance
+                                     run` folders as one pull request comment,
+                                     in Markdown. Reads each folder's
+                                     report.json as data: text from a report
+                                     cannot add a link, a mention or markup to
+                                     the comment. Needs no device and posts
+                                     nothing
+  help [command]                     display help for command
+```
+
+### `tapdance proof comment`
+
+```text
+Usage: tapdance proof comment [options] <run-folder...>
+
+Write the verdict of one or more `tapdance run` folders as one pull request
+comment, in Markdown. Reads each folder's report.json as data: text from a
+report cannot add a link, a mention or markup to the comment. Needs no device
+and posts nothing
+
+Arguments:
+  run-folder         folders `tapdance run` wrote, each holding a report.json
+
+Options:
+  --files-url <url>  an https link to where the runs' files can be downloaded;
+                     the comment's only link to them
+  --run-url <url>    an https link to the workflow run that made the reports
+  --commit <sha>     the commit the scenarios ran on
+  --out <file>       write the comment to this file instead of printing it
+  -h, --help         display help for command
 ```
 
 ### `tapdance worker`
