@@ -259,6 +259,7 @@ Every file is also recorded in the session's artifact manifest, so `tapdance art
   "app": { "id": "dev.tapdance.demo" },
   "leased": true,
   "released": true,
+  "leaseMs": 3100,
   "environment": { "tapdance": "0.1.0", "node": "v22.13.0", "host": "darwin 25.5.0", "git": { "commit": "…", "branch": "main" } },
   "summary": { "passed": 6, "failed": 1, "skipped": 1 },
   "steps": [
@@ -279,6 +280,11 @@ A step that failed has `error.code`: `ASSERTION_FAILED` when an expectation did 
 Tapdance error code of the call that failed (`ELEMENT_NOT_FOUND`, `TIMEOUT`, `LEASE_LOST`, …). After
 `LEASE_LOST` the remaining steps are skipped even with `continue_on_failure`. `git` is present when
 the scenario file is inside a git work tree. The app version is not read from the device yet.
+
+Where the time went: `durationMs` is the whole run. `leaseMs` is how long the run's own lease took, a
+part of `durationMs`; it is absent when the run leased nothing, for example on a device the session
+kept. Each step has its `durationMs`, and so has each check. `scripts/field-test/loop-numbers.mjs`
+(in the repository, not in the package) prints these numbers for a folder of runs as one table.
 
 A passed `checkpoint` step has `evidence` with `screenshot`, `tree` and `audit`, and
 `"checkpoint": { "name": "…", "recordingOffsetMs": 4200 }`. `recordingOffsetMs` is there while a

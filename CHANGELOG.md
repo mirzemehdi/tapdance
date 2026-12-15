@@ -12,6 +12,14 @@ file means the code exists, not that it has been tested on every platform.
 
 ### Added
 
+- A scenario run's report says where its time went (Y-23): `leaseMs`, the time of the run's own
+  lease (absent when it leased nothing), and `durationMs` on each check. Unit-tested with a fake
+  device.
+- `scripts/field-test/loop-numbers.mjs` (dev tooling, not in the package): one Markdown table from
+  the `report.json` of a folder of runs, with the lease time, the run time, the slowest step, the
+  verdict, and the runs whose steps all passed while the verdict was FAIL. Evidence records of an
+  agent's run carry it in a "Loop numbers" section.
+
 - A path from nothing to a first proof, as text for agents (Y-22): a prompt for Tapdance Cloud in the
   README and in `docs/agents.md` that ends in a scenario run with a checkpoint and its `proof.html`;
   a section "A first proof" in `docs/agents.md` with a scenario that does not end UNSURE; the MCP
