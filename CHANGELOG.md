@@ -20,6 +20,10 @@ file means the code exists, not that it has been tested on every platform.
   `renderProofComment` and `parseProofReport`. Unit-tested only.
 - `tapdance proof comment --fail-on <fail|unsure|never>`: exit code 12 when the worst verdict is that
   bad, after the comment is written. The default is `never`.
+- `tapdance proof comment --allow-missing`: a run folder with no `report.json` is shown as NO RESULT
+  instead of being refused. The comment is then never a pass, and `--fail-on fail` exits with code 12
+  too. The two actions use it, so a scenario that left no report, or a first job that uploaded
+  nothing, updates the comment instead of leaving the one of an earlier commit.
 - Two GitHub composite actions and a workflow to copy, for proof on a pull request
   ([guide](docs/guides/pull-request-proof.md)). `actions/verify` runs scenario files on one device
   in the job that has the pull request's code, and uploads the runs' folders. `actions/comment` runs

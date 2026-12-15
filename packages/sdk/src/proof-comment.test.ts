@@ -162,6 +162,27 @@ describe("renderProofComment", () => {
     }
   });
 
+  it("shows a run that left no report as no result, never under PASS", () => {
+    expect(renderProofComment([parse(report())]).noResult).toBe(0);
+    const one = renderProofComment([parse(report())], { noResult: ["02"] });
+    expect(one.verdict).toBe("unsure");
+    expect([one.scenarios, one.noResult]).toEqual([2, 1]);
+    expect(one.body).toContain("## Tapdance proof: NO RESULT");
+    expect(one.body).toContain("2 scenarios: 1 no result · 0 failed · 0 unsure · 1 passed");
+    expect(one.body).toContain("| `02` | NO RESULT | | |");
+    expect(one.body).toContain("### `02`: NO RESULT");
+    // A failure that is known still leads.
+    const withFail = renderProofComment([parse(failed("Pay is not on the screen"))], { noResult: ["02"] });
+    expect(withFail.verdict).toBe("fail");
+    expect(withFail.body).toContain("## Tapdance proof: FAIL");
+    // Nothing ran at all; the folder's name is text like any other.
+    const none = renderProofComment([], { noResult: ["01 @someone"], commit: "0123abc" });
+    expect([none.verdict, none.scenarios, none.noResult]).toEqual(["unsure", 1, 1]);
+    expect(none.body.startsWith(`${PROOF_COMMENT_MARKER}\n## Tapdance proof: NO RESULT\n\ncommit 0123abc\n`)).toBe(true);
+    expect(none.body).toContain("### `01 @someone`: NO RESULT");
+    expect(none.body).not.toContain("| Scenario |");
+  });
+
   it("refuses a URL that is not https, a commit that is not a hash, and no run at all", () => {
     const r = [parse(report())];
     expect(usageError(() => renderProofComment(r, { filesUrl: "javascript:alert(1)" })).message).toContain("--files-url");

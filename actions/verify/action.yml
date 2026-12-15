@@ -24,7 +24,7 @@ inputs:
 
 outputs:
   verdict:
-    description: The worst verdict of the runs (fail, unsure or pass). Empty when a scenario left no report.
+    description: The worst verdict of the runs (fail, unsure or pass); unsure at best when a scenario left no report. Empty when a report cannot be read.
     value: ${{ steps.verdict.outputs.verdict }}
   artifact-url:
     description: Where the runs' folders can be downloaded by someone signed in to GitHub.
@@ -60,19 +60,37 @@ runs:
         SCENARIOS: ${{ inputs.scenarios }}
       run: |
         runs="$RUNNER_TEMP/tapdance-proof/runs"
-        n=0
+        files=()
         while IFS= read -r file; do
           if [ -z "${file// /}" ]; then continue; fi
-          n=$((n + 1))
-          out="$runs/$(printf '%02d' "$n")"
-          # The folder is made first: a scenario that leaves no report in it stops the verdict step.
-          mkdir -p "$out"
-          tapdance run "$file" --keep-lease --out "$out" || echo "Exit code $? from the run of $file"
+          files+=("$file")
         done <<< "$SCENARIOS"
-        if [ "$n" -eq 0 ]; then
+        if [ "${#files[@]}" -eq 0 ]; then
           echo "::error::The scenarios input names no file"
           exit 1
         fi
+        # The folders are numbered 01 to 99, and only those are read.
+        if [ "${#files[@]}" -gt 99 ]; then
+          echo "::error::The scenarios input names more than 99 files"
+          exit 1
+        fi
+        # Every scenario gets its folder, and a file in it, before the first one runs. A scenario that leaves
+        # no report is then shown as no result, also when the job is stopped before it runs: an artifact
+        # holds no empty folder.
+        n=0
+        for file in "${files[@]}"; do
+          n=$((n + 1))
+          out="$runs/$(printf '%02d' "$n")"
+          mkdir -p "$out"
+          printf 'No report from the run of %s\n' "$file" > "$out/no-report.txt"
+        done
+        n=0
+        for file in "${files[@]}"; do
+          n=$((n + 1))
+          out="$runs/$(printf '%02d' "$n")"
+          tapdance run "$file" --keep-lease --out "$out" || echo "Exit code $? from the run of $file"
+          if [ -f "$out/report.json" ]; then rm -f "$out/no-report.txt"; fi
+        done
 
     - name: Verdict
       id: verdict
@@ -82,7 +100,7 @@ runs:
       run: |
         dir="$RUNNER_TEMP/tapdance-proof"
         code=0
-        tapdance --json proof comment "$dir"/runs/[0-9][0-9] --fail-on "$FAIL_ON" --out "$dir/comment.md" > "$dir/verdict.json" || code=$?
+        tapdance --json proof comment "$dir"/runs/[0-9][0-9] --allow-missing --fail-on "$FAIL_ON" --out "$dir/comment.md" > "$dir/verdict.json" || code=$?
         verdict="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).verdict ?? ""' "$dir/verdict.json" || true)"
         echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
         if [ -n "$verdict" ]; then

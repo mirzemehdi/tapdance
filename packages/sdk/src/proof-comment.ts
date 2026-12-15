@@ -85,13 +85,18 @@ export interface ProofCommentOptions {
   runUrl?: string;
   /** The commit the scenarios ran on, 7 to 40 hex characters. */
   commit?: string;
+  /** Runs that left no report, each by a name to show (its folder's). The comment is then never a pass. */
+  noResult?: string[];
 }
 
 export interface ProofComment {
-  /** The worst verdict of the runs: fail, then unsure, then pass. */
+  /** The worst verdict of the runs: fail, then unsure, then pass. With a run that left no report it is unsure at best. */
   verdict: VerdictStatus;
   body: string;
+  /** All the runs, those with no result too. */
   scenarios: number;
+  /** How many of them left no report. */
+  noResult: number;
   /** Parts were left out to fit GitHub's limit; the body says so. */
   cut: boolean;
 }
@@ -100,6 +105,8 @@ const WORD = { pass: "PASS", fail: "FAIL", unsure: "UNSURE", info: "INFO", skipp
 const WORST: VerdictStatus[] = ["fail", "unsure", "pass"];
 const KIND = { step: "Step", check: "Check", checkpoint: "Checkpoint" } as const;
 const CUT_NOTE = "This comment was shortened to fit GitHub's limit on a comment; the runs' files hold the full result.";
+const NO_RESULT = "NO RESULT";
+const NO_RESULT_NOTE = "This run left no report, so nothing is known about it. The log of the workflow run says why.";
 const REPLAY_NOTE = "Replayed by Tapdance from a scenario file. A replay repeats the steps; it does not restore app data, accounts, network, location or time.";
 
 /**
@@ -189,27 +196,34 @@ function section(r: ProofReport, full: boolean): string[] {
 
 /** The comment for these runs. Too long for GitHub, it loses the steps and details first, then all but a table of the runs. */
 export function renderProofComment(reports: ProofReport[], options: ProofCommentOptions = {}): ProofComment {
-  if (!reports.length) throw new TapdanceError("USAGE", "No run to report", { hint: "Name at least one folder a `tapdance run` wrote." });
+  const missing = options.noResult ?? [];
+  if (!reports.length && !missing.length) throw new TapdanceError("USAGE", "No run to report", { hint: "Name at least one folder a `tapdance run` wrote." });
   const filesUrl = options.filesUrl === undefined ? undefined : httpsUrl(options.filesUrl, "--files-url");
   const runUrl = options.runUrl === undefined ? undefined : httpsUrl(options.runUrl, "--run-url");
   if (options.commit !== undefined && !/^[0-9a-f]{7,40}$/.test(options.commit)) {
     throw new TapdanceError("USAGE", "--commit must be a commit hash: 7 to 40 characters of 0-9 and a-f");
   }
 
-  const verdict = WORST.find((s) => reports.some((r) => r.verdict.status === s))!;
+  const worst = WORST.find((s) => reports.some((r) => r.verdict.status === s));
+  // A run with no result is not a pass: a failure that is known leads, otherwise the comment says that a result is missing.
+  const verdict: VerdictStatus = missing.length && worst !== "fail" ? "unsure" : worst!;
+  const total = reports.length + missing.length;
   const count = (s: VerdictStatus) => reports.filter((r) => r.verdict.status === s).length;
   const top = [
-    ...(reports.length > 1 ? [`${reports.length} scenarios: ${count("fail")} failed · ${count("unsure")} unsure · ${count("pass")} passed`] : []),
+    ...(total > 1
+      ? [`${total} scenarios: ${missing.length ? `${missing.length} no result · ` : ""}${count("fail")} failed · ${count("unsure")} unsure · ${count("pass")} passed`]
+      : []),
     ...(options.commit ? [`commit ${options.commit.slice(0, 12)}`] : []),
   ].join(" · ");
-  const head = [PROOF_COMMENT_MARKER, `## Tapdance proof: ${WORD[verdict]}`, ...(top ? ["", top] : [])];
-  const table = ["", "| Scenario | Verdict | Device | Time |", "| --- | --- | --- | --- |"];
+  const head = [PROOF_COMMENT_MARKER, `## Tapdance proof: ${missing.length && verdict !== "fail" ? NO_RESULT : WORD[verdict]}`, ...(top ? ["", top] : [])];
+  const table = ["", "| Scenario | Verdict | Device | Time |", "| --- | --- | --- | --- |", ...missing.map((name) => `| ${cell(name)} | ${NO_RESULT} | | |`)];
+  const gone = missing.flatMap((name) => ["", `### ${code(name)}: ${NO_RESULT}`, "", NO_RESULT_NOTE]);
   const links = [...(filesUrl ? [`[The runs' files](${filesUrl})`] : []), ...(runUrl ? [`[The workflow run](${runUrl})`] : [])];
   const foot = (cut: boolean) => [...(cut ? ["", CUT_NOTE] : []), ...(links.length ? ["", links.join(" · ")] : []), "", REPLAY_NOTE, ""];
-  const done = (lines: string[], cut: boolean): ProofComment => ({ verdict, body: lines.join("\n"), scenarios: reports.length, cut });
+  const done = (lines: string[], cut: boolean): ProofComment => ({ verdict, body: lines.join("\n"), scenarios: total, noResult: missing.length, cut });
 
   for (const full of [true, false]) {
-    const comment = done([...head, ...(reports.length > 1 ? [...table, ...reports.map(row)] : []), ...reports.flatMap((r) => section(r, full)), ...foot(!full)], !full);
+    const comment = done([...head, ...(total > 1 ? [...table, ...reports.map(row)] : []), ...gone, ...reports.flatMap((r) => section(r, full)), ...foot(!full)], !full);
     if (comment.body.length <= MAX_BODY) return comment;
   }
   // Still too long: the table alone, the worst verdicts first, with the rows that fit.

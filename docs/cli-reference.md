@@ -644,14 +644,17 @@ start (3 when there is no device and nothing to lease).
 
 ```text
 tapdance proof comment <run-folder...> [--files-url <url>] [--run-url <url>] [--commit <sha>] [--out <file>]
-                       [--fail-on <fail|unsure|never>]
+                       [--fail-on <fail|unsure|never>] [--allow-missing]
 ```
 
 Writes the verdict of one or more finished runs as one pull request comment in Markdown: the worst
 verdict of the runs as the heading (FAIL, then UNSURE, then PASS), a table of the runs when there are
 several, and for each run the failed and undecided criteria, the checkpoints, the checks and, folded,
 the steps. Each `<run-folder>` is a folder `tapdance run` wrote (its `--out`) and must hold a
-`report.json`. The command needs no device and no session, and it posts nothing: it prints the
+`report.json`. With `--allow-missing` a folder with no `report.json` (or a folder that is not there)
+is not refused: it is a run with no result, shown by the folder's name as NO RESULT. The comment is
+then never a pass: its heading is NO RESULT, or FAIL when another run failed, and the verdict is
+`unsure` at best. The command needs no device and no session, and it posts nothing: it prints the
 comment, or writes it to `--out <file>` and prints one line.
 
 The reports are read as data, because a report can hold text that came from the code under test.
@@ -668,11 +671,13 @@ URLs. `--commit` is 7 to 40 hex characters and is shown as its first 12.
 The comment's first line is `<!-- tapdance-proof -->`, there once, so a later run can find the comment
 it wrote. A comment over 60,000 characters (GitHub refuses one over 65,536) loses the steps and the
 detail lines first, then everything but the table of the runs, and says that it was shortened. With
-`--json` stdout is `{ verdict, body, scenarios, cut }`, or `{ verdict, scenarios, cut, file }` with
-`--out`. Exit code 0 whatever the verdict, unless `--fail-on` says otherwise: with `--fail-on fail`
-the exit code is 12 when the worst verdict is FAIL, with `--fail-on unsure` also when it is UNSURE
-(the comment is written first; the default is `never`). Exit code 2 for a folder without a readable
-report or a refused option. The GitHub actions that use this command are in
+`--json` stdout is `{ verdict, body, scenarios, noResult, cut }`, or
+`{ verdict, scenarios, noResult, cut, file }` with `--out`; `scenarios` counts all the runs and
+`noResult` those with no report. Exit code 0 whatever the verdict, unless `--fail-on` says otherwise: with `--fail-on fail`
+the exit code is 12 when the worst verdict is FAIL or a run has no result, with `--fail-on unsure`
+also when it is UNSURE (the comment is written first; the default is `never`). Exit code 2 for a
+folder without a readable report (without `--allow-missing`: also for one with no report) or a
+refused option. The GitHub actions that use this command are in
 [proof on a pull request](guides/pull-request-proof.md).
 
 ## People
@@ -2445,6 +2450,9 @@ Options:
   --fail-on <verdict>  exit with code 12 when the worst verdict is this bad:
                        `fail`, `unsure` (unsure or fail) or `never` (default:
                        "never")
+  --allow-missing      show a run folder that has no report.json as `no result`
+                       instead of refusing it. The comment is then never a pass,
+                       and `--fail-on fail` exits with code 12 too
   -h, --help           display help for command
 ```
 

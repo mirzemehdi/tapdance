@@ -378,7 +378,7 @@ describe("tapdance CLI (built)", () => {
     const file = join(dir, "comment.md");
     const written = tapdance(["--json", ...args, "--out", file]);
     expect(written.code).toBe(0);
-    expect(JSON.parse(written.stdout)).toEqual({ verdict: "fail", scenarios: 2, cut: false, file });
+    expect(JSON.parse(written.stdout)).toEqual({ verdict: "fail", scenarios: 2, noResult: 0, cut: false, file });
     expect(readFileSync(file, "utf8").trimEnd()).toBe(printed.stdout.trimEnd());
     expect(printed.stdout).toContain("token=abcde`");
     expect(JSON.parse(tapdance(["--json", ...args]).stdout).body).toBe(readFileSync(file, "utf8"));
@@ -397,6 +397,15 @@ describe("tapdance CLI (built)", () => {
     expect([exit("fail", a, undecided), exit("unsure", a, undecided), exit("unsure", a)]).toEqual([0, 12, 0]);
     expect(readFileSync(join(dir, "fail.md"), "utf8")).toContain("## Tapdance proof: UNSURE");
     expect(exit("sometimes", a)).toBe(2);
+    // --allow-missing: a folder with no report is a run with no result. The comment is written, and it is never a pass.
+    mkdirSync(join(dir, "empty"));
+    const gone = join(dir, "gone.md");
+    const missing = (...more: string[]) => tapdance(["--json", "proof", "comment", a, join(dir, "empty"), "--allow-missing", "--out", gone, ...more]);
+    expect(JSON.parse(missing().stdout)).toEqual({ verdict: "unsure", scenarios: 2, noResult: 1, cut: false, file: gone });
+    expect(readFileSync(gone, "utf8")).toContain("## Tapdance proof: NO RESULT");
+    expect(readFileSync(gone, "utf8")).toContain("| `empty` | NO RESULT |");
+    expect([missing().code, missing("--fail-on", "fail").code, missing("--fail-on", "unsure").code]).toEqual([0, 12, 12]);
+    expect(tapdance(["proof", "comment", join(dir, "bad"), "--allow-missing"]).code).toBe(2);
     writeFileSync(join(dir, "bad", "report.json"), `{"scenario":"${"x".repeat(2_000_001)}"}`);
     expect(JSON.parse(tapdance(["--json", "proof", "comment", join(dir, "bad")]).stdout).error.message).toContain("over 2 MB");
   });
