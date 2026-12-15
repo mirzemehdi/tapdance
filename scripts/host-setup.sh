@@ -102,7 +102,8 @@
 #                        It also turns on share links (allow.shareLinks in the guard's policy.json), which
 #                        `tapdance view --share` needs. A policy.json that already sets that switch, on
 #                        or off, is left as it is.
-#                        Not yet run on a real machine
+#                        Ran as the setup of a Tapdance Cloud machine at tag v0.4.0
+#                        (docs/testing/evidence/2026-12-10-tapdance-cloud-real-run.md).
 #
 # Settings: TAPDANCE_REPO (git URL; an SSH URL works for a private repository), TAPDANCE_REF (main),
 # TAPDANCE_SOURCE_DIR (~/tapdance), ANDROID_API (34), ANDROID_TAG (google_apis; --play-store sets

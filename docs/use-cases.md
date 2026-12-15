@@ -315,7 +315,7 @@ steps:
 contents, in an evidence folder.
 
 **Limits:** `tapdance run` has passed on a real iPhone simulator and Android emulator; the MCP tool
-`run_scenario` is tested with fakes only, so ask the agent to use `tapdance run`. Scenario files have no
+`run_scenario` has run in one agent's session on an Android emulator, and not on iOS. Scenario files have no
 variables: a test password in the file is committed with it, so use a test-only account. Running
 scenarios on a CI runner has not been tried. [Scenarios](scenarios.md) has the full format.
 

@@ -143,7 +143,8 @@ Change them **in the same change** as the code:
   **Not** proven yet: a gateway with a joined worker across two machines (it has run
   on one Mac only), MacStadium and AWS EC2 Mac, the Android CLI on a remote host,
   an iOS install from CI on a Mac host, a host build through a deploy key, the full device loop over
-  Streamable HTTP MCP, and a real agent (Claude Code, Codex, Cursor) as the MCP client; say so
+  Streamable HTTP MCP, Codex or Cursor as the MCP client, and any agent as the MCP client on iOS
+  (Claude Code has been the client once, on an Android emulator); say so
   wherever you describe them.
 - Credit upstream projects with links when you describe or follow their behaviour, and update
   `NOTICE.md` when you add a dependency or external tool.

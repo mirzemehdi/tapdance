@@ -319,8 +319,10 @@ claude mcp add tapdance -- tapdance mcp
 Codex and Cursor are in [agent setup](agents.md); the tools and the recommended workflow are in
 [mcp.md](mcp.md).
 
-Proven: the MCP server with a scripted MCP client on a real iOS simulator and on Android emulators.
-Not run: from inside Claude Code, Codex or Cursor themselves.
+Proven: the MCP server with a scripted MCP client on a real iOS simulator and on Android emulators,
+and from inside Claude Code once, on an Android emulator
+([evidence](testing/evidence/2026-12-15-telegram-vps-agent-run.md)). Not run: from inside Codex or Cursor,
+or from inside any agent on iOS.
 
 ## Check it worked
 

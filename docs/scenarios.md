@@ -260,7 +260,7 @@ Every file is also recorded in the session's artifact manifest, so `tapdance art
   "leased": true,
   "released": true,
   "leaseMs": 3100,
-  "environment": { "tapdance": "0.1.0", "node": "v22.13.0", "host": "darwin 25.5.0", "git": { "commit": "…", "branch": "main" } },
+  "environment": { "tapdance": "0.8.0", "node": "v22.13.0", "host": "darwin 25.5.0", "git": { "commit": "…", "branch": "main" } },
   "summary": { "passed": 6, "failed": 1, "skipped": 1 },
   "steps": [
     { "index": 7, "name": "expect_visible text \"Welcome, ada@example.com\"", "action": "expect_visible", "status": "fail", "durationMs": 10040,

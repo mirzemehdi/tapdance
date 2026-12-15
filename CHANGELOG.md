@@ -28,6 +28,14 @@ file means the code exists, not that it has been tested on every platform.
 - The description of MCP `run_scenario` says that a `wait_for` step whose text does not appear in
   time fails. `docs/mcp.md` says the same of the session's scenario file, and not to add `app.path`
   to it.
+- Descriptions that had fallen behind: MCP `get_test_artifacts` names the session's scenario file, the
+  `ref` argument of the MCP tools names a reply's `changes` as a second source of refs, and
+  `tapdance device setting --app` no longer mentions a locale.
+
+### Removed
+
+- Two functions of `tapdance machine` that nothing called (`gcpShape`, `scalewayStock`). No command
+  or output changes.
 
 ## [0.8.0] - 2026-12-15
 

@@ -32,10 +32,6 @@ const N2_SHAPES: Record<string, [number, number]> = {
   "n2-standard-16": [16, 64],
 };
 
-export function gcpShape(machineType: string): [number, number] | undefined {
-  return N2_SHAPES[machineType];
-}
-
 /** USD per hour while the VM runs (vCPU, memory, external IP), without the disk. */
 export function gcpRunningHourly(machineType: string): number | undefined {
   const shape = N2_SHAPES[machineType];
