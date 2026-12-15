@@ -6,8 +6,8 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 
 > Not run: this workflow and its two actions have not run on GitHub yet. Their files are checked as
 > text by unit tests (permissions, pinned actions, the commands and flags they call), and
-> `tapdance proof comment`, which writes the comment, is unit-tested. The tag in the example,
-> `v0.8.0`, is the current release and does not hold the actions: they come with the next release.
+> `tapdance proof comment`, which writes the comment, is unit-tested. The actions are in
+> release 0.9.0 and later: the tag in the example, `v0.9.0`, is the first that holds them.
 > Not built: pictures or video in the comment, a comparison with the base branch, a run asked for by a
 > comment.
 
@@ -72,7 +72,7 @@ jobs:
       # Build the app your scenarios install (their `app.path`) here. For example:
       # - run: ./gradlew assembleDebug
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.8.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.9.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -89,7 +89,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/comment@v0.8.0
+      - uses: mirzemehdi/tapdance/actions/comment@v0.9.0
 
   # Says why nothing ran for a pull request from a fork.
   fork:

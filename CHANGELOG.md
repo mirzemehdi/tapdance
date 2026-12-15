@@ -10,6 +10,8 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-15
+
 ### Added
 
 - `tapdance proof comment <run-folder>...`: the verdict of one or more scenario runs as one pull
