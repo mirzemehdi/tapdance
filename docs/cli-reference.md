@@ -1797,7 +1797,7 @@ portrait|landscape|landscape-left|landscape-right|portrait-upside-down;
 browser-first-run off. The iOS simulator's clock is the Mac's and cannot be set
 
 Options:
-  --app <appId>              the app a permission or locale applies to
+  --app <appId>              the app a permission applies to
   --permission <permission>  for `setting permission <grant|deny|reset>`:
                              camera, microphone, photos, notifications,
                              location…

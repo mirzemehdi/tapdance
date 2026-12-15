@@ -181,18 +181,6 @@ export async function pickScalewayOffer(io: MachineIo, want: { type?: string; zo
   return { type: pick.name, zone: pick.zone, ...(want.type ? {} : { note: `cheapest Mac mini in stock: ${pick.name} in ${pick.zone} (${pick.stock})` }) };
 }
 
-/** Server-type stock, when Scaleway reports it (field names vary; undefined when unknown). */
-export async function scalewayStock(io: MachineIo, type: string, zone: string): Promise<string | undefined> {
-  const r = await io.exec("scw", ["apple-silicon", "server-type", "list", `zone=${zone}`, "-o", "json"], { timeoutMs: 60_000 });
-  if (r.code !== 0) return undefined;
-  try {
-    const types = JSON.parse(r.stdout) as Array<{ name?: string; stock?: string }>;
-    return types.find((t) => t.name === type)?.stock;
-  } catch {
-    return undefined;
-  }
-}
-
 /** A user name ssh may be given: what Scaleway's API reports is checked, never trusted. */
 const SSH_USER = /^[a-z_][a-z0-9_-]{0,31}$/;
 

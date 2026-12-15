@@ -219,8 +219,9 @@ A hosted Tapdance Cloud ([PRODUCT.md](../PRODUCT.md) M-04) is not planned in thi
 side exists for Android (`tapdance login`, `provider: "cloud"`, see [cloud.md](cloud.md)): leases still
 go through the worker guard on a host. It ran once against a real machine with the service's code
 running locally ([evidence](testing/evidence/2026-12-10-tapdance-cloud-real-run.md)) and against the
-deployed service in four recorded sessions ([STATUS.md](../STATUS.md) M-08; the fourth:
-[evidence](testing/evidence/2026-12-13-proof-broken-builds.md)).
+deployed service in five recorded sessions ([STATUS.md](../STATUS.md) M-08; the fourth:
+[evidence](testing/evidence/2026-12-13-proof-broken-builds.md); the fifth:
+[evidence](testing/evidence/2026-12-15-telegram-vps-agent-run.md)).
 
 ### 5.1 · Bring your own cloud, self-run
 

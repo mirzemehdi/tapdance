@@ -16,7 +16,7 @@ const platform = z.enum(["android", "ios"]);
 const targetShape = {
   text: z.string().min(1).max(500).optional().describe("Visible text or accessibility label to match exactly, e.g. \"Sign in\"."),
   id: z.string().min(1).max(500).optional().describe("Accessibility identifier / Android resource id."),
-  ref: z.string().regex(/^@?e\d+(~s\d+)?$/).optional().describe("Element ref from the latest inspect_screen, e.g. \"@e7\". Refs go stale after the screen changes."),
+  ref: z.string().regex(/^@?e\d+(~s\d+)?$/).optional().describe("Element ref from the latest inspect_screen or a reply's changes, e.g. \"@e7\". Refs go stale after the screen changes."),
   selector: z.string().min(1).max(1000).optional().describe("Advanced: agent-device selector such as role=\"button\" label=\"Next\". Alternatives with ||."),
   x: z.number().nonnegative().optional().describe("Fallback: x in screen points (from inspect_screen rects). Needs y."),
   y: z.number().nonnegative().optional().describe("Fallback: y in screen points. Needs x."),
@@ -897,7 +897,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "get_test_artifacts",
     title: "List artifacts",
-    description: "Screenshots, recordings and logs captured in this session, with their paths on this machine.",
+    description: "Screenshots, recordings and logs captured in this session and the session's scenario file, with their paths on this machine.",
     input: z.object({}).strict(),
     annotations: { readOnlyHint: true },
     run: async (t) => json({ artifacts: await t.listArtifacts() }),

@@ -29,7 +29,8 @@ import { leaseCommand, type Tapdance } from "./tapdance.js";
 /**
  * Scenario files: a saved flow of device steps that `tapdance run` (and the SDK's `runScenario`)
  * replays on the session's leased device, step by step, through the Tapdance class only. Step names
- * and argument names are the MCP tool names and arguments, so a flow an agent ran can be saved as is.
+ * are MCP tool names and a step takes a subset of that tool's arguments, so a flow an agent ran can be
+ * saved with few changes (`scenarioFromToolCalls` makes them).
  * Replay is not perfect: it repeats the steps, it does not restore the device, the app's data, the
  * network or the time the original run saw.
  */
