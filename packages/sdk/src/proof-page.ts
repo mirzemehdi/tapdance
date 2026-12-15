@@ -133,7 +133,8 @@ function counts(report: ScenarioReport): { failed: number; unsure: number; passe
 }
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
-const osName = (report: ScenarioReport) => (report.device.platform === "ios" ? "iOS" : "Android");
+/** Android's version in a report is its API level: "Android API 34", not "Android 34". */
+const osName = (report: ScenarioReport) => (report.device.platform === "ios" ? "iOS" : "Android API");
 const gitLine = (report: ScenarioReport) => {
   const git = report.environment.git;
   return git ? `git ${git.commit.slice(0, 12)}${git.branch ? ` (${git.branch})` : ""}` : undefined;
@@ -440,7 +441,7 @@ const SCRIPT = `(function () {
     video.addEventListener("error", function () {
       var note = document.createElement("p");
       note.className = "missing";
-      note.textContent = video.getAttribute("data-file") + " is not beside this page. The steps still list what ran.";
+      note.textContent = video.getAttribute("data-file") + " is not beside this page. Put that file in the folder of this page to play it. The steps still list what ran.";
       video.parentNode.replaceChild(note, video);
     });
   });

@@ -712,6 +712,8 @@ describe("scenario files (FakeProvider)", () => {
       const html = await readFile(first.proofPath, "utf8");
       expect(html).toContain("<title>PASS: Proof</title>");
       expect(html).toContain("signed in");
+      // Android's version is its API level, and the page says so.
+      expect(html).toContain(`${first.device.model}, Android API ${first.device.osVersion}`);
       for (const check of first.checks) expect(html).toContain(check.id);
       const targets = targetsOf(html);
       expect(targets.length).toBeGreaterThan(0);
@@ -719,6 +721,7 @@ describe("scenario files (FakeProvider)", () => {
       expect(html).not.toMatch(/https?:\/\//);
       const md = await readFile(first.proofMarkdownPath, "utf8");
       expect(md).toMatch(/^## Proof: PASS$/m);
+      expect(md).toContain(`(Android API ${first.device.osVersion})`);
       expect(md).toContain("[proof.html](proof.html)");
       expect(md).toMatch(/\| signed in \| .*\[step-02-checkpoint\.png\]\(step-02-checkpoint\.png\)/);
       expect((await t.artifacts.list(t.sessionId)).filter((a) => a.path === first.proofPath || a.path === first.proofMarkdownPath).length).toBe(2);
@@ -761,6 +764,8 @@ describe("scenario files (FakeProvider)", () => {
       expect(report.steps[2]!.recordingOffsetMs).toBeGreaterThanOrEqual(30);
       const html = await readFile(report.proofPath, "utf8");
       expect(html).toMatch(/<video[^>]* src="recording\.mp4"/);
+      // A page sent without its recording says which file to put beside it.
+      expect(html).toContain("Put that file in the folder of this page to play it.");
       expect([...html.matchAll(/data-seek="(\d+)"/g)].length).toBe(3);
       expect(html).toContain("&lt;b&gt;rec&lt;/b&gt;");
       expect(html).not.toContain("<b>rec</b>");

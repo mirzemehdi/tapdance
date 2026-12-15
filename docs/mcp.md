@@ -418,7 +418,10 @@ What the file is not:
 - It holds the actions, not the state they started from. A replay does not clear the app's data, sign
   out or restart the app unless the session did; add `clear_app_data` or `relaunch` where the flow
   needs a fresh start.
-- It adds no waits. Only the session's own `wait_for` calls are steps.
+- It adds no waits. Only the session's own `wait_for` calls are steps. A `wait_for` step whose text
+  does not appear in time fails the step, and so the run: it needs no `expect_visible` after it.
+- It installs the app with its own `install_app` step. Do not add `app.path` as well: the app would
+  be installed twice. To keep the file in the project, change the step's path.
 - It is one file for the whole session. A session that releases its device and leases another has the
   actions of both in the file, under the device it leased last.
 - A ref that came from a reply's `changes`, not from `inspect_screen`, stays a ref and will not
@@ -426,7 +429,10 @@ What the file is not:
 - Typed text is written as it was typed, a password included. Take out what is secret before you
   keep or share the file.
 
-Tested with a fake device only; no recorded session has been replayed on a real device yet
+Run once on a real device: an agent's session on a Tapdance Cloud Android emulator, where the agent
+moved the file into its project, changed it and replayed it with a PASS on the first try
+([evidence](testing/evidence/2026-12-15-telegram-vps-agent-run.md), which has the file as the server
+wrote it). Not run: a replay of the file as written, from the artifacts folder, and a session on iOS
 ([STATUS](../STATUS.md) Y-23).
 
 A reply with `screenChanged`, or without `changes`, may mean a new screen: inspect again rather than

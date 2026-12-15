@@ -165,6 +165,25 @@ describe("Tapdance session scoping", () => {
       expect(result.stillOnScreen).toEqual([`${now} [button] "Sign in"`, "@e1~s4 [button]"]);
     });
 
+    it("pins the refs of a fill's change list to a read after it: the fill's read-back of the field made them stale", async () => {
+      const { t, provider, state } = await counting();
+      // As on a device: a fill with a target lists the changes, then reads the field back (a new snapshot).
+      provider.typeText = async (handle) => {
+        const listed = `@e1~s${state.generation}`;
+        await provider.inspect(handle, { interactiveOnly: false });
+        return { ok: true, message: "Filled", changes: [`= ${listed} [button] "Sign in"`, '- @e3 [text] "Old"'] };
+      };
+      const reads = state.generation;
+      const result = await t.typeText("ada@example.com", { kind: "text", text: "Email" });
+      // One read by the fill, one of the interactive tree to pin its list to.
+      expect(state).toEqual({ generation: reads + 2, wholeTree: false });
+      expect(result.changes).toEqual([`= @e1~s${state.generation} [button] "Sign in"`, '- @e3 [text] "Old"']);
+      // Typing without a target reads nothing back and lists no refs: no read is added.
+      provider.typeText = async () => ({ ok: true, message: "Typed 1 characters" });
+      await t.typeText("x");
+      expect(state.generation).toBe(reads + 2);
+    });
+
     it("leaves a line's ref alone when the last read has several elements with that role and label", async () => {
       const { t, provider, state } = await counting();
       const button = (ref: string, label: string) => ({ ref, role: "button", label });

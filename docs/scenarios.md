@@ -12,7 +12,7 @@ failed step.
 > a Tapdance Cloud Android emulator, where the checks, `--out`, `--baseline` and the proof page also
 > ran for the first time ([evidence](testing/evidence/2026-12-13-proof-broken-builds.md)); the iOS file
 > passed in that form, with one more step, on an iPhone 16 simulator
-> ([evidence](testing/evidence/2026-12-14-proof-broken-builds-ios.md)). MCP `run_scenario` has run only against FakeProvider. Unit tests:
+> ([evidence](testing/evidence/2026-12-14-proof-broken-builds-ios.md)). MCP `run_scenario` ran on a real device for the first time on 2026-12-15, three times in one agent's session on an Android emulator ([evidence](testing/evidence/2026-12-15-telegram-vps-agent-run.md)). Unit tests:
 > `packages/sdk/src/scenario.test.ts`.
 
 Every step goes through the same Tapdance calls as `tapdance ui …` and the MCP tools. It does not use
@@ -500,5 +500,6 @@ taps on a `ref`, `execute_tool` calls, a tool argument that a step does not take
 call that cannot be a step at all (`install_app` from a CI build has no path; it is left out), and a
 `wait_for` longer than a step allows (cut to 30 s). `stringifyScenario(scenario)` writes a scenario as
 the YAML of a scenario file. The MCP server calls both after each tool call and keeps the result as
-`session.scenario.yaml`: see [the session as a scenario](mcp.md#the-session-as-a-scenario). Tested
-with a fake device only ([STATUS](../STATUS.md) Y-23).
+`session.scenario.yaml`: see [the session as a scenario](mcp.md#the-session-as-a-scenario). Run once
+on a real device, in an agent's session on an Android emulator
+([evidence](testing/evidence/2026-12-15-telegram-vps-agent-run.md); [STATUS](../STATUS.md) Y-23).
