@@ -13,6 +13,7 @@ export {
   STEP_ACTIONS,
   validateScenario,
   parseScenario,
+  stringifyScenario,
   loadScenario,
   runScenario,
   describeStep,

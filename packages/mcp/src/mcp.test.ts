@@ -1,13 +1,13 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Tapdance, TapdanceError, type LeaseHandle, type LeaseRequest } from "@tapdance/sdk";
+import { Tapdance, TapdanceError, parseScenario, type LeaseHandle, type LeaseRequest } from "@tapdance/sdk";
 import { FakeProvider } from "@tapdance/sdk/testing";
 import { createServer } from "node:http";
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
 import { SERVER_INSTRUCTIONS, SERVER_VERSION, TOOLS, createMcpServer, createProgressRouter, runHttp, startRenewal } from "./index.js";
 
@@ -144,7 +144,7 @@ describe("MCP tool surface", () => {
 
   it("the instructions say how a session ends in a proof (text only, no device)", () => {
     // What an agent needs for a run that is not UNSURE, and what to report from it.
-    for (const word of ["run_scenario", "app.id", "checkpoint", "text or id", "before release_device", "proofPath"]) {
+    for (const word of ["run_scenario", "app.id", "checkpoint", "text or id", "before release_device", "proofPath", "session.scenario.yaml"]) {
       expect(SERVER_INSTRUCTIONS, word).toContain(word);
     }
   });
@@ -246,11 +246,84 @@ describe("MCP agent flow", () => {
     expect(provider.calls.find((c) => c.method === "tap")?.args[0]).toEqual({ kind: "ref", ref: "e1" });
     const shot = await call("take_screenshot", { note: "after tap" });
     expect(shot.content.some((c) => c.type === "image")).toBe(true);
-    expect((await call("get_test_artifacts")).json).toMatchObject({ artifacts: [{ kind: "screenshot", note: "after tap" }] });
+    // The first entry is the session's actions as a scenario, there since launch_app.
+    expect((await call("get_test_artifacts")).json).toMatchObject({ artifacts: [{ kind: "other", path: expect.stringMatching(/session\.scenario\.yaml$/) }, { kind: "screenshot", note: "after tap" }] });
     expect((await call("wait_for", { text: "Welcome" })).json).toMatchObject({ found: true });
     expect((await call("handle_alert", { action: "get" })).json).toMatchObject({ present: true, buttons: ["Allow", "Don't Allow"] });
     expect((await call("lease_device", { platform: "android" })).json).toMatchObject({ reused: true });
     expect((await call("release_device")).json).toMatchObject({ released: true });
+  });
+
+  // MOCKED (FakeProvider): that the server writes down what the session did, in a form run_scenario takes back.
+  // It does not prove that the replay drives a real app the same way.
+  it("keeps the session's actions as session.scenario.yaml, with refs written as id or text, and run_scenario replays the file", async () => {
+    const provider = new FakeProvider();
+    provider.screen = {
+      ...provider.screen,
+      elements: [
+        { ref: "@e1", role: "button", label: "Sign in" },
+        { ref: "@e2", role: "text-field", label: "Email", identifier: "email_field" },
+        { ref: "@e3", role: "button", label: "Next" },
+        { ref: "@e4", role: "button", label: "Next" },
+      ],
+    };
+    const { call, tapdance } = await connect(provider);
+    const file = join(tapdance.artifacts.sessionDir(tapdance.sessionId), "session.scenario.yaml");
+    await call("lease_device", { platform: "android", device: "Pixel 8" });
+    await call("inspect_screen");
+    // Leasing and reading are not steps: there is nothing to replay yet, so there is no file.
+    expect(existsSync(file)).toBe(false);
+    expect((await call("install_app", { path: "./build/App.app" })).isError).not.toBe(true);
+    expect(existsSync(file)).toBe(true);
+    await call("launch_app", { app_id: "com.example.app" });
+    await call("inspect_screen");
+    // The tap's reply names a new @e2 in its changes: from here @e2 is that element, not the one inspected.
+    await call("tap", { ref: "@e1" });
+    await call("type_text", { text: "first", into_ref: "@e2" });
+    await call("inspect_screen");
+    await call("type_text", { text: "ada@example.com", into_ref: "e2" });
+    // Two elements are labelled "Next": neither text nor id names this one, so the ref stays, with a note.
+    await call("tap", { ref: "@e4" });
+    provider.failNext("tap", new Error("the device went away"));
+    expect((await call("tap", { text: "Nope" })).isError).toBe(true);
+    await call("wait_for", { text: "Welcome" });
+    await call("take_screenshot", { note: "signed in" });
+
+    const source = readFileSync(file, "utf8");
+    const scenario = parseScenario(source);
+    expect(scenario).toMatchObject({ device: { platform: "android", device: "Pixel 8" }, app: { id: "com.example.app" } });
+    expect(scenario.steps.map((s) => ({ [s.action]: s.args }))).toEqual([
+      // The whole path: a replay reads a relative one from the folder of the file, which is not the project.
+      { install_app: { path: resolve("./build/App.app") } },
+      { launch_app: { app_id: "com.example.app" } },
+      { tap: { text: "Sign in" } },
+      { type_text: { text: "first", into_ref: "@e2" } },
+      { type_text: { text: "ada@example.com", into_id: "email_field" } },
+      { tap: { ref: "@e4" } },
+      { wait_for: { text: "Welcome" } },
+      { checkpoint: { name: "signed in" } },
+    ]);
+    // What will not replay as it happened is said in the file itself, as comments.
+    expect(source).toMatch(/^# .*targets a ref \(@e4\)/m);
+    expect(source).toMatch(/^# .*\(tap\) failed/m);
+    expect((await call("get_test_artifacts")).json).toMatchObject({ artifacts: expect.arrayContaining([expect.objectContaining({ kind: "other", path: file })]) });
+
+    // The file is inside the artifacts folder of the project; the test's project is a temp folder, hence the root.
+    const roots = process.env["TAPDANCE_ALLOWED_ROOTS"];
+    process.env["TAPDANCE_ALLOWED_ROOTS"] = realpathSync(tapdance.artifacts.root);
+    try {
+      provider.calls.length = 0;
+      const replay = await call("run_scenario", { path: file });
+      expect(replay.isError).not.toBe(true);
+      expect((replay.json["steps"] as Array<{ status: string }>).map((s) => s.status)).toEqual(["pass", "pass", "pass", "pass", "pass", "pass", "pass", "pass"]);
+      expect(provider.calls.filter((c) => c.method === "tap").map((c) => c.args[0])).toEqual([{ kind: "text", text: "Sign in" }, { kind: "ref", ref: "e4" }]);
+      expect(provider.calls.filter((c) => c.method === "installApp").map((c) => c.args[0])).toEqual([resolve("./build/App.app")]);
+    } finally {
+      if (roots === undefined) delete process.env["TAPDANCE_ALLOWED_ROOTS"];
+      else process.env["TAPDANCE_ALLOWED_ROOTS"] = roots;
+    }
+    // The replay is not an action of the session: the file still holds the eight steps.
+    expect(parseScenario(readFileSync(file, "utf8")).steps).toHaveLength(8);
   });
 
   // MOCKED (FakeProvider): the reply's text, not a real screen.

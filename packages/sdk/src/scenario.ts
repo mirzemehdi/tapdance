@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { platform as osPlatform, release as osRelease } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { parse as parseYaml } from "yaml";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { z } from "zod";
 import {
   TapdanceError,
@@ -229,6 +229,11 @@ export function parseScenario(source: string, options: { filename?: string } = {
     throw new TapdanceError("USAGE", `Cannot read ${label}: ${(error as Error).message.split("\n")[0]}`, { hint: "Scenario files are YAML (.yaml, .yml) or JSON (.json)." });
   }
   return validateScenario(value, label);
+}
+
+/** Writes a scenario in the shape of a scenario file (one key per step, its options beside it), as YAML that parseScenario reads back. */
+export function stringifyScenario(scenario: Scenario): string {
+  return stringifyYaml({ ...scenario, steps: scenario.steps.map(({ action, args, ...options }) => ({ [action]: args, ...options })) });
 }
 
 export async function loadScenario(path: string): Promise<Scenario> {
@@ -871,6 +876,14 @@ export function scenarioFromToolCalls(calls: RecordedToolCall[], options: { name
       checkpoint(note || `screen-${checkpoints.size + 1}`);
       continue;
     }
+    // install_app's launch is a relaunch once the app is installed: on replay, a launch_app step of its own.
+    const launch = call.tool === "install_app" && typeof args["launch"] === "string" ? args["launch"] : undefined;
+    const relaunch = (): void => {
+      if (launch === undefined) return;
+      appId ??= launch;
+      steps.push({ launch_app: { app_id: launch, relaunch: true } });
+    };
+    if (launch !== undefined) delete args["launch"];
     // A step takes a subset of its tool's arguments; one more would make the whole scenario invalid.
     const allowed = Object.keys((STEP_ARGS[call.tool as StepAction] as z.ZodObject<z.ZodRawShape>).shape);
     for (const key of Object.keys(args).filter((k) => !allowed.includes(k))) {
@@ -882,11 +895,19 @@ export function scenarioFromToolCalls(calls: RecordedToolCall[], options: { name
       notes.push(`Step ${steps.length + 1} (wait_for): a step waits 30000 ms at most; ${args["timeout_ms"]} ms was cut to that.`);
       args["timeout_ms"] = 30_000;
     }
+    // A tool takes calls its step does not (install_app from a CI build has no path): one such call must not cost the rest.
+    const asStep = StepSchema.safeParse({ [call.tool]: args });
+    if (!asStep.success) {
+      notes.push(`Call ${i + 1} (${call.tool}) cannot be written as a step (${asStep.error.issues[0]?.message ?? "invalid"}) and was left out.`);
+      relaunch();
+      continue;
+    }
     if (call.tool === "launch_app" && appId === undefined && typeof args["app_id"] === "string") appId = args["app_id"];
     if ((call.tool === "tap" && args["ref"] !== undefined) || (call.tool === "type_text" && args["into_ref"] !== undefined)) {
       notes.push(`Step ${steps.length + 1} (${call.tool}) targets a ref (${String(args["ref"] ?? args["into_ref"])}), which belongs to one screen and will not match on replay; change it to text or id.`);
     }
     steps.push({ [call.tool]: args });
+    relaunch();
   }
   if (steps.length === 0) {
     throw new TapdanceError("USAGE", "None of these tool calls is a step that can be replayed", { hint: "Record device actions such as launch_app, tap, type_text and wait_for." });
