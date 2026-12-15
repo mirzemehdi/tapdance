@@ -467,13 +467,22 @@ checkpoints, the checks and the steps. Paste it into a pull request, or commit t
 link it. Its file links are relative, so they open where the folder is: in a repository that holds the
 folder, not in a comment on its own.
 
+For a comment on a pull request there is `tapdance proof comment`: it writes one comment for one or
+more run folders, with no relative links. It reads each `report.json` as data, so text from a report
+(a step's name, an error message) is shown as code and cannot add a link, a mention or markup to the
+comment. That matters when the run executed code from the pull request. `--files-url` adds a link to
+where the folders can be downloaded, a CI artifact for example
+([reference](cli-reference.md#proof-comment)).
+
 ```bash
 tapdance run signin.scenario.yaml --out runs/after --baseline runs/before
 open runs/after/proof.html          # macOS; any browser opens the file
-gh pr comment --body-file runs/after/proof.md
+tapdance proof comment runs/after --out comment.md
+gh pr comment --body-file comment.md
 ```
 
-Not built: a link that serves the page to someone without the folder, and posting it for you.
+Not built: a link that serves the page to someone without the folder, posting the comment for you,
+and pictures or video in the comment.
 
 ## From the SDK
 
