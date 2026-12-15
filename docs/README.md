@@ -47,6 +47,7 @@ fits.
 | [Host builds](guides/host-builds.md) | Let the host build your app from git, so an agent without Xcode can test iOS. |
 | [Private repositories](guides/private-repositories.md) | Give the host read access to a private repository for host builds. |
 | [Build in CI, test with Tapdance](guides/ci-builds.md) | Install the app your CI built; Xcode Cloud and `asc`. |
+| [Proof on a pull request](guides/pull-request-proof.md) | A GitHub Actions workflow that runs your scenarios on a pull request and posts the verdict as one comment. Not run on GitHub yet. |
 | [Testing in-app purchases](guides/purchase-testing.md) | StoreKit and Play Billing tests, with a person in the loop. |
 | [Scenarios](scenarios.md) | Replay saved steps with `tapdance run` and get PASS, FAIL or UNSURE. |
 | [Browser viewer](deployment/browser-access.md) | Watch the device live, take over, hand back. |

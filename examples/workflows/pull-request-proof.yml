@@ -1,0 +1,57 @@
+name: Tapdance proof
+
+on:
+  pull_request:
+
+# No job gets a permission it does not name.
+permissions: {}
+
+concurrency:
+  group: tapdance-proof-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # Runs the pull request's code: builds the app and replays the scenarios on a device.
+  # It can read the repository and nothing else. Pull requests that get no secrets are skipped:
+  # a fork's and Dependabot's.
+  verify:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Build the app your scenarios install (their `app.path`) here. For example:
+      # - run: ./gradlew assembleDebug
+
+      - uses: mirzemehdi/tapdance/actions/verify@v0.8.0
+        with:
+          scenarios: |
+            scenarios/signin.scenario.yaml
+        env:
+          TAPDANCE_PROVIDER: cloud
+          TAPDANCE_API_KEY: ${{ secrets.TAPDANCE_API_KEY }}
+
+  # Runs none of the pull request's code: reads the runs' reports as data and posts one comment.
+  comment:
+    needs: verify
+    if: ${{ !cancelled() && needs.verify.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: mirzemehdi/tapdance/actions/comment@v0.8.0
+
+  # Says why nothing ran for a pull request from a fork.
+  fork:
+    if: github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "Tapdance proof did not run: this pull request comes from a fork, and a fork's code is not run by this workflow." >> "$GITHUB_STEP_SUMMARY"

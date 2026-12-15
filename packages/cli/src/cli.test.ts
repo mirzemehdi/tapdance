@@ -390,6 +390,13 @@ describe("tapdance CLI (built)", () => {
     expect(bad.code).toBe(2);
     expect(JSON.parse(bad.stdout).error).toMatchObject({ code: "USAGE", message: expect.stringContaining("verdict.status") });
     expect(tapdance(["proof", "comment", a, "--run-url", "http://example.com"]).code).toBe(2);
+    // --fail-on turns the worst verdict into the exit code, after the comment is written.
+    const undecided = folder("settings", "unsure", "No app named");
+    const exit = (failOn: string, ...folders: string[]) => tapdance(["proof", "comment", ...folders, "--fail-on", failOn, "--out", join(dir, `${failOn}.md`)]).code;
+    expect([exit("fail", a, b), exit("unsure", a, b), exit("never", a, b)]).toEqual([12, 12, 0]);
+    expect([exit("fail", a, undecided), exit("unsure", a, undecided), exit("unsure", a)]).toEqual([0, 12, 0]);
+    expect(readFileSync(join(dir, "fail.md"), "utf8")).toContain("## Tapdance proof: UNSURE");
+    expect(exit("sometimes", a)).toBe(2);
     writeFileSync(join(dir, "bad", "report.json"), `{"scenario":"${"x".repeat(2_000_001)}"}`);
     expect(JSON.parse(tapdance(["--json", "proof", "comment", join(dir, "bad")]).stdout).error.message).toContain("over 2 MB");
   });

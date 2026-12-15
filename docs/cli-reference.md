@@ -644,6 +644,7 @@ start (3 when there is no device and nothing to lease).
 
 ```text
 tapdance proof comment <run-folder...> [--files-url <url>] [--run-url <url>] [--commit <sha>] [--out <file>]
+                       [--fail-on <fail|unsure|never>]
 ```
 
 Writes the verdict of one or more finished runs as one pull request comment in Markdown: the worst
@@ -668,8 +669,11 @@ The comment's first line is `<!-- tapdance-proof -->`, there once, so a later ru
 it wrote. A comment over 60,000 characters (GitHub refuses one over 65,536) loses the steps and the
 detail lines first, then everything but the table of the runs, and says that it was shortened. With
 `--json` stdout is `{ verdict, body, scenarios, cut }`, or `{ verdict, scenarios, cut, file }` with
-`--out`. Exit code 0 whatever the verdict; 2 for a folder without a readable report or a refused
-option.
+`--out`. Exit code 0 whatever the verdict, unless `--fail-on` says otherwise: with `--fail-on fail`
+the exit code is 12 when the worst verdict is FAIL, with `--fail-on unsure` also when it is UNSURE
+(the comment is written first; the default is `never`). Exit code 2 for a folder without a readable
+report or a refused option. The GitHub actions that use this command are in
+[proof on a pull request](guides/pull-request-proof.md).
 
 ## People
 
@@ -2430,15 +2434,18 @@ report cannot add a link, a mention or markup to the comment. Needs no device
 and posts nothing
 
 Arguments:
-  run-folder         folders `tapdance run` wrote, each holding a report.json
+  run-folder           folders `tapdance run` wrote, each holding a report.json
 
 Options:
-  --files-url <url>  an https link to where the runs' files can be downloaded;
-                     the comment's only link to them
-  --run-url <url>    an https link to the workflow run that made the reports
-  --commit <sha>     the commit the scenarios ran on
-  --out <file>       write the comment to this file instead of printing it
-  -h, --help         display help for command
+  --files-url <url>    an https link to where the runs' files can be downloaded;
+                       the comment's only link to them
+  --run-url <url>      an https link to the workflow run that made the reports
+  --commit <sha>       the commit the scenarios ran on
+  --out <file>         write the comment to this file instead of printing it
+  --fail-on <verdict>  exit with code 12 when the worst verdict is this bad:
+                       `fail`, `unsure` (unsure or fail) or `never` (default:
+                       "never")
+  -h, --help           display help for command
 ```
 
 ### `tapdance worker`

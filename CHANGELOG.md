@@ -18,6 +18,14 @@ file means the code exists, not that it has been tested on every platform.
   the comment as code, so it cannot add a link, a mention or markup. `--files-url` and `--run-url`
   are the comment's only links, and `--commit` names the commit. It posts nothing. In the SDK:
   `renderProofComment` and `parseProofReport`. Unit-tested only.
+- `tapdance proof comment --fail-on <fail|unsure|never>`: exit code 12 when the worst verdict is that
+  bad, after the comment is written. The default is `never`.
+- Two GitHub composite actions and a workflow to copy, for proof on a pull request
+  ([guide](docs/guides/pull-request-proof.md)). `actions/verify` runs scenario files on one device
+  in the job that has the pull request's code, and uploads the runs' folders. `actions/comment` runs
+  in a second job with no checkout, reads the reports as data and creates or updates one comment.
+  The workflow (`examples/workflows/pull-request-proof.yml`) runs on `pull_request` only and skips
+  forks. The files are checked as text by unit tests; no workflow has run on GitHub.
 
 ### Fixed
 

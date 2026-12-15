@@ -2,7 +2,8 @@
 
 Build the app in your CI, then let the agent install the result on a Tapdance device. The host never
 sees your source code or your build secrets. This page covers GitHub Actions in detail, and how
-Codemagic and Xcode Cloud fit in.
+Codemagic and Xcode Cloud fit in. To run scenarios in a workflow and post their verdict on a pull
+request, see [proof on a pull request](pull-request-proof.md).
 
 > Proven: installing a built app on Android emulators (macOS and a Google Cloud N2 VM) and a simulator
 > `.app` zip on a rented Mac from a Linux VPS; installs from CI on an Android lease of the N2 host,
