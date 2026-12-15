@@ -280,6 +280,8 @@ and each checkpoint's screenshot. Notes for the agent:
 - Steps target elements by text or id. A ref from `inspect_screen` belongs to one screen and does not
   replay.
 - For a video on the page, put a `start_recording` step before the flow and `stop_recording` after it.
+  The page plays the video from the recording's file beside it (`recording.mp4`): send both files,
+  or the whole folder of the run.
 - After a fix, run the same file again. `--baseline <folder>` (MCP: `baseline`) compares the new run
   with an earlier one.
 - Over MCP the agent does not start from an empty file. The server keeps the session's successful
@@ -287,8 +289,10 @@ and each checkpoint's screenshot. Notes for the agent:
   text where it can, and comments on what will not replay. Typed text is in it as typed, so a
   password too. See [the session as a scenario](mcp.md#the-session-as-a-scenario).
 
-The MCP server's instructions tell the agent the same. No agent has followed this in a recorded run
-yet ([STATUS](../STATUS.md) Y-22).
+The MCP server's instructions tell the agent the same. One agent has followed this path in a recorded
+run, on a Tapdance Cloud Android emulator: it got to a first proof without a question, but not from
+one message, and it had to be started a second time before the MCP tools were there
+([evidence](testing/evidence/2026-12-15-telegram-vps-agent-run.md); [STATUS](../STATUS.md) Y-22).
 
 ### Using the CLI instead of MCP
 
@@ -354,19 +358,24 @@ From nothing to a first proof, on Tapdance Cloud (the same prompt is in the [REA
 
 > Set up Tapdance Cloud so you can test my Android app without a machine of mine, following
 > https://github.com/mirzemehdi/tapdance/blob/main/docs/cloud.md ("Set it up"). Install tapdance-cli
-> 0.7.0 or newer with npm and run `tapdance init --mode cloud`. Then stop and ask me to run
+> 0.8.0 or newer with npm (if `tapdance` is not found afterwards, call it as
+> `$(npm prefix -g)/bin/tapdance`) and run `tapdance init --mode cloud`. Then stop and ask me to run
 > `tapdance login` myself in a terminal on this machine: never ask for the API key and never print
 > it. After that run `tapdance doctor`, add the Tapdance MCP server for this project, lease an
 > Android phone, install my app and go through its first screens (ask me for a test account if it
 > needs one). Save that flow as a scenario file with the app's id and a checkpoint, as in
 > https://github.com/mirzemehdi/tapdance/blob/main/docs/agents.md#a-first-proof, run it with
 > `tapdance run`, and tell me its verdict and the path of `proof.html`. Use the `tapdance` CLI with
-> `--json` until the MCP tools are loaded. Release the phone at the end.
+> `--json` until the MCP tools are loaded: they load when your session starts again, so do not
+> restart yourself for them, I will restart you when you are done. Release the phone at the end.
 
 ## If it fails
 
 - **The server does not start or shows no tools.** The agent cannot find `tapdance`: use absolute paths
   (each agent's **Not on `PATH`?** note). Run `tapdance mcp` in a terminal to see its error on stderr.
+- **`tapdance: command not found` right after `npm install -g tapdance-cli`.** npm's global `bin`
+  folder is not on the shell's `PATH`. Run it as `$(npm prefix -g)/bin/tapdance`, or add that folder
+  to `PATH`.
 - **`lease_device` times out.** See [timeouts](#timeouts).
 - **`install_app` fails with `FORBIDDEN`.** The file is outside the project: see
   [build inside the project](#build-the-app-inside-the-project).

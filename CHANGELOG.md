@@ -10,6 +10,25 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Fixed
+
+- A ref from the `changes` of a `type_text` reply (CLI: `tapdance ui type` with a target) was refused by the next
+  action as superseded: a fill with a target reads the field back after it lists its changes, and
+  that read started a new snapshot. The SDK now pins the refs of a fill's change list to one more
+  read of the screen, as it does after a settled tap. Unit-tested with a fake device.
+- The proof page and `proof.md` say "Android API 34" where they said "Android 34".
+
+### Changed
+
+- The Tapdance Cloud setup prompt (README, `docs/agents.md`) asks for 0.8.0 or newer, names
+  `$(npm prefix -g)/bin/tapdance` for a shell that does not find `tapdance` after the install, and
+  tells the agent not to restart itself to load the MCP tools.
+- The proof page's note for a recording that is not beside it says to put the file in the page's
+  folder; the MCP server's instructions say to send the recording with the page.
+- The description of MCP `run_scenario` says that a `wait_for` step whose text does not appear in
+  time fails. `docs/mcp.md` says the same of the session's scenario file, and not to add `app.path`
+  to it.
+
 ## [0.8.0] - 2026-12-15
 
 ### Added

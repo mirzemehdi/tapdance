@@ -67,14 +67,16 @@ details for each option are in [set it up by hand](#or-set-it-up-by-hand).
   ```text
   Set up Tapdance Cloud so you can test my Android app without a machine of mine, following
   https://github.com/mirzemehdi/tapdance/blob/main/docs/cloud.md ("Set it up"). Install tapdance-cli
-  0.7.0 or newer with npm and run `tapdance init --mode cloud`. Then stop and ask me to run
+  0.8.0 or newer with npm (if `tapdance` is not found afterwards, call it as
+  `$(npm prefix -g)/bin/tapdance`) and run `tapdance init --mode cloud`. Then stop and ask me to run
   `tapdance login` myself in a terminal on this machine: never ask for the API key and never print
   it. After that run `tapdance doctor`, add the Tapdance MCP server for this project, lease an
   Android phone, install my app and go through its first screens (ask me for a test account if it
   needs one). Save that flow as a scenario file with the app's id and a checkpoint, as in
   https://github.com/mirzemehdi/tapdance/blob/main/docs/agents.md#a-first-proof, run it with
   `tapdance run`, and tell me its verdict and the path of `proof.html`. Use the `tapdance` CLI with
-  `--json` until the MCP tools are loaded. Release the phone at the end.
+  `--json` until the MCP tools are loaded: they load when your session starts again, so do not
+  restart yourself for them, I will restart you when you are done. Release the phone at the end.
   ```
 
 When your agent says it is done, restart Claude Code (or reconnect `tapdance` under `/mcp`) so it
@@ -205,7 +207,9 @@ Tapdance is an early release, 0.7.x on npm. What has run for real:
   machine on a Scaleway Mac mini, each connected in under 10 minutes; Android's auto mode started and
   stopped its machine by itself. Version 0.2.x (Simlock 0.6.0) passed the Android and iOS checklists there.
 
-Not yet: a recorded run with Claude Code, Codex or Cursor itself as the MCP client. The MCP tools have
+Not yet: a recorded run with Codex or Cursor as the MCP client, or with any agent as the MCP client
+on iOS. Claude Code has been the MCP client in one recorded run, on an Android emulator
+([evidence](docs/testing/evidence/2026-12-15-telegram-vps-agent-run.md)); otherwise the MCP tools have
 been driven on real emulators and simulators by a scripted MCP client, and a coding agent has driven the
 CLI in recorded runs. Physical phones have not been run. Some newer features are unit-tested only. [STATUS.md](STATUS.md) lists every feature and
 what has been proven.

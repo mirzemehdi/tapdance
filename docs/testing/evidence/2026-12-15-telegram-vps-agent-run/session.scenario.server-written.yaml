@@ -1,0 +1,30 @@
+# This session's successful actions, written by the Tapdance MCP server and rewritten after each call.
+# Typed text is here as it was typed: take out what is secret before you keep or share this file.
+# Call 6 (type_text) failed and was left out.
+# Call 15 (uninstall_app) is not a scenario step and was left out.
+name: Recorded session
+device:
+  platform: android
+  device: Pixel 8
+app:
+  id: dev.tapdance.demo
+steps:
+  - install_app:
+      path: /home/<user>/phase-b-run2/android-demo/build/TapdanceDemo.apk
+  - launch_app:
+      app_id: dev.tapdance.demo
+      relaunch: true
+  - type_text:
+      text: ada@example.com
+      into_text: Email
+  - type_text:
+      text: secret1
+      into_text: Password
+  - press_key:
+      key: dismiss_keyboard
+  - tap:
+      text: Sign in
+  - wait_for:
+      text: Welcome, ada@example.com
+  - checkpoint:
+      name: signed in, welcome message

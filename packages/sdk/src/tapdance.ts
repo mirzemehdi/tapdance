@@ -1133,7 +1133,11 @@ export class Tapdance {
 
   async typeText(text: string, target?: ElementTarget, options: { delayMs?: number } = {}): Promise<ActionResult> {
     await this.guardHuman();
-    return this.onDevice((handle, provider) => provider.typeText(handle, text, target, options));
+    const result = await this.onDevice((handle, provider) => provider.typeText(handle, text, target, options));
+    // A fill reads the field back after it lists its changes, and that read starts a new snapshot: the
+    // refs it listed are pinned to one more read of the interactive tree, as after a settled tap.
+    if (target === undefined || !(result.changes ?? []).some((line) => /@e\d+~s\d+ /.test(line))) return result;
+    return { ...result, changes: repinned(result.changes!, (await this.inspect({ interactiveOnly: true })).elements) };
   }
 
   async pressKey(key: DeviceKey): Promise<ActionResult> {

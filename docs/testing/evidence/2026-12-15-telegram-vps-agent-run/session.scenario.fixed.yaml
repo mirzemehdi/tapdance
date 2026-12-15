@@ -1,0 +1,25 @@
+# Recorded through the Tapdance MCP tools on 2026-12-15 (session phase-b-run2), then fixed:
+# - install path made relative to this file (was an absolute path on this box)
+# - the recorded file noted call 6 (type_text by a stale ref) failed and was left out; the retry by text is kept
+# - "secret1" is the demo app's fixed test password, not a real secret
+# - wait_for -> expect_visible so a missing welcome fails the run; checkpoint renamed "signed in"
+# - dismiss_keyboard may find no keyboard: continue_on_failure
+# - 7 s pause at the end so a crash right after sign-in is still inside the run
+name: Android demo sign-in (MCP session)
+device:
+  platform: android
+  device: Pixel 8
+app:
+  path: build/TapdanceDemo.apk
+  id: dev.tapdance.demo
+steps:
+  - install_app: { path: build/TapdanceDemo.apk }
+  - launch_app: { app_id: dev.tapdance.demo, relaunch: true }
+  - type_text: { text: ada@example.com, into_text: Email }
+  - type_text: { text: secret1, into_text: Password }
+  - press_key: { key: dismiss_keyboard }
+    continue_on_failure: true
+  - tap: { text: Sign in }
+  - expect_visible: { text: "Welcome, ada@example.com", timeout_ms: 10000 }
+  - checkpoint: { name: signed in }
+  - sleep: { ms: 7000 }

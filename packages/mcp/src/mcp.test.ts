@@ -147,6 +147,9 @@ describe("MCP tool surface", () => {
     for (const word of ["run_scenario", "app.id", "checkpoint", "text or id", "before release_device", "proofPath", "session.scenario.yaml"]) {
       expect(SERVER_INSTRUCTIONS, word).toContain(word);
     }
+    // A page sent alone does not play its recording, and a wait_for step needs no expect_visible after it.
+    expect(SERVER_INSTRUCTIONS).toContain("send that file with it");
+    expect(TOOLS.find((t) => t.name === "run_scenario")!.description).toContain("A wait_for step whose text does not appear in time fails");
   });
 });
 
