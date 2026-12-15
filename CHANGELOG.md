@@ -20,6 +20,16 @@ file means the code exists, not that it has been tested on every platform.
   `proofPath`; `tapdance init --mode cloud` names `tapdance run` in its next steps. Unit-tested as
   text only: no agent has followed it in a recorded run yet.
 
+### Changed
+
+- SDK `scenarioFromToolCalls` writes a scenario that replays as more than UNSURE, from the calls a
+  real MCP session makes (Y-23): the first `launch_app` gives `app.id`; a `take_screenshot` becomes a
+  `checkpoint` named by its note (or `screen-N`), and a session without one gets a checkpoint at the
+  end; a tool argument that a step does not take (`settle_ms`, `delay_ms`, `locale` and others) is
+  left out with a note, where the conversion used to fail with "Invalid scenario"; a `wait_for`
+  longer than 30 s is cut to 30 s with a note. Unit-tested only; the MCP server does not record a
+  session yet.
+
 ## [0.7.0] - 2026-12-14
 
 ### Added

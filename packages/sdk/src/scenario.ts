@@ -826,14 +826,24 @@ const NOT_REPLAYED = new Set([
 ]);
 
 /**
- * Turns the MCP tool calls of a session into a scenario: lease_device becomes the `device` block,
- * device actions become steps with the same arguments, reads are dropped. `notes` lists what will not
- * replay faithfully (refs from an old screen, external tools), so nobody mistakes it for a perfect copy.
+ * Turns the MCP tool calls of a session into a scenario: lease_device becomes the `device` block, the
+ * first launch_app gives `app.id`, device actions become steps, a screenshot becomes a checkpoint (a
+ * session without one gets a checkpoint at the end), reads are dropped. `notes` lists what will not
+ * replay faithfully (refs from an old screen, tool arguments a step does not take, external tools), so
+ * nobody mistakes it for a perfect copy.
  */
 export function scenarioFromToolCalls(calls: RecordedToolCall[], options: { name?: string } = {}): { scenario: Scenario; notes: string[] } {
   const notes: string[] = [];
   const steps: Array<Record<string, unknown>> = [];
   let device: Record<string, unknown> | undefined;
+  let appId: string | undefined;
+  const checkpoints = new Set<string>();
+  const checkpoint = (wanted: string): void => {
+    let name = wanted;
+    for (let n = 2; checkpoints.has(name); n++) name = `${wanted} ${n}`;
+    checkpoints.add(name);
+    steps.push({ checkpoint: { name } });
+  };
   for (const [i, call] of calls.entries()) {
     const args = { ...(call.arguments ?? {}) };
     if (call.isError) {
@@ -854,7 +864,25 @@ export function scenarioFromToolCalls(calls: RecordedToolCall[], options: { name
       continue;
     }
     if (call.tool === "handle_alert" && args["action"] === "get") continue;
-    if (call.tool === "take_screenshot") delete args["include_image"];
+    if (call.tool === "take_screenshot") {
+      // A screen the agent looked at is one that matters: on replay it is saved and judged as a checkpoint.
+      // A checkpoint name holds 100 characters; 90 leaves room for the number of a repeated note.
+      const note = typeof args["note"] === "string" ? args["note"].slice(0, 90) : "";
+      checkpoint(note || `screen-${checkpoints.size + 1}`);
+      continue;
+    }
+    // A step takes a subset of its tool's arguments; one more would make the whole scenario invalid.
+    const allowed = Object.keys((STEP_ARGS[call.tool as StepAction] as z.ZodObject<z.ZodRawShape>).shape);
+    for (const key of Object.keys(args).filter((k) => !allowed.includes(k))) {
+      delete args[key];
+      notes.push(`Step ${steps.length + 1} (${call.tool}): the argument ${key} is not a step argument and was left out.`);
+    }
+    // The longest wait a step may have (waitTimeout above); the tool allows more.
+    if (call.tool === "wait_for" && typeof args["timeout_ms"] === "number" && args["timeout_ms"] > 30_000) {
+      notes.push(`Step ${steps.length + 1} (wait_for): a step waits 30000 ms at most; ${args["timeout_ms"]} ms was cut to that.`);
+      args["timeout_ms"] = 30_000;
+    }
+    if (call.tool === "launch_app" && appId === undefined && typeof args["app_id"] === "string") appId = args["app_id"];
     if ((call.tool === "tap" && args["ref"] !== undefined) || (call.tool === "type_text" && args["into_ref"] !== undefined)) {
       notes.push(`Step ${steps.length + 1} (${call.tool}) targets a ref (${String(args["ref"] ?? args["into_ref"])}), which belongs to one screen and will not match on replay; change it to text or id.`);
     }
@@ -863,6 +891,8 @@ export function scenarioFromToolCalls(calls: RecordedToolCall[], options: { name
   if (steps.length === 0) {
     throw new TapdanceError("USAGE", "None of these tool calls is a step that can be replayed", { hint: "Record device actions such as launch_app, tap, type_text and wait_for." });
   }
-  const scenario = validateScenario({ name: options.name ?? "Recorded session", ...(device ? { device } : {}), steps }, "built from tool calls");
+  // Without a checkpoint a run can say nothing about the screens it reached: its verdict would be unsure.
+  if (checkpoints.size === 0) checkpoint("end");
+  const scenario = validateScenario({ name: options.name ?? "Recorded session", ...(device ? { device } : {}), ...(appId ? { app: { id: appId } } : {}), steps }, "built from tool calls");
   return { scenario, notes };
 }

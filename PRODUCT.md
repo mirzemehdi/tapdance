@@ -291,6 +291,7 @@ phase by phase (§19).
 | Y-20 | A proof bundle per run: one self-contained page (the verdict, before and after pairs per checkpoint, the recording with its step list, the checks) and the same verdict as Markdown for a pull request. | C |
 | Y-21 | The screenshot an agent gets inline is scaled down by default; the file keeps its full size, and the full-size image is sent on request. | C |
 | Y-22 | Agent-run setup: from one instruction an agent goes from nothing to its first proof, with human steps only where a person must act. | C |
+| Y-23 | A short loop for agents: the MCP server records a session's calls and writes them as a scenario, so a flow is saved without rewriting it; the device is kept between attempts; a run reports where its time went. | C |
 
 ## 20. Landscape (keep current)
 

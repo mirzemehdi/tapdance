@@ -778,13 +778,72 @@ describe("scenarioFromToolCalls", () => {
     );
     expect(scenario.name).toBe("From the agent");
     expect(scenario.device).toEqual({ platform: "ios", device: "iPhone 16" });
-    expect(scenario.steps.map((s) => s.action)).toEqual(["install_app", "launch_app", "type_text", "tap", "wait_for", "take_screenshot"]);
-    expect(scenario.steps[5]).toEqual({ action: "take_screenshot", args: { note: "done" } });
+    expect(scenario.steps.map((s) => s.action)).toEqual(["install_app", "launch_app", "type_text", "tap", "wait_for", "checkpoint"]);
+    // A screenshot the agent took becomes a checkpoint named by its note, and the launched app is the scenario's app:
+    // without the two the replay would end unsure.
+    expect(scenario.steps[5]).toEqual({ action: "checkpoint", args: { name: "done" } });
+    expect(scenario.app).toEqual({ id: "dev.tapdance.demo" });
     expect(notes).toEqual([
       expect.stringContaining("targets a ref (@e7)"),
       expect.stringContaining("(tap) failed"),
       expect.stringContaining("execute_tool asc"),
     ]);
+  });
+
+  it("leaves out tool arguments a step does not take, with a note, where it used to refuse the whole session", () => {
+    const { scenario, notes } = scenarioFromToolCalls([
+      { tool: "launch_app", arguments: { app_id: "dev.tapdance.demo", locale: "de" } },
+      { tool: "tap", arguments: { text: "Sign in", settle_ms: 500 } },
+      { tool: "type_text", arguments: { text: "ada@example.com", into_text: "Email", delay_ms: 20 } },
+      { tool: "wait_for", arguments: { text: "Welcome", timeout_ms: 120_000 } },
+    ]);
+    expect(scenario.steps.slice(0, 4)).toEqual([
+      { action: "launch_app", args: { app_id: "dev.tapdance.demo" } },
+      { action: "tap", args: { text: "Sign in" } },
+      { action: "type_text", args: { text: "ada@example.com", into_text: "Email" } },
+      { action: "wait_for", args: { text: "Welcome", timeout_ms: 30_000 } },
+    ]);
+    expect(notes).toEqual([
+      expect.stringMatching(/Step 1 \(launch_app\).*locale/),
+      expect.stringMatching(/Step 2 \(tap\).*settle_ms/),
+      expect.stringMatching(/Step 3 \(type_text\).*delay_ms/),
+      expect.stringMatching(/Step 4 \(wait_for\).*30000 ms/),
+    ]);
+  });
+
+  it("names checkpoints once each, and adds one at the end of a session without a screenshot", () => {
+    const shots = scenarioFromToolCalls([
+      { tool: "take_screenshot", arguments: {} },
+      { tool: "take_screenshot", arguments: { note: "cart" } },
+      { tool: "take_screenshot", arguments: { note: "cart", full_size: true } },
+    ]).scenario;
+    expect(shots.steps.map((s) => s.args)).toEqual([{ name: "screen-1" }, { name: "cart" }, { name: "cart 2" }]);
+    expect(shots.app).toBeUndefined();
+    const none = scenarioFromToolCalls([{ tool: "launch_app", arguments: { app_id: "dev.tapdance.demo" } }, { tool: "tap", arguments: { text: "Sign in" } }]).scenario;
+    expect(none.steps.at(-1)).toEqual({ action: "checkpoint", args: { name: "end" } });
+  });
+
+  it("a recorded session replays with the verdict pass, not unsure (MOCKED: FakeChecksProvider)", async () => {
+    const { scenario } = scenarioFromToolCalls([
+      { tool: "launch_app", arguments: { app_id: "dev.tapdance.demo" } },
+      { tool: "tap", arguments: { text: "Sign in", settle_ms: 500 } },
+      { tool: "take_screenshot", arguments: { note: "signed in" } },
+    ]);
+    const provider = new FakeChecksProvider();
+    const { t } = await setup(provider);
+    await t.lease({ platform: "android" });
+    provider.screen = {
+      app: "dev.tapdance.demo",
+      elements: [
+        { ref: "@e1", role: "text", label: "Welcome, ada@example.com", identifier: "result" },
+        { ref: "@e2", role: "button", label: "Sign in" },
+      ],
+      truncated: false,
+      warnings: [],
+    };
+    const report = await runScenario(t, scenario);
+    expect(report.steps.map((s) => s.status)).toEqual(["pass", "pass", "pass"]);
+    expect(report.verdict.status).toBe("pass");
   });
 
   it("refuses calls with nothing to replay and invalid arguments", () => {
