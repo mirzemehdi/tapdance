@@ -129,6 +129,15 @@ export function registerDeviceCommands(program: Command, globals: () => GlobalOp
         process.exitCode = r.status ?? 1;
         return;
       }
+      if (p === "android") {
+        // Without the emulator package Simlock knows no Android and answers NO_DRIVER, which names no fix.
+        const sdk = findAndroidSdk();
+        if (sdk && !existsSync(join(sdk, "emulator", "emulator"))) {
+          throw new TapdanceError("PROVIDER_UNAVAILABLE", "The Android emulator package is not installed, and a system image cannot be installed without it", {
+            hint: `Run \`${join(sdk, "cmdline-tools", "latest", "bin", "sdkmanager")} --install emulator\`, then this command again.`,
+          });
+        }
+      }
       const r = spawnSync(process.execPath, [simlockBin(), "--local", "component", "install", platform, version], { stdio: "inherit" });
       process.exitCode = r.status ?? 1;
     });

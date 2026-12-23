@@ -20,6 +20,12 @@ file means the code exists, not that it has been tested on every platform.
   `TAPDANCE_PROVIDER` and no secret. Run once on GitHub, on a pull request of a test repository
   ([evidence](docs/testing/evidence/2026-12-23-hosted-runner-android.md)).
 
+### Fixed
+
+- `tapdance devices install android <version>` on a machine whose Android SDK has no emulator package
+  failed with Simlock's `NO_DRIVER` "No driver registered for platform: android". It now stops before
+  the installer with `PROVIDER_UNAVAILABLE` and the `sdkmanager --install emulator` line to run first.
+
 ## [0.9.0] - 2026-12-15
 
 ### Added
