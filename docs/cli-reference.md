@@ -625,6 +625,7 @@ of `report.md` and of `proof.html`, the run as one page to open in a browser (wi
 verdict as Markdown for a pull request, beside it). If the session holds no device and the scenario has a `device:` block, that device is
 leased for the run and released at the end; `--keep-lease` keeps it and renews it in the background.
 On Tapdance Cloud that lease waits up to 10 minutes for the machine to be created or started.
+A lease that is refused for a reason that passes by itself (`NO_CAPACITY`, or a `PROVIDER_UNAVAILABLE` marked retryable: no free device or machine, another run holding the device) is tried again after the wait the refusal names (30 s when it names none, 60 s at most), with a line on stderr each time; 10 minutes after the first try the command stops with that refusal.
 A failed step gets a screenshot and the full UI tree in the run's evidence folder
 (`<artifacts>/<session>/runs/<time>-<name>/`, or the folder `--out` names; listed by
 `tapdance artifacts`) and stops the run;

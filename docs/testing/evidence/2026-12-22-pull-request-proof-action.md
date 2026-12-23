@@ -110,7 +110,8 @@ As they were in these runs. Nothing here was changed in Tapdance by this record.
    fix was deployed on 2026-12-23, and run 6 started a stopped machine.
 2. **`tapdance run` does not try again after a retryable service error.** `NO_CAPACITY` ("Wait 30 s and
    lease again") and `PROVIDER_UNAVAILABLE` ("Wait 5 s and lease again") ended the run at once, so the
-   job ended with NO RESULT.
+   job ended with NO RESULT. Changed after these runs: `tapdance run` now tries such a lease again for
+   up to 10 minutes. Tested against a stand-in provider only, not against the service.
 3. **The `fault_logs` check failed on a library's own error lines (run 4).** The app's process wrote
    five error-level lines, one stack trace of Firebase Crashlytics failing to fetch its settings: the
    copied template ships a placeholder Firebase configuration. The check counts every error-level line

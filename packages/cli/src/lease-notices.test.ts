@@ -110,6 +110,40 @@ describe("lease notices in CLI output (field run 2d; MOCKED provider)", () => {
     await t.close();
   });
 
+  // MOCKED: FakeProvider, a lease made to refuse once, and the CLI's `run` wrapper replaced so the command's action gets this test's session.
+  it("tapdance run tries its scenario's lease again after a refusal that passes by itself, and says so", async () => {
+    const home = await mkdtemp(join(tmpdir(), "td-run-"));
+    const cwd = await mkdtemp(join(tmpdir(), "td-run-proj-"));
+    const t = await Tapdance.create({ cwd, env: { TAPDANCE_HOME: home }, session: { id: "run-retry", source: "test" }, provider: new FakeProvider() });
+    const file = join(cwd, "x.scenario.json");
+    await writeFile(file, JSON.stringify({ name: "x", device: { platform: "android" }, steps: [{ press_key: { key: "home" } }] }));
+    // The test above left commands-run.js loaded with its own session; load it again with this one.
+    vi.resetModules();
+    // The error class of the SDK as loaded again: the run recognises a refusal by it.
+    const { TapdanceError } = await import("@tapdance/sdk");
+    const lease = vi.spyOn(t, "lease").mockRejectedValueOnce(new TapdanceError("NO_CAPACITY", "Tapdance Cloud has no free machine right now", { retryAfterMs: 1 }));
+    vi.doMock("./context.js", async (original) => ({
+      ...(await original<typeof import("./context.js")>()),
+      run: async (_opts: unknown, body: (session: Tapdance, out: Output) => Promise<void>) => body(t, new Output(true, false)),
+    }));
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const progress: string[] = [];
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => (progress.push(String(chunk)), true));
+    try {
+      const { registerRunCommand } = await import("./commands-run.js");
+      const program = new Command();
+      registerRunCommand(program, () => ({}));
+      await program.parseAsync(["node", "tapdance", "run", file]);
+    } finally {
+      stdout.mockRestore();
+      stderr.mockRestore();
+      vi.doUnmock("./context.js");
+    }
+    expect(lease).toHaveBeenCalledTimes(2);
+    expect(progress.join("")).toContain("Tapdance Cloud has no free machine right now. Trying the lease again in 1 s (for up to 10 minutes from the first try).");
+    await t.close();
+  });
+
   // MOCKED: FakeProvider, and the CLI's `run` wrapper replaced so the command's action gets this test's session.
   it("tapdance run --out writes the run to that folder, --baseline compares with it, and an unsure verdict prints UNSURE with exit 0", async () => {
     const home = await mkdtemp(join(tmpdir(), "td-run-"));
