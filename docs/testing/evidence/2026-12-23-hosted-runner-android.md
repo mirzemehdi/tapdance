@@ -112,7 +112,9 @@ workflow was removed, and the branch became [pull request 3](https://github.com/
 1. **`tapdance devices install android <level>` fails with `NO_DRIVER` when the emulator package is
    missing.** The message, "No driver registered for platform: android", names neither the package
    nor a fix; `tapdance worker check` on the same machine does name it ("emulator package: missing,
-   fix: sdkmanager --install emulator"). Not changed. The action installs the package first.
+   fix: sdkmanager --install emulator"). The action installs the package first. Changed after these
+   runs: the command now stops with `PROVIDER_UNAVAILABLE` and that fix; tested with the built CLI
+   against an empty SDK folder, not run on a runner.
 2. **A second `npm install --global` of the same version rewrites files of a running worker.** Seen
    to do no harm once. Not changed.
 3. **The device was handed out busy.** After the first boot the lease said the guest was still at 96 %

@@ -78,6 +78,19 @@ describe("tapdance CLI (built)", () => {
     expect(tapdance(["nonsense-command"]).code).toBe(2);
   });
 
+  // Seen on a GitHub-hosted runner: with no emulator package Simlock's installer answered NO_DRIVER
+  // "No driver registered for platform: android", which names neither the package nor a fix.
+  it("devices install android names the missing emulator package and its fix before it asks Simlock", () => {
+    // An SDK folder with nothing in it: no emulator, and no sdkmanager, so nothing can be downloaded.
+    const sdk = mkdtempSync(join(tmpdir(), "td-sdk-"));
+    const r = tapdance(["--json", "devices", "install", "android", "34"], { ANDROID_HOME: sdk, HOME: mkdtempSync(join(tmpdir(), "td-home-")) });
+    expect(r.stdout).not.toContain("NO_DRIVER");
+    const error = (JSON.parse(r.stdout) as { error: { code: string; message: string; hint?: string } }).error;
+    expect(error.code).toBe("PROVIDER_UNAVAILABLE");
+    expect(error.message).toContain("emulator package");
+    expect(error.hint).toContain(`${join(sdk, "cmdline-tools", "latest", "bin", "sdkmanager")} --install emulator`);
+  });
+
   // Review: numbers were taken as given (NaN, negatives, out of range); refused like MCP refuses them.
   it("refuses bad numeric options with exit 2 USAGE before touching a device", () => {
     const env = { TAPDANCE_PROVIDER: "self-hosted", TAPDANCE_ENDPOINT: "https://gw.example.com", TAPDANCE_TOKEN: "slk_testtesttest" };

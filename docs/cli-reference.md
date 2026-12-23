@@ -180,7 +180,9 @@ are several GB. Android images need their SDK licences accepted first (see
 [Android requirements](platforms/android.md#requirements)). Simlock's installer fetches only `google_apis`; with
 `--image-tag google_apis_playstore`, `google_atd` or `aosp_atd`, Tapdance runs the SDK's `sdkmanager`
 for `system-images;android-<version>;<tag>;<host ABI>` instead (it may ask you to accept a licence).
-See [platforms/android.md](platforms/android.md) for which tier to use.
+See [platforms/android.md](platforms/android.md) for which tier to use. When the SDK has no emulator
+package, `devices install android` stops before the installer with `PROVIDER_UNAVAILABLE` and the
+`sdkmanager --install emulator` line to run first.
 
 ### `workers`
 
