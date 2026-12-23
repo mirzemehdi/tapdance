@@ -10,6 +10,11 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > ([evidence](../testing/evidence/2026-12-22-pull-request-proof-action.md)). The files are also checked
 > as text by unit tests (permissions, pinned actions, the commands and flags they call). The actions
 > are in release 0.9.0 and later: the tag in the example, `v0.9.0`, is the first that holds them.
+> An emulator inside the runner, with no account: the steps of `actions/android-emulator` ran in the
+> same test repository, written out in the workflow, and the released `verify` action then passed the
+> scenario on the runner's own emulator
+> ([evidence](../testing/evidence/2026-12-23-hosted-runner-android.md)). The action file itself has not
+> run on GitHub yet and is in no release: until the next one, write a commit of `main` after its `@`.
 > Not run: a pull request from a fork, several scenarios in one job, a self-hosted runner, iOS.
 > Not built: pictures or video in the comment, a comparison with the base branch, a run asked for by a
 > comment.
@@ -30,6 +35,8 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 - A device for the job, one of:
   - **Tapdance Cloud** (Android): the repository secret `TAPDANCE_API_KEY`
     ([Tapdance Cloud](../cloud.md)). The job runs on a GitHub-hosted runner.
+  - **An emulator inside the runner** (Android): nothing to set up, no account and no secret. See
+    [a device inside the runner](#a-device-inside-the-runner).
   - **Your own devices**: a self-hosted runner where `tapdance doctor` passes. See
     [self-hosted runners](#self-hosted-runners).
 
@@ -40,6 +47,8 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
    `scenarios:`, one per line.
 3. With Tapdance Cloud: add the secret `TAPDANCE_API_KEY` (Settings, Secrets and variables, Actions).
    With your own runner: change `runs-on` of the `verify` job and remove the step's `env:`.
+   With an emulator inside the runner: change the `verify` job as in
+   [a device inside the runner](#a-device-inside-the-runner).
 4. Open a pull request from a branch of the repository.
 
 ## The workflow
@@ -180,6 +189,41 @@ cannot use your Tapdance Cloud key. On a self-hosted runner there is no such wal
 To get a proof for a fork's change, a maintainer reads the change and pushes its branch to the
 repository. The pull request from that branch runs like any other.
 
+## A device inside the runner
+
+For Android, the GitHub-hosted Linux runner of the `verify` job can hold the device itself: no
+Tapdance Cloud account, no machine of yours, and no secret in the job that runs the pull request's
+code. Put `actions/android-emulator` before `actions/verify` and remove that step's `env:`:
+
+```yaml
+      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.9.0
+
+      - uses: mirzemehdi/tapdance/actions/verify@v0.9.0
+        with:
+          scenarios: |
+            scenarios/signin.scenario.yaml
+```
+
+`mirzemehdi/tapdance/actions/android-emulator` installs `tapdance-cli`, switches KVM on for the
+runner's user (GitHub's own udev rule, with `sudo`), installs the libraries the emulator needs with
+`apt-get`, adds the emulator and one system image to the runner's Android SDK, and starts a Tapdance
+worker as a plain process of the job. The first scenario's lease then makes and boots the device.
+Nothing is kept between jobs: the image is downloaded every time.
+
+| Input | Default | What |
+| --- | --- | --- |
+| `api-level` | `34` | The Android API level of the system image (a `google_apis` image). Only 34 has run. |
+| `version` | this release | The `tapdance-cli` version to install. |
+
+Seen in the test repository, on the runner GitHub gives a public repository (4 CPUs, 16 GB): the
+action's steps took 70 to 80 seconds, the first boot of the device 130 to 165 seconds, and the whole
+job, with an app build of five to six minutes, 10 to 12 minutes. The scenario itself took 28 seconds on
+a device that was already booted.
+
+Not run: the smaller runner of a private repository (2 CPUs, 8 GB), another API level, another device
+model than Pixel 8, several scenarios, a `container:` job, an ARM runner. iOS on a GitHub-hosted macOS
+runner is not built.
+
 ## Self-hosted runners
 
 With your own devices the `verify` job runs on a runner where Tapdance is set up. The `comment` job
@@ -213,8 +257,11 @@ run, and use a runner that takes one job and is then thrown away.
   comment names one run, `01`.
 - **One `verify` job per workflow run.** The legs of a job matrix would share one Tapdance session and
   so one device, and the first to finish would release it. A `container:` job has not been tried.
-- **Android on Tapdance Cloud only**, or whatever your own runner's devices are. A device inside the
-  GitHub-hosted runner is not built.
+- **Android only** on Tapdance Cloud and inside the runner; on your own runner, whatever its devices
+  are. An iOS simulator inside a GitHub-hosted macOS runner is not built.
+- **An emulator inside the runner is one device, started from nothing in every job.** The system
+  image (about 4 GB on the runner's disk) is downloaded and the device is booted each time, and
+  nothing is cached.
 
 ## If it fails
 
@@ -223,5 +270,6 @@ run, and use a runner that takes one job and is then thrown away.
 | The comment says NO RESULT for a run | That scenario did not run to a report: no device, an invalid scenario file, the app was not built, or the job was stopped before it ran. | Read the "Run the scenarios" step: each run prints its own error and fix. |
 | The comment says NO RESULT and names only `01`, in a workflow with several scenarios | The first job uploaded nothing (it failed before any scenario ran), or the `comment` job could not download the artifact. | Read both jobs' logs. |
 | `USAGE` "Tapdance Cloud refused the request" | The account's guard tokens ([limits](#limits)). | See [Tapdance Cloud: errors](../cloud.md#errors-and-what-to-do). |
+| "Start the Tapdance worker" fails with a KVM line | The runner cannot run an emulator: not a GitHub-hosted Linux x64 runner, or a `container:` job. | Use `runs-on: ubuntu-latest` for the `verify` job, without `container:`. |
 | The `verify` job fails and the comment says FAIL | A scenario failed. That is `fail-on: fail`. | Open the run's artifact and `proof.html`. |
 | No job ran but `fork`, or no job at all | The pull request comes from a fork, or from Dependabot. | [Pull requests from forks](#pull-requests-from-forks). |

@@ -1,0 +1,82 @@
+name: Tapdance Android emulator
+description: Make an Android emulator inside this GitHub-hosted Linux runner the device of the job's Tapdance steps.
+
+# Runs before `actions/verify` in the same job, which then needs no TAPDANCE_PROVIDER and no secret:
+# the device is the runner's own. For a GitHub-hosted Linux runner only: it changes a udev rule with
+# sudo, installs packages, and adds an emulator and a system image to the runner's Android SDK.
+# It needs no permission and no GitHub token.
+
+inputs:
+  api-level:
+    description: The Android API level of the system image to install (a google_apis image).
+    default: "34"
+  version:
+    description: "The tapdance-cli version to install. Default: the version of the release this action comes from."
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ">=22.13 <23"
+        package-manager-cache: false
+
+    - name: Install Tapdance
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        TAPDANCE_VERSION: ${{ inputs.version }}
+      run: |
+        version="$TAPDANCE_VERSION"
+        if [ -z "$version" ]; then
+          version="$(node -p 'require(process.argv[1]).version' "$ACTION_PATH/../../packages/cli/package.json")"
+        fi
+        npm install --global "tapdance-cli@$version"
+
+    # GitHub's own rule for its Linux runners: without it the runner's user cannot open /dev/kvm.
+    - name: Switch KVM on
+      shell: bash
+      run: |
+        if [ "$RUNNER_OS" != Linux ]; then
+          echo "::error::The Tapdance Android emulator action runs on a Linux runner only"
+          exit 1
+        fi
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+
+    # Libraries the emulator loads that the runner's image does not have.
+    - name: Install the emulator's libraries
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq libpulse0 libxkbfile1 libxi6 libsm6 libice6 libnss3
+
+    - name: Install the emulator and the system image
+      shell: bash
+      env:
+        API_LEVEL: ${{ inputs.api-level }}
+      run: |
+        sdkmanager="${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager"
+        if [ ! -x "$sdkmanager" ]; then
+          echo "::error::No Android SDK with command-line tools on this runner (ANDROID_HOME is ${ANDROID_HOME:-not set})"
+          exit 1
+        fi
+        # The emulator package first: without it the image's installer knows no Android.
+        if ! "$sdkmanager" --install emulator > "$RUNNER_TEMP/tapdance-emulator-package.log" 2>&1; then
+          tail -n 20 "$RUNNER_TEMP/tapdance-emulator-package.log"
+          exit 1
+        fi
+        if ! tapdance devices install android "$API_LEVEL" > "$RUNNER_TEMP/tapdance-system-image.log" 2>&1; then
+          tail -n 20 "$RUNNER_TEMP/tapdance-system-image.log"
+          exit 1
+        fi
+        tail -n 1 "$RUNNER_TEMP/tapdance-system-image.log"
+
+    # A worker for this job only: a plain process on this runner, gone with it. The first lease boots the device.
+    - name: Start the Tapdance worker
+      shell: bash
+      run: |
+        tapdance worker check --android-only
+        tapdance worker install

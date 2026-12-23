@@ -1,7 +1,7 @@
 // Reads the GitHub action files, the example workflow and the guide as text and as YAML, and asks the built
 // CLI for `--help`. No runner, no GitHub, no device: what these files do in a real workflow is not tested here.
-// Two tests run a step's script with bash on this machine: one with a FAKE `tapdance` executable that only
-// writes down its arguments, one with the built CLI on reports written by hand.
+// Some tests run a step's script with bash on this machine: with FAKE `tapdance` and `sdkmanager` executables
+// that only write down their arguments, or with the built CLI on reports written by hand.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,9 +17,10 @@ const read = (path: string) => readFileSync(join(root, path), "utf8");
 
 const VERIFY = "actions/verify/action.yml";
 const COMMENT = "actions/comment/action.yml";
+const EMULATOR = "actions/android-emulator/action.yml";
 const WORKFLOW = "examples/workflows/pull-request-proof.yml";
 const GUIDE = "docs/guides/pull-request-proof.md";
-const FILES = [VERIFY, COMMENT, WORKFLOW];
+const FILES = [VERIFY, COMMENT, EMULATOR, WORKFLOW];
 
 interface Step {
   name?: string;
@@ -95,7 +96,7 @@ describe("the pull request proof workflow and its actions", () => {
     const scripts = FILES.flatMap((f) => steps(f).flatMap((s) => (s.run ? [s.run] : [])));
     expect(scripts.length).toBeGreaterThanOrEqual(5);
     for (const script of scripts) expect(script).not.toContain("${{");
-    for (const f of [VERIFY, COMMENT]) for (const s of steps(f)) if (s.run) expect(s).toHaveProperty("shell", "bash");
+    for (const f of [VERIFY, COMMENT, EMULATOR]) for (const s of steps(f)) if (s.run) expect(s).toHaveProperty("shell", "bash");
   });
 
   it("every tapdance command and flag in the scripts exists", () => {
@@ -141,8 +142,8 @@ describe("the pull request proof workflow and its actions", () => {
     expect(post.env).toEqual({ GH_TOKEN: "${{ inputs.github-token }}", PULL_REQUEST: "${{ inputs.pull-request }}" });
   });
 
-  it("both actions install the CLI of the release they come from", () => {
-    for (const f of [VERIFY, COMMENT]) {
+  it("every action installs the CLI of the release it comes from", () => {
+    for (const f of [VERIFY, COMMENT, EMULATOR]) {
       const install = steps(f).find((x) => x.run?.includes("npm install"))!;
       expect(install.env).toMatchObject({ ACTION_PATH: "${{ github.action_path }}", TAPDANCE_VERSION: "${{ inputs.version }}" });
       expect(install.run).toContain("$ACTION_PATH/../../packages/cli/package.json");
@@ -197,6 +198,36 @@ describe("the pull request proof workflow and its actions", () => {
     // Only folders 01 to 99 are read, so a longer list is refused before anything runs.
     const many = runStep(script, fake, { SCENARIOS: "a.yaml\n".repeat(100) });
     expect([many.code, existsSync(join(many.temp, "calls"))]).toEqual([1, false]);
+  });
+
+  it("the emulator action switches KVM on, brings the emulator package before the system image, and starts a worker, not a host (fake tapdance and sdkmanager)", () => {
+    const s = steps(EMULATOR);
+    expect(action(EMULATOR).inputs["api-level"]!.default).toBe("34");
+    const kvm = s.findIndex((x) => x.run?.includes("/etc/udev/rules.d/"));
+    const image = s.findIndex((x) => x.run?.includes("tapdance devices install"));
+    const worker = s.findIndex((x) => x.run?.includes("tapdance worker install"));
+    expect(kvm).toBeGreaterThan(-1);
+    expect([kvm < image, image < worker]).toEqual([true, true]);
+    // The worker is refused before it starts on a runner where KVM cannot be used.
+    expect(s[worker]!.run!.indexOf("tapdance worker check --android-only")).toBeLessThan(s[worker]!.run!.indexOf("tapdance worker install"));
+    // `tapdance host up` and scripts/host-setup.sh are for a machine that stays: they install a service and
+    // Tailscale, and power a cloud machine off when it is idle.
+    for (const x of s) expect(x.run ?? "").not.toMatch(/host up|host-setup|--service|tailscale/i);
+    expect(s[image]!.env).toEqual({ API_LEVEL: "${{ inputs.api-level }}" });
+    // FAKE executables: both only write down their arguments. Nothing is downloaded and no device starts.
+    const fake = '#!/bin/bash\necho "$(basename "$0") $*" >> "$RUNNER_TEMP/calls"\n';
+    const sdk = mkdtempSync(join(tmpdir(), "td-act-sdk-"));
+    mkdirSync(join(sdk, "cmdline-tools", "latest", "bin"), { recursive: true });
+    writeFileSync(join(sdk, "cmdline-tools", "latest", "bin", "sdkmanager"), fake);
+    chmodSync(join(sdk, "cmdline-tools", "latest", "bin", "sdkmanager"), 0o755);
+    const r = runStep(s[image]!.run!, fake, { ANDROID_HOME: sdk, API_LEVEL: "34" });
+    expect([r.code, r.stderr]).toEqual([0, ""]);
+    // Without the emulator package the image's installer knows no Android: the package comes first.
+    expect(readFileSync(join(r.temp, "calls"), "utf8").trimEnd().split("\n")).toEqual(["sdkmanager --install emulator", "tapdance devices install android 34"]);
+    // A runner with no Android SDK is told so, and nothing is installed.
+    const none = runStep(s[image]!.run!, fake, { ANDROID_HOME: mkdtempSync(join(tmpdir(), "td-act-sdk-")), API_LEVEL: "34" });
+    expect([none.code, existsSync(join(none.temp, "calls"))]).toEqual([1, false]);
+    expect(none.stdout).toContain("::error::");
   });
 
   /** A report.json written by hand, with this verdict. */
@@ -284,5 +315,9 @@ describe("the pull request proof workflow and its actions", () => {
     expect(read(GUIDE)).toContain(read(WORKFLOW).trimEnd());
     expect(read("docs/releasing.md")).toContain(WORKFLOW);
     expect(read("docs/releasing.md")).toContain(GUIDE);
+    // The guide's own snippets name the actions at the same release as the workflow file.
+    const refs = [...read(GUIDE).matchAll(/mirzemehdi\/tapdance\/actions\/([a-z-]+)@(\S+)/g)].map((m) => [m[1], m[2]]);
+    expect(refs).toContainEqual(["android-emulator", `v${version}`]);
+    for (const [name, ref] of refs) expect([name, ref]).toEqual([name, `v${version}`]);
   });
 });
