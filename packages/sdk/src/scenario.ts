@@ -319,6 +319,18 @@ export interface RunScenarioOptions {
   resolvePath?: (path: string) => string;
   /** Tapdance Cloud: how long the scenario's own lease may wait for the machine (`LeaseOptions.machineWaitSeconds`); the lease's default when absent. */
   machineWaitSeconds?: number;
+  /**
+   * Try the scenario's own lease again when it is refused for a reason that passes by itself
+   * (NO_CAPACITY, or PROVIDER_UNAVAILABLE the provider marks retryable): after the wait the refusal
+   * names (30 s when it names none, 60 s at most), until `forMs` after the first try. Absent: one try.
+   */
+  leaseRetry?: {
+    forMs: number;
+    /** Called before each wait. */
+    onWait?: (error: TapdanceError, waitMs: number) => void;
+    /** The wait itself; a timer when absent. */
+    sleep?: (ms: number) => Promise<void>;
+  };
 }
 
 const WAITING: ReadonlySet<StepAction> = new Set(["wait_for", "expect_visible", "expect_not_visible", "sleep"]);
@@ -621,7 +633,7 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
   if (scenario.device && (await tapdance.current()) === undefined) {
     const d = scenario.device;
     const leaseStarted = Date.now();
-    const r = await tapdance.lease({
+    const lease = () => tapdance.lease({
       reuse: true,
       platform: d.platform,
       ...(d.device ? { device: d.device } : {}),
@@ -629,6 +641,20 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
       ...(d.image_tag ? { imageTag: d.image_tag } : {}),
       ...(options.machineWaitSeconds !== undefined ? { machineWaitSeconds: options.machineWaitSeconds } : {}),
     });
+    let r: Awaited<ReturnType<typeof lease>>;
+    for (;;) {
+      try {
+        r = await lease();
+        break;
+      } catch (error) {
+        const retry = options.leaseRetry;
+        const left = retry ? leaseStarted + retry.forMs - Date.now() : 0;
+        if (!retry || left <= 0 || !(error instanceof TapdanceError) || !error.retryable || (error.code !== "NO_CAPACITY" && error.code !== "PROVIDER_UNAVAILABLE")) throw error;
+        const waitMs = Math.min(error.retryAfterMs ?? 30_000, 60_000, left);
+        retry.onWait?.(error, waitMs);
+        await (retry.sleep ?? delay)(waitMs);
+      }
+    }
     leased = !r.reused;
     if (leased) leaseMs = Date.now() - leaseStarted;
   }

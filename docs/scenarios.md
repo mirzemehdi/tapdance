@@ -77,7 +77,9 @@ none to lease).
 - If the session already holds a device, the scenario runs on it. `platform` (or `device.platform`)
   must match it, or the run stops before the first step.
 - If the session holds none and the scenario has a `device` block, `tapdance run` leases that device,
-  runs the steps, and releases it at the end (unless `--keep-lease`).
+  runs the steps, and releases it at the end (unless `--keep-lease`). A lease refused because no device
+  is free right now (`NO_CAPACITY`, or a retryable `PROVIDER_UNAVAILABLE`) is tried again for up to 10
+  minutes; `run_scenario` and the SDK's `runScenario` (unless `leaseRetry` is given) try once.
 - If the session holds none and the scenario has no `device` block, the run fails with
   `NO_ACTIVE_LEASE`. Lease one first with `tapdance device lease --platform ios`.
 

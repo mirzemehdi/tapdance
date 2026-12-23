@@ -255,6 +255,58 @@ describe("scenario files (FakeProvider)", () => {
     expect(lease.mock.calls[1]![0]).toMatchObject({ platform: "android", machineWaitSeconds: 600 });
   });
 
+  // MOCKED (FakeProvider, and a lease made to refuse): the scenario's own lease tried again.
+  it("tries its own lease again when asked to, after the wait the refusal names (30 s when it names none, 60 s at most)", async () => {
+    const scenario = validateScenario({ name: "x", device: { platform: "android" }, steps: [{ press_key: { key: "home" } }] });
+    const { t } = await setup();
+    const lease = vi.spyOn(t, "lease");
+    lease
+      .mockRejectedValueOnce(new TapdanceError("NO_CAPACITY", "no free machine"))
+      .mockRejectedValueOnce(new TapdanceError("PROVIDER_UNAVAILABLE", "the machine is busy", { retryable: true, retryAfterMs: 120_000 }))
+      .mockRejectedValueOnce(new TapdanceError("NO_CAPACITY", "no free machine", { retryAfterMs: 5000 }));
+    const waits: number[] = [];
+    const told: string[] = [];
+    const report = await runScenario(t, scenario, {
+      leaseRetry: { forMs: 600_000, sleep: async (ms) => void waits.push(ms), onWait: (e, ms) => told.push(`${e.code} ${ms}`) },
+    });
+    expect(waits).toEqual([30_000, 60_000, 5000]);
+    expect(told).toEqual(["NO_CAPACITY 30000", "PROVIDER_UNAVAILABLE 60000", "NO_CAPACITY 5000"]);
+    expect(lease).toHaveBeenCalledTimes(4);
+    expect(report).toMatchObject({ status: "pass", leased: true });
+  });
+
+  // MOCKED (FakeProvider, and a lease made to refuse).
+  it("does not try its lease again for a refusal that waiting will not change, or when not asked to", async () => {
+    const scenario = validateScenario({ name: "x", device: { platform: "android" }, steps: [{ press_key: { key: "home" } }] });
+    const { t } = await setup();
+    const lease = vi.spyOn(t, "lease");
+    const sleep = vi.fn(async () => {});
+    const asked = { leaseRetry: { forMs: 600_000, sleep } };
+    // PROVIDER_UNAVAILABLE only when the provider marks it as passing by itself.
+    lease.mockRejectedValueOnce(new TapdanceError("PROVIDER_UNAVAILABLE", "the address is wrong"));
+    await expect(runScenario(t, scenario, asked)).rejects.toMatchObject({ code: "PROVIDER_UNAVAILABLE" });
+    lease.mockRejectedValueOnce(new TapdanceError("NO_CAPACITY", "the plan allows no device", { retryable: false }));
+    await expect(runScenario(t, scenario, asked)).rejects.toMatchObject({ code: "NO_CAPACITY" });
+    // No other code, whatever it says about itself.
+    lease.mockRejectedValueOnce(new TapdanceError("TIMEOUT", "no device in time"));
+    await expect(runScenario(t, scenario, asked)).rejects.toMatchObject({ code: "TIMEOUT" });
+    // Not asked to (the SDK's default, and MCP run_scenario): the refusal as it came.
+    lease.mockRejectedValueOnce(new TapdanceError("NO_CAPACITY", "no free machine"));
+    await expect(runScenario(t, scenario)).rejects.toMatchObject({ code: "NO_CAPACITY" });
+    expect(lease).toHaveBeenCalledTimes(4);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  // MOCKED (FakeProvider, and a lease that always refuses); the waits are real, 10 ms each.
+  it("gives up on its lease when the time is over, with the last refusal as it came", async () => {
+    const scenario = validateScenario({ name: "x", device: { platform: "android" }, steps: [{ press_key: { key: "home" } }] });
+    const { t } = await setup();
+    const refusal = new TapdanceError("NO_CAPACITY", "no free machine", { retryAfterMs: 10 });
+    const lease = vi.spyOn(t, "lease").mockRejectedValue(refusal);
+    await expect(runScenario(t, scenario, { leaseRetry: { forMs: 40 } })).rejects.toBe(refusal);
+    expect(lease.mock.calls.length).toBeGreaterThan(1);
+  });
+
   it("uses the device the session already holds, even when the device block names another model", async () => {
     const { t, provider } = await setup();
     await t.lease({ platform: "android", device: "Pixel 8" });

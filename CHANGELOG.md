@@ -20,6 +20,14 @@ file means the code exists, not that it has been tested on every platform.
   `TAPDANCE_PROVIDER` and no secret. Run once on GitHub, on a pull request of a test repository
   ([evidence](docs/testing/evidence/2026-12-23-hosted-runner-android.md)).
 
+### Changed
+
+- `tapdance run` tries its scenario's own lease again when it is refused for a reason that passes by
+  itself (`NO_CAPACITY`, or a `PROVIDER_UNAVAILABLE` marked retryable): after the wait the refusal
+  names (30 s when it names none, 60 s at most), for up to 10 minutes from the first try, with a line
+  on stderr each time. Until now the run stopped at the first refusal. MCP `run_scenario` and the
+  SDK's `runScenario` still try once; the SDK takes the new option `leaseRetry`.
+
 ### Fixed
 
 - `tapdance devices install android <version>` on a machine whose Android SDK has no emulator package

@@ -246,7 +246,8 @@ run, and use a runner that takes one job and is then thrown away.
   also from forks, can read the caches of the default branch. A self-hosted runner keeps the file by
   itself.
 - **One device at a time.** The jobs of two pull requests share one Tapdance Cloud machine; the second
-  lease can be refused while the first job holds the device.
+  lease is refused while the first job holds the device. `tapdance run` tries it again for up to 10
+  minutes, then the job ends with that refusal (not yet seen on GitHub).
 - **The artifact holds your app's screens**: screenshots, UI trees and any recording. In a public
   repository everyone signed in to GitHub can download it.
 - **A report that cannot be read leaves the old comment.** A run without a report is shown as NO

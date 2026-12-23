@@ -53,6 +53,11 @@ Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main
           ...(o.baseline ? { baseline: o.baseline } : {}),
           // Tapdance Cloud: a new machine takes several minutes to create, so the scenario's own lease waits for it as long as `device lease` does.
           machineWaitSeconds: 600,
+          // A refusal that passes by itself (another run holds the account's device, no free machine) is tried again for 10 minutes.
+          leaseRetry: {
+            forMs: 600_000,
+            onWait: (e, ms) => out.progress(`${e.message.replace(/\.$/, "")}. Trying the lease again in ${Math.ceil(ms / 1000)} s (for up to 10 minutes from the first try).`),
+          },
           // Each step's line as it finishes: on stdout as part of the result, on stderr with --json.
           onStep: (s) => (out.jsonMode ? out.progress(stepLine(s)) : process.stdout.write(`${stepLine(s)}\n`)),
         });
