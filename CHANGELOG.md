@@ -10,6 +10,16 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Added
+
+- A third GitHub composite action, `actions/android-emulator`, for proof on a pull request with no
+  account and no machine of your own ([guide](docs/guides/pull-request-proof.md#a-device-inside-the-runner)):
+  on a GitHub-hosted Linux runner it switches KVM on, adds the emulator and one system image
+  (`api-level`, default 34) to the runner's Android SDK and starts a Tapdance worker, so
+  `actions/verify` after it runs the scenarios on the runner's own emulator, with no
+  `TAPDANCE_PROVIDER` and no secret. Run once on GitHub, on a pull request of a test repository
+  ([evidence](docs/testing/evidence/2026-12-23-hosted-runner-android.md)).
+
 ## [0.9.0] - 2026-12-15
 
 ### Added
