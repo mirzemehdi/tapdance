@@ -10,6 +10,15 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Added
+
+- A scenario run with a baseline (`tapdance run --baseline`, SDK `runScenario`, MCP `run_scenario`)
+  writes `proof-pairs.png` in the run's folder: one picture with a row per checkpoint that has a
+  screenshot in both runs, the baseline's screenshot, this run's and the picture of the changed
+  pixels. Failed checkpoints first, 12 rows at most. The report names it under `pairs` (`path`, and
+  `rows`, the checkpoints' names in order), `proof.md` links it and `tapdance run` prints its path.
+  Made with the repository's own PNG code.
+
 ## [0.10.0] - 2026-12-23
 
 ### Added

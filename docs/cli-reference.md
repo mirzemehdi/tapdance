@@ -622,7 +622,7 @@ Replays a scenario file (YAML or JSON; format in [scenarios.md](scenarios.md), a
 and the step types in `tapdance run --help`) on this session's
 device and prints one line per step (✓/✗, name, milliseconds), then PASS, FAIL or UNSURE and the paths
 of `report.md` and of `proof.html`, the run as one page to open in a browser (with `proof.md`, the
-verdict as Markdown for a pull request, beside it). If the session holds no device and the scenario has a `device:` block, that device is
+verdict as Markdown for a pull request, beside it). With `--baseline` it also prints the path of `proof-pairs.png`, the checkpoints' before and after in one picture. If the session holds no device and the scenario has a `device:` block, that device is
 leased for the run and released at the end; `--keep-lease` keeps it and renews it in the background.
 On Tapdance Cloud that lease waits up to 10 minutes for the machine to be created or started.
 A lease that is refused for a reason that passes by itself (`NO_CAPACITY`, or a `PROVIDER_UNAVAILABLE` marked retryable: no free device or machine, another run holding the device) is tried again after the wait the refusal names (30 s when it names none, 60 s at most), with a line on stderr each time; 10 minutes after the first try the command stops with that refusal.

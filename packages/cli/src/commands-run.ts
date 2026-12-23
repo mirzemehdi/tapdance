@@ -81,6 +81,7 @@ Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main
             `${dim("device:")} ${report.device.model} (${report.device.platform} ${report.device.osVersion})${report.app ? `  ${dim("app:")} ${report.app.id}` : ""}`,
             `${dim("report:")} ${report.summaryPath}`,
             `${dim("proof:")} ${report.proofPath}`,
+            ...(report.pairs ? [`${dim("pairs:")} ${report.pairs.path}`] : []),
             ...(keepalive ? [yellow(keepalive)] : []),
           ].join("\n"),
         );

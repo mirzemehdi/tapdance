@@ -20,7 +20,7 @@ import {
   type WaitCondition,
 } from "@tapdance/core";
 import { auditScreen } from "./audit.js";
-import { buildVerdict, compareCheckpoints, loadBaseline, type Verdict } from "./baseline.js";
+import { buildVerdict, compareCheckpoints, loadBaseline, writePairsSheet, type Verdict } from "./baseline.js";
 import { checksBefore, runChecks, type CheckResult, type CheckpointAudit } from "./checks.js";
 import { renewIfDue } from "./keepalive.js";
 import { proofData, renderProofHtml, renderProofMarkdown } from "./proof-page.js";
@@ -291,6 +291,8 @@ export interface ScenarioReport {
   checks: CheckResult[];
   /** The folder of the earlier run the checkpoints were compared with. */
   baseline?: string;
+  /** With a baseline: proof-pairs.png, one row of before, after and changed pixels per checkpoint both runs have a screenshot of, and the checkpoints' names in the order of the rows (failed first, 12 at most). */
+  pairs?: { path: string; rows: string[] };
   /** The run in one list: a line per step, per check and, with a baseline, per checkpoint. */
   verdict: Verdict;
   evidenceDir: string;
@@ -754,6 +756,7 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
   const failed = reports.filter((s) => s.status === "fail").length;
   const compared = baseline ? await compareCheckpoints(baseline, reports, dir, h.platform) : [];
   const verdict = buildVerdict(reports, checks, compared);
+  const pairs = baseline ? await writePairsSheet(baseline, reports, compared, dir) : undefined;
   const report: ScenarioReport = redactObject({
     scenario: scenario.name,
     ...(options.file ? { file: resolve(options.file) } : {}),
@@ -779,6 +782,7 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
     steps: reports,
     checks,
     ...(baseline ? { baseline: baseline.dir } : {}),
+    ...(pairs ? { pairs } : {}),
     verdict,
     evidenceDir: dir,
     reportPath: join(dir, "report.json"),
@@ -796,6 +800,7 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
   await tapdance.artifacts.record({ ...base, path: report.summaryPath, note: `scenario "${scenario.name}" ${report.status.toUpperCase()}: report.md` });
   await tapdance.artifacts.record({ ...base, path: report.proofPath, note: `scenario "${scenario.name}" ${report.verdict.status.toUpperCase()}: proof.html` });
   await tapdance.artifacts.record({ ...base, path: report.proofMarkdownPath, note: `scenario "${scenario.name}" ${report.verdict.status.toUpperCase()}: proof.md` });
+  if (report.pairs) await tapdance.artifacts.record({ ...base, path: report.pairs.path, note: `scenario "${scenario.name}": proof-pairs.png, before and after of ${report.pairs.rows.length} checkpoint(s)` });
   for (const c of compared.filter((x) => x.status === "fail")) await tapdance.artifacts.record({ ...base, path: c.files!.at(-1)!, note: `differences from the baseline at checkpoint: ${c.name}` });
   return report;
 }

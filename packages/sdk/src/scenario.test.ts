@@ -808,6 +808,75 @@ describe("scenario files (FakeProvider)", () => {
       expect(page).not.toContain("<img src=x");
     });
 
+    // MOCKED (FakeChecksProvider): the screenshots are pictures this test draws.
+    it("pairs: a run with a baseline writes proof-pairs.png, a row of before, after and changed pixels per compared checkpoint, and names it in the report", async () => {
+      const provider = new FakeChecksProvider();
+      provider.shot = picture();
+      provider.screen = screenOf("Welcome, ada@example.com");
+      const { t, cwd } = await setup(provider);
+      await t.lease({ platform: "android" });
+      const out = join(cwd, "baseline");
+      const first = await runScenario(t, scenario, { artifactsDir: out });
+      // No baseline, no pairs.
+      expect(first).not.toHaveProperty("pairs");
+      expect(existsSync(join(out, "proof-pairs.png"))).toBe(false);
+
+      provider.shot = picture({ text: false });
+      const after = await runScenario(t, scenario, { baseline: out, artifactsDir: join(cwd, "after") });
+      const path = join(cwd, "after", "proof-pairs.png");
+      expect(after.pairs).toEqual({ path, rows: ["signed in"] });
+      expect(JSON.parse(readFileSync(after.reportPath, "utf8"))).toMatchObject({ pairs: { path, rows: ["signed in"] } });
+      // Three pictures of 200 × 400 with 16 pixels around and between them.
+      const sheet = decodePng(readFileSync(path));
+      expect([sheet.width, sheet.height]).toEqual([16 + 216 * 3, 16 + 400 + 16]);
+      const at = (x: number, y: number) => [...sheet.data.subarray((y * sheet.width + x) * 4, (y * sheet.width + x) * 4 + 3)];
+      // Where the text was: dark before, the background's white after, red in the changed pixels.
+      expect(at(16 + 20, 16 + 200)).toEqual([20, 20, 20]);
+      expect(at(16 + 216 + 20, 16 + 200)).toEqual([255, 255, 255]);
+      expect(at(16 + 432 + 20, 16 + 200)).toEqual([255, 0, 64]);
+      expect(await readFile(after.proofMarkdownPath, "utf8")).toContain("[proof-pairs.png](proof-pairs.png)");
+      expect((await t.artifacts.list(t.sessionId)).some((a) => a.path === path)).toBe(true);
+
+      // The same picture as the baseline: before and after, and no third picture.
+      provider.shot = picture();
+      const same = await runScenario(t, scenario, { baseline: out });
+      expect(same.pairs?.rows).toEqual(["signed in"]);
+      const pair = decodePng(readFileSync(same.pairs!.path));
+      expect([pair.width, pair.height]).toEqual([16 + 216 * 2, 16 + 400 + 16]);
+    });
+
+    // MOCKED (FakeChecksProvider).
+    it("pairs: failed checkpoints come first, a large screenshot is scaled down, and a checkpoint with no screenshot on one side has no row", async () => {
+      const two = validateScenario({ name: "Proof", app: { id: "dev.tapdance.demo" }, steps: [{ checkpoint: { name: "start" } }, { tap: { text: "Sign in" } }, { checkpoint: { name: "signed in" } }] });
+      const provider = new FakeChecksProvider();
+      const large = (text: boolean) => picture({ width: 400, height: 960, text });
+      provider.shot = large(true);
+      provider.screen = screenOf("Welcome, ada@example.com");
+      const { t, cwd } = await setup(provider);
+      await t.lease({ platform: "android" });
+      const out = join(cwd, "baseline");
+      await runScenario(t, two, { artifactsDir: out });
+
+      // The second checkpoint's picture changes after the tap; the first stays.
+      provider.afterTap = () => (provider.shot = large(false));
+      const after = await runScenario(t, two, { baseline: out });
+      provider.afterTap = undefined;
+      expect(after.verdict.criteria.filter((c) => c.kind === "checkpoint").map((c) => [c.name, c.status])).toEqual([["start", "pass"], ["signed in", "fail"]]);
+      expect(after.pairs?.rows).toEqual(["signed in", "start"]);
+      // 400 × 960 becomes 200 × 480: three columns, two rows.
+      const sheet = decodePng(readFileSync(after.pairs!.path));
+      expect([sheet.width, sheet.height]).toEqual([16 + 216 * 3, 16 + 496 * 2]);
+
+      // A baseline whose checkpoint has no screenshot: nothing to put side by side, so no file.
+      const report = JSON.parse(readFileSync(join(out, "report.json"), "utf8"));
+      for (const s of report.steps) if (s.evidence?.screenshot) delete s.evidence.screenshot;
+      await writeFile(join(out, "report.json"), JSON.stringify(report));
+      provider.shot = large(true);
+      const none = await runScenario(t, two, { baseline: out });
+      expect(none).not.toHaveProperty("pairs");
+      expect(existsSync(join(none.evidenceDir, "proof-pairs.png"))).toBe(false);
+    });
+
     it("proof: a recording is played from the file beside the page, and each step under it carries its offset", async () => {
       const { t } = await setup();
       await t.lease({ platform: "android" });

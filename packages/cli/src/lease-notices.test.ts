@@ -182,6 +182,9 @@ describe("lease notices in CLI output (field run 2d; MOCKED provider)", () => {
     expect(text).not.toContain("skipped");
     // The page a person opens, named after the report.
     expect(text).toContain(`proof: ${join(cwd, "second", "proof.html")}`);
+    // Only the run with a baseline has before and after to put side by side.
+    expect(text).toContain(`pairs: ${join(cwd, "second", "proof-pairs.png")}`);
+    expect(text).not.toContain(join(cwd, "first", "proof-pairs.png"));
     expect(existsSync(join(cwd, "second", "proof.html"))).toBe(true);
     expect(process.exitCode).toBe(exitBefore);
     await t.close();
