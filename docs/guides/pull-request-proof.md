@@ -10,11 +10,11 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > ([evidence](../testing/evidence/2026-12-22-pull-request-proof-action.md)). The files are also checked
 > as text by unit tests (permissions, pinned actions, the commands and flags they call). The actions
 > are in release 0.9.0 and later: the tag in the example, `v0.9.0`, is the first that holds them.
-> An emulator inside the runner, with no account: the steps of `actions/android-emulator` ran in the
-> same test repository, written out in the workflow, and the released `verify` action then passed the
-> scenario on the runner's own emulator
-> ([evidence](../testing/evidence/2026-12-23-hosted-runner-android.md)). The action file itself has not
-> run on GitHub yet and is in no release: until the next one, write a commit of `main` after its `@`.
+> An emulator inside the runner, with no account: `actions/android-emulator` ran once on a pull
+> request of the same test repository, named by its commit, and the scenario passed on the runner's
+> own emulator and the comment was posted; its steps ran three times before that, written out in a
+> workflow ([evidence](../testing/evidence/2026-12-23-hosted-runner-android.md)). The action is in no
+> release yet: until the next one, write a commit of `main` after its `@`.
 > Not run: a pull request from a fork, several scenarios in one job, a self-hosted runner, iOS.
 > Not built: pictures or video in the comment, a comparison with the base branch, a run asked for by a
 > comment.
@@ -217,7 +217,7 @@ Nothing is kept between jobs: the image is downloaded every time.
 
 Seen in the test repository, on the runner GitHub gives a public repository (4 CPUs, 16 GB): the
 action's steps took 70 to 80 seconds, the first boot of the device 130 to 165 seconds, and the whole
-job, with an app build of five to six minutes, 10 to 12 minutes. The scenario itself took 28 seconds on
+workflow run, with an app build of five to six minutes, 10 to 12 minutes. The scenario itself took 28 seconds on
 a device that was already booted.
 
 Not run: the smaller runner of a private repository (2 CPUs, 8 GB), another API level, another device

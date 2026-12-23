@@ -17,8 +17,8 @@ file means the code exists, not that it has been tested on every platform.
   on a GitHub-hosted Linux runner it switches KVM on, adds the emulator and one system image
   (`api-level`, default 34) to the runner's Android SDK and starts a Tapdance worker, so
   `actions/verify` after it runs the scenarios on the runner's own emulator, with no
-  `TAPDANCE_PROVIDER` and no secret. Its steps ran on GitHub written out in a test repository's
-  workflow; the action file itself has not run there yet.
+  `TAPDANCE_PROVIDER` and no secret. Run once on GitHub, on a pull request of a test repository
+  ([evidence](docs/testing/evidence/2026-12-23-hosted-runner-android.md)).
 
 ## [0.9.0] - 2026-12-15
 

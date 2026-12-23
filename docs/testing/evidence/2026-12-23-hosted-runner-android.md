@@ -8,14 +8,15 @@ other machine. It ran three times in the public test repository of the
 [pull request proof record](2026-12-22-pull-request-proof-action.md), with `tapdance-cli@0.9.0` from
 npm: the first run stopped at the first lease, the second and third passed the scenario. In the third,
 the scenario was run by the released action `mirzemehdi/tapdance/actions/verify@v0.9.0` with no
-provider named.
+provider named. The composite action `actions/android-emulator` was written from those steps, and a
+fourth run used it on [a pull request](https://github.com/mirzemehdi/tapdance-proof-demo/pull/3) of the test repository: PASS, and the comment posted.
 
-**What this run is not.** The steps were written out in the test repository's workflow. They are the
-steps of the composite action `actions/android-emulator`, which was written from them afterwards: the
-action file itself has not run on GitHub. The workflow ran on a push to a branch, not on a pull
-request, and posted no comment. One repository, one scenario, one device type (Pixel 8, API 34), the
-runner of a public repository, three runs on one day. A build broken on purpose, several scenarios,
-the smaller runner of a private repository, another API level and iOS were not run.
+**What this run is not.** In the first three runs the steps were written out in the test repository's
+workflow, on a push to a branch, with no pull request and no comment. The action file ran once, in
+the fourth run, named by its commit: it is in no release. One repository, one scenario, one device
+type (Pixel 8, API 34), the runner of a public repository, four runs on one day, every scenario run
+that reached a device a pass. A build broken on purpose, several scenarios, the smaller runner of a
+private repository, another API level and iOS were not run.
 
 This is also the first time an agent's side (`tapdance run`) and the device ran on the same Linux
 machine with a local worker (Q-03, procedure 3, as far as a scenario run goes: no MCP client).
@@ -25,13 +26,13 @@ machine with a local worker (Q-03, procedure 3, as far as a scenario run goes: n
 | | |
 | --- | --- |
 | Repository under test | The public copy of an open-source Kotlin Multiplatform app template used for the pull request proof record, on a new branch with one more workflow file |
-| Trigger | A push to that branch. No pull request, no comment job, no secret in the workflow |
+| Trigger | Runs 1 to 3: a push to that branch, no pull request, no comment job. Run 4: a pull request from that branch. No secret in the workflow in any of them |
 | Runner | GitHub-hosted `ubuntu-latest` (image `ubuntu-26.04`): 4 CPUs, 15 GiB of memory, about 85 GB of free disk, no display. `ANDROID_HOME` set, with command-line tools and platform-tools; no emulator package and no system image |
 | Client | `tapdance-cli@0.9.0` from npm, installed with `npm install --global` |
 | Worker | The bundled Simlock worker as a plain process (`tapdance worker install`, no `--service`), on the runner's loopback address |
 | Device | Android emulator made by the worker: Pixel 8 profile, API 34, `google_apis`, x86_64, headless, `swiftshader_indirect` |
 | App and scenario | The debug APK the job built; the twelve-step onboarding scenario of the earlier record, unchanged |
-| Window | 2026-12-23 12:09 to 13:29 UTC |
+| Window | 2026-12-23 12:09 to 13:29 UTC (runs 1 to 3), 15:49 to 16:01 UTC (run 4) |
 
 ## The steps
 
@@ -69,6 +70,23 @@ Times, from the job logs:
 | App build | 5 min 19 s | 6 min 4 s |
 | Scenario | 28.0 s, on a device that was booted before | 226.4 s, with the first boot in it |
 
+## Run 4: the action file, on a pull request
+
+The test repository's own proof workflow (the guide's, as in the earlier record) was changed on the
+branch: the `verify` step lost its `env:` and got
+`mirzemehdi/tapdance/actions/android-emulator@<commit>` before it, after the app build. The trial
+workflow was removed, and the branch became [pull request 3](https://github.com/mirzemehdi/tapdance-proof-demo/pull/3).
+
+| | |
+| --- | --- |
+| Action | `actions/android-emulator` at the commit that added it; `actions/verify@v0.9.0` and `actions/comment@v0.9.0` |
+| The action's steps | 68 s: Node.js 1 s, the CLI 5 s, KVM under 1 s, the libraries 8 s, the emulator package and the system image 47 s, the worker check and start 7 s |
+| First lease | 160 s to "Granted", inside the first scenario's run |
+| Scenario | **PASS**, 0 failed, 0 unsure, 15 passed, 207.2 s |
+| After it | Verdict `pass`, the device released, the artifact uploaded |
+| Comment | One comment by the workflow's token: "Tapdance proof: PASS", the commit, both checkpoints and the checks |
+| Workflow run | 11 min 23 s, the `verify` and `comment` jobs green, the `fork` job skipped |
+
 ## What was seen for the first time
 
 - **KVM on a GitHub-hosted runner.** Before the rule `/dev/kvm` was `crw-rw----` and the runner's
@@ -105,9 +123,8 @@ Times, from the job logs:
 
 ## Not run
 
-- The composite action `actions/android-emulator` as a file: it was written after these runs, from
-  their steps, and is checked as text by unit tests only.
-- A pull request, the `comment` action and the fork guard with this device.
+- The action from a release tag: it ran named by its commit, once.
+- A pull request from a fork with this device.
 - A failing scenario, several scenarios in one job, a recording.
 - The runner of a private repository (2 CPUs, 8 GB), a larger runner, an ARM runner, a `container:`
   job.
@@ -120,5 +137,7 @@ The job logs and the artifact of run 3 (the run's folder with `proof.html`, `rep
 screenshots) are on the test repository's workflow runs
 [51330433662](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/51330433662) and
 [51341697412](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/51341697412); the first
-run is [51328630009](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/51328630009).
+run is [51328630009](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/51328630009), and
+run 4 is [51373515489](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/51373515489),
+with its comment on the pull request.
 GitHub keeps logs and artifacts for a limited time. Nothing from them is committed here.
