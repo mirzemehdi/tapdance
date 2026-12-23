@@ -7,13 +7,15 @@ emulator, and keeps one comment on the pull request current with the verdict. It
 repository, on [its pull request 1](https://github.com/mirzemehdi/tapdance-proof-demo/pull/1), with
 release 0.9.0: the actions at the tag `v0.9.0` and `tapdance-cli@0.9.0` from npm. The one comment went
 NO RESULT, NO RESULT, NO RESULT, FAIL, PASS over five runs of the workflow. This was the first run on
-GitHub of the two actions and of `tapdance proof comment` (Y-24, E-10).
+GitHub of the two actions and of `tapdance proof comment` (Y-24, E-10). A sixth run, on 2026-12-23,
+was a second pull request with the app broken on purpose: see "Added on 2026-12-23".
 
 **What this run is not.** One repository, one scenario, one Android emulator type, one pull request
-from a branch of the same repository. The FAIL was not a build broken on purpose: the scenario was
-wrong and the app wrote error lines (see "Found in these runs"). Two of the five runs were refused by
-the Tapdance Cloud service for a fault of the service, and both runs that reached a device got a
-machine that was made for them: a run on a machine that was stopped before is not in this record.
+from a branch of the same repository (and a second one for the sixth run). The FAIL of run 4 was not a
+build broken on purpose: the scenario was wrong and the app wrote error lines (see "Found in these
+runs"). Two of the first five runs were refused by the Tapdance Cloud service for a fault of the
+service, and both of those five that reached a device got a machine that was made for them; a build
+broken on purpose and a machine that was stopped before are in run 6 only, once each.
 Several scenarios in one job, an UNSURE verdict, `fail-on` other than its default, a pull request from
 a fork, Dependabot, a self-hosted runner and iOS were not run.
 
@@ -103,8 +105,9 @@ As they were in these runs. Nothing here was changed in Tapdance by this record.
    guard token list and the start at the same moment, and the provider refused the start. The next
    request (run 3) found the service deleting that machine, and the one after it (run 4) got a new
    machine. Every GitHub-hosted runner is a new computer, so with the service as it was deployed on
-   these dates a run that finds the account's machine stopped fails this way. A fix is written on the
-   service's side and was not deployed when run 5 ran; run 5 passed because its machine was new.
+   these dates a run that finds the account's machine stopped fails this way. A fix was written on the
+   service's side and was not deployed when run 5 ran; run 5 passed because its machine was new. The
+   fix was deployed on 2026-12-23, and run 6 started a stopped machine.
 2. **`tapdance run` does not try again after a retryable service error.** `NO_CAPACITY` ("Wait 30 s and
    lease again") and `PROVIDER_UNAVAILABLE` ("Wait 5 s and lease again") ended the run at once, so the
    job ended with NO RESULT.
@@ -128,9 +131,31 @@ As they were in these runs. Nothing here was changed in Tapdance by this record.
 9. **Each run used a new guard token.** The account's limit is 5 from the last 7 days, as the guide
    says; the runs of 2026-12-15 used at most three of them.
 
+## Added on 2026-12-23: a build broken on purpose, on a machine that was stopped
+
+After the service's fix for finding 1 was deployed (2026-12-23, about 00:20 UTC), a second pull
+request was opened in the test repository, from a branch of the first one's branch: one line taken
+out of the onboarding screen, so that "Get Started" no longer opens the home screen. The app builds
+as before. The account's Cloud machine was stopped when the run started, and the runner was a new
+computer, which is the case that failed in run 2.
+
+| # | Commit | Window (UTC) | What `tapdance run` ended with | Job | The comment after it |
+| --- | --- | --- | --- | --- | --- |
+| 6 | `26952cc` | 12-23 00:24 to 00:35 | FAIL: steps 1 to 7 passed, step 8 failed (the notification prompt of the home screen never came), 4 skipped; the three checks passed; 159.3 s | red, exit 12 | created on the second pull request: FAIL |
+
+- **The broken build was caught.** The comment names step 8, its failure screenshot and its tree, and
+  lists the four steps that did not run as not decided. The `crashes` and `fault_logs` checks passed:
+  this break writes no error and crashes nothing, and the build was green (7 min 12 s).
+- **The stopped machine started.** One line "the Android machine is starting (booting, 5%)", then ten
+  more progress lines, and 86 seconds after the first request the machine answered with a warm spare;
+  the device was granted two seconds later. In the service's cloud project the write of the guard
+  token list ended before the start was sent, and the start ended without an error.
+- **A new pull request gets its own comment.** The first pull request's comment was not touched.
+- The machine was stopped again half a minute after the release step. The artifact was 155 KB.
+
 ## Not run
 
-- A pull request whose app is broken on purpose, and one from a fork.
-- A run that finds the account's Cloud machine stopped and gets a device (see finding 1).
+- A pull request from a fork.
 - More than one scenario in a job, an UNSURE verdict, `fail-on: unsure` and `fail-on: never`.
 - A self-hosted runner, a local worker, iOS.
+- A second start of a stopped machine: run 6 is the only one.
