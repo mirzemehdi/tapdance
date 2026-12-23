@@ -369,6 +369,10 @@ From nothing to a first proof, on Tapdance Cloud (the same prompt is in the [REA
 > `tapdance run`, and tell me its verdict and the path of `proof.html`. Use the `tapdance` CLI with
 > `--json` until the MCP tools are loaded: they load when your session starts again, so do not
 > restart yourself for them, I will restart you when you are done. Release the phone at the end.
+> If I also ask for proof on my pull requests, add the workflow from
+> https://github.com/mirzemehdi/tapdance/blob/main/docs/guides/pull-request-proof.md with this
+> scenario file and the step that builds my app, and ask me to add the repository secret
+> `TAPDANCE_API_KEY` myself: never ask for its value.
 
 ## If it fails
 
