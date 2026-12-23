@@ -9,12 +9,12 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > pull request with the app broken on purpose got FAIL
 > ([evidence](../testing/evidence/2026-12-22-pull-request-proof-action.md)). The files are also checked
 > as text by unit tests (permissions, pinned actions, the commands and flags they call). The actions
-> are in release 0.9.0 and later: the tag in the example, `v0.9.0`, is the first that holds them.
+> are in release 0.9.0 and later; the tag in the example, `v0.10.0`, is the current release.
 > An emulator inside the runner, with no account: `actions/android-emulator` ran once on a pull
 > request of the same test repository, named by its commit, and the scenario passed on the runner's
 > own emulator and the comment was posted; its steps ran three times before that, written out in a
-> workflow ([evidence](../testing/evidence/2026-12-23-hosted-runner-android.md)). The action is in no
-> release yet: until the next one, write a commit of `main` after its `@`.
+> workflow ([evidence](../testing/evidence/2026-12-23-hosted-runner-android.md)). The action is in
+> release 0.10.0 and later.
 > Not run: a pull request from a fork, several scenarios in one job, a self-hosted runner, iOS.
 > Not built: pictures or video in the comment, a comparison with the base branch, a run asked for by a
 > comment.
@@ -84,7 +84,7 @@ jobs:
       # Build the app your scenarios install (their `app.path`) here. For example:
       # - run: ./gradlew assembleDebug
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.9.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.10.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -101,7 +101,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/comment@v0.9.0
+      - uses: mirzemehdi/tapdance/actions/comment@v0.10.0
 
   # Says why nothing ran for a pull request from a fork.
   fork:
@@ -196,9 +196,9 @@ Tapdance Cloud account, no machine of yours, and no secret in the job that runs 
 code. Put `actions/android-emulator` before `actions/verify` and remove that step's `env:`:
 
 ```yaml
-      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.9.0
+      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.10.0
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.9.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.10.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
