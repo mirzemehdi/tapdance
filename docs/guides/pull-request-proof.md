@@ -239,10 +239,13 @@ run, and use a runner that takes one job and is then thrown away.
 
 - **`TAPDANCE_API_KEY` is in the job that runs the pull request's code.** Everyone who can push a
   branch to the repository can use it. A fork does not get it, by GitHub's default.
-- **Tapdance Cloud on a runner that starts empty: five jobs in seven days.** Each job makes a new
-  guard token, and an account holds 5 from the last 7 days; the next lease is refused
-  ([Tapdance Cloud](../cloud.md#set-it-up)). Keeping `~/.tapdance/credentials.json` between jobs
-  avoids it, but the file holds secrets and GitHub's Actions cache is not private: pull requests,
+- **Tapdance Cloud on a runner that starts empty: five guard tokens while the machine runs.** Each
+  job makes a new guard token, and an account holds 5 from the last 7 days; the next lease is refused
+  ([Tapdance Cloud](../cloud.md#set-it-up)). A stopped machine lets the earlier ones go when it is
+  leased again, so with `stop-machine: true` (the default) the limit is not reached. The service does
+  this since 2026-12-23; it has not yet been seen over six jobs on GitHub. With `stop-machine: false`
+  and jobs close together the limit is still there. Keeping `~/.tapdance/credentials.json` between
+  jobs avoids it, but the file holds secrets and GitHub's Actions cache is not private: pull requests,
   also from forks, can read the caches of the default branch. A self-hosted runner keeps the file by
   itself.
 - **One device at a time.** The jobs of two pull requests share one Tapdance Cloud machine; the second
