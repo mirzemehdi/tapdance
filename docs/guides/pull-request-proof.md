@@ -4,10 +4,15 @@ A GitHub Actions workflow that replays your saved [scenarios](../scenarios.md) o
 and posts the verdict as one comment: PASS, FAIL or UNSURE (NO RESULT when a run left no report), the
 failed and undecided criteria, the checkpoints and the checks. A later push updates the same comment.
 
-> Not run: this workflow and its two actions have not run on GitHub yet. Their files are checked as
-> text by unit tests (permissions, pinned actions, the commands and flags they call), and
-> `tapdance proof comment`, which writes the comment, is unit-tested. The actions are in
-> release 0.9.0 and later: the tag in the example, `v0.9.0`, is the first that holds them.
+> Run on GitHub: in one test repository, on a GitHub-hosted runner with a Tapdance Cloud Android
+> emulator and one scenario; one comment went NO RESULT, FAIL and PASS over five runs
+> ([evidence](../testing/evidence/2026-12-22-pull-request-proof-action.md)). The files are also checked
+> as text by unit tests (permissions, pinned actions, the commands and flags they call). The actions
+> are in release 0.9.0 and later: the tag in the example, `v0.9.0`, is the first that holds them.
+> Not run: a pull request from a fork, several scenarios in one job, a self-hosted runner, iOS.
+> Known, with the Tapdance Cloud service as deployed on 2026-12-22: a job that finds your account's
+> machine stopped ends with NO RESULT (`NO_CAPACITY` after five minutes of "booting, 10%"), and so
+> does the next one (`PROVIDER_UNAVAILABLE`); the one after that gets a new machine.
 > Not built: pictures or video in the comment, a comparison with the base branch, a run asked for by a
 > comment.
 
