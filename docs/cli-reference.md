@@ -35,7 +35,7 @@ Global flags for every command: `--json`, `-c, --config <path>`, `--session <id>
 | Apps | [`app install / launch / stop / kill / build / uninstall / clear / list`](#app) |
 | UI | [`ui inspect / audit / tap / type / swipe / wait / sequence / alert / key`](#ui) |
 | Evidence | [`screenshot`](#screenshot), [`record start / stop`](#record), [`logs`](#logs), [`artifacts`](#artifacts) |
-| Scenarios | [`run`](#run), [`proof comment`](#proof-comment) |
+| Scenarios | [`run`](#run), [`proof comment`](#proof-comment), [`proof media`](#proof-media) |
 | Hosting (on the host) | [`host up`](#host-up), [`host status / pause / resume / warm / builds / artifacts / token / gh-login / down`](#host) |
 | Hosting (on the agent's machine) | [`connect`](#connect), [`connect --list`](#connect), [`disconnect`](#connect) |
 | Machines in your own cloud (on the agent's machine) | [`machine create / list / stop / start / destroy`](#machine), [`machine auto / auto on / auto off`](#machine-auto) |
@@ -682,6 +682,36 @@ also when it is UNSURE (the comment is written first; the default is `never`). E
 folder without a readable report (without `--allow-missing`: also for one with no report) or a
 refused option. The GitHub actions that use this command are in
 [proof on a pull request](guides/pull-request-proof.md).
+
+### `proof media`
+
+```text
+tapdance proof media <run-folder...> --out <folder> [--commit <sha>] [--allow-missing]
+```
+
+Copies the pictures and recordings of one or more finished runs into `--out <folder>`, ready to be
+attached to a pull request comment, and writes the text that names them, `media.md`. It takes each
+run's `proof-pairs.png` (a run with a baseline writes it) and its recordings (`recording.mp4`,
+`recording-2.mp4`, ...), in the order of the folders, the picture before the recordings. The copies
+are named `01-proof-pairs.png`, `02-recording.mp4`, ...: the order to attach them in, which is the
+order `media.md` names them in. The command needs no device and no session, and it posts nothing.
+`--out` must be a new folder or an empty one.
+
+The files are read as data, because a run's folder can hold what the code under test put there. Only
+those file names are looked at. A file is copied only when it is a plain file (not a link) of at
+most 10 MB whose first bytes are those of a PNG picture or of an MP4 video, and only the first 20
+are. Every other one is left out and named in `media.md` with the reason; the first 10 are named, the
+rest counted. `media.md` starts with `<!-- tapdance-proof-media -->`; the scenario's name goes into it
+as code, like every text in [`proof comment`](#proof-comment), and `--commit` is 7 to 40 hex
+characters. Each `<run-folder>` must hold a `report.json` (the scenario's name is read from it);
+`--allow-missing` passes over a folder that has none.
+
+When no file is copied, `media.md` is not written and the exit code is still 0. With `--json` stdout
+is `{ body, files, leftOut }`: `body` is the path of `media.md` (absent when nothing was copied),
+`files` has `file`, `scenario`, `kind` (`pairs` or `recording`) and `bytes` for each copy, and
+`leftOut` has `scenario`, `file` and `reason`. Exit code 2 for a folder without a readable report, an
+`--out` folder that is not empty or a refused option. The comment action uses this command when it
+has an attach token: [pictures and recordings in the pull request](guides/pull-request-proof.md#pictures-and-recordings-in-the-pull-request).
 
 ## People
 
@@ -2428,6 +2458,16 @@ Commands:
                                      cannot add a link, a mention or markup to
                                      the comment. Needs no device and posts
                                      nothing
+  media [options] <run-folder...>    Copy the pictures and recordings of one or
+                                     more `tapdance run` folders into a new
+                                     folder, numbered in the order to attach
+                                     them to a pull request comment, with the
+                                     text that names them (media.md). Takes each
+                                     run's proof-pairs.png and recordings by
+                                     these names only, and only a plain file of
+                                     at most 10 MB that starts as a PNG picture
+                                     or an MP4 video; at most 20 files. Needs no
+                                     device and posts nothing
   help [command]                     display help for command
 ```
 
@@ -2457,6 +2497,29 @@ Options:
                        instead of refusing it. The comment is then never a pass,
                        and `--fail-on fail` exits with code 12 too
   -h, --help           display help for command
+```
+
+### `tapdance proof media`
+
+```text
+Usage: tapdance proof media [options] <run-folder...>
+
+Copy the pictures and recordings of one or more `tapdance run` folders into a
+new folder, numbered in the order to attach them to a pull request comment, with
+the text that names them (media.md). Takes each run's proof-pairs.png and
+recordings by these names only, and only a plain file of at most 10 MB that
+starts as a PNG picture or an MP4 video; at most 20 files. Needs no device and
+posts nothing
+
+Arguments:
+  run-folder       folders `tapdance run` wrote, each holding a report.json
+
+Options:
+  --out <folder>   the folder to write into: a new one, or an empty one
+  --commit <sha>   the commit the scenarios ran on
+  --allow-missing  pass over a run folder that has no report.json instead of
+                   refusing it
+  -h, --help       display help for command
 ```
 
 ### `tapdance worker`

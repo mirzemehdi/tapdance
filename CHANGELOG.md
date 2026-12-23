@@ -18,6 +18,17 @@ file means the code exists, not that it has been tested on every platform.
   pixels. Failed checkpoints first, 12 rows at most. The report names it under `pairs` (`path`, and
   `rows`, the checkpoints' names in order), `proof.md` links it and `tapdance run` prints its path.
   Made with the repository's own PNG code.
+- Pictures and recordings in the pull request, as a second comment. The comment action has a new
+  input, `attach-token`: a classic personal access token of a user who can write to the repository.
+  With it the action posts each run's `proof-pairs.png` and recordings in a comment by that user,
+  under the verdict comment, and replaces that comment on every run
+  ([guide](docs/guides/pull-request-proof.md#pictures-and-recordings-in-the-pull-request)). Without
+  it nothing changes: GitHub's own workflow token cannot attach a file. Needs GitHub CLI 2.99.0 or
+  later on the runner. Not yet posted on GitHub.
+- `tapdance proof media <run-folder>... --out <folder>` (SDK `renderProofMedia`): copies the runs'
+  `proof-pairs.png` and recordings into a new folder, numbered in the order to attach them, with the
+  text that names them. It reads the files as data: these names only, a plain file of at most 10 MB
+  that starts as a PNG picture or an MP4 video, 20 files at most; the rest is named as left out.
 
 ## [0.10.0] - 2026-12-23
 

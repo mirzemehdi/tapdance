@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -421,6 +421,74 @@ describe("tapdance CLI (built)", () => {
     expect(tapdance(["proof", "comment", join(dir, "bad"), "--allow-missing"]).code).toBe(2);
     writeFileSync(join(dir, "bad", "report.json"), `{"scenario":"${"x".repeat(2_000_001)}"}`);
     expect(JSON.parse(tapdance(["--json", "proof", "comment", join(dir, "bad")]).stdout).error.message).toContain("over 2 MB");
+  });
+
+  it("proof media: copies the pictures and recordings it checked into a new folder, in order, with the text that names them", () => {
+    const dir = mkdtempSync(join(tmpdir(), "td-media-"));
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypmp42"), Buffer.alloc(8)]);
+    const folder = (name: string, files: Record<string, Buffer | string>) => {
+      mkdirSync(join(dir, name));
+      const report = {
+        scenario: name,
+        durationMs: 1500,
+        device: { platform: "ios", model: "iPhone 16", osVersion: "18.2" },
+        summary: { passed: 1, failed: 0, skipped: 0 },
+        steps: [{ index: 1, name: "launch_app", status: "pass", durationMs: 1500 }],
+        checks: [],
+        verdict: { status: "pass", criteria: [{ kind: "step", name: "1 launch_app", status: "pass", reason: "The step passed" }] },
+      };
+      writeFileSync(join(dir, name, "report.json"), JSON.stringify(report));
+      for (const [file, bytes] of Object.entries(files)) writeFileSync(join(dir, name, file), bytes);
+      return join(dir, name);
+    };
+    // Files a run writes, and files only something else could have put in an artifact: none of the second kind is copied.
+    const a = folder("login", { "proof-pairs.png": png, "recording.mp4": mp4, "recording-10.mp4": mp4, "recording-2.mp4": mp4, "other.png": png, "recording-x.mp4": mp4 });
+    const b = folder("checkout", { "proof-pairs.png": "<svg onload=alert(1)>", "recording.mp4": Buffer.concat([mp4, Buffer.alloc(10_000_000)]) });
+    writeFileSync(join(dir, "outside.mp4"), mp4);
+    symlinkSync(join(dir, "outside.mp4"), join(b, "recording-2.mp4"));
+    const out = join(dir, "media");
+    const r = tapdance(["--json", "proof", "media", a, b, "--out", out, "--commit", "0123abc"]);
+    expect([r.code, r.stderr]).toEqual([0, ""]);
+    expect(JSON.parse(r.stdout)).toEqual({
+      body: join(out, "media.md"),
+      files: [
+        { file: join(out, "01-proof-pairs.png"), scenario: "login", kind: "pairs", bytes: png.length },
+        { file: join(out, "02-recording.mp4"), scenario: "login", kind: "recording", bytes: mp4.length },
+        { file: join(out, "03-recording-2.mp4"), scenario: "login", kind: "recording", bytes: mp4.length },
+        { file: join(out, "04-recording-10.mp4"), scenario: "login", kind: "recording", bytes: mp4.length },
+      ],
+      leftOut: [
+        { scenario: "checkout", file: "proof-pairs.png", reason: "not a PNG picture" },
+        { scenario: "checkout", file: "recording.mp4", reason: "over 10 MB" },
+        { scenario: "checkout", file: "recording-2.mp4", reason: "not a plain file" },
+      ],
+    });
+    expect(readdirSync(out).sort()).toEqual(["01-proof-pairs.png", "02-recording.mp4", "03-recording-2.mp4", "04-recording-10.mp4", "media.md"]);
+    expect(readFileSync(join(out, "01-proof-pairs.png")).equals(png)).toBe(true);
+    const body = readFileSync(join(out, "media.md"), "utf8");
+    expect(body.startsWith("<!-- tapdance-proof-media -->\n")).toBe(true);
+    expect(body).toContain("commit 0123abc");
+    expect(body).toContain("4. `login`: screen recording");
+    expect(body).toContain("- `checkout` `recording.mp4`: over 10 MB");
+    expect(tapdance(["proof", "media", a, "--out", join(dir, "said")]).stdout).toContain(`Wrote ${join(dir, "said", "media.md")}: 4 files`);
+
+    // Nothing to show: no text is written, and that is not an error.
+    const plain = folder("settings", {});
+    const none = tapdance(["--json", "proof", "media", plain, "--out", join(dir, "none")]);
+    expect([none.code, JSON.parse(none.stdout)]).toEqual([0, { files: [], leftOut: [] }]);
+    expect(existsSync(join(dir, "none", "media.md"))).toBe(false);
+    // A folder that already holds something is not written into: what is in it would be posted with the rest.
+    expect(tapdance(["proof", "media", a, "--out", out]).code).toBe(2);
+    // A folder with no report is refused, or passed over with --allow-missing; what is not a report is refused either way.
+    mkdirSync(join(dir, "empty"));
+    writeFileSync(join(dir, "empty", "recording.mp4"), mp4);
+    expect(tapdance(["proof", "media", a, join(dir, "empty"), "--out", join(dir, "m1")]).code).toBe(2);
+    const passed = tapdance(["--json", "proof", "media", join(dir, "empty"), plain, "--allow-missing", "--out", join(dir, "m2")]);
+    expect([passed.code, JSON.parse(passed.stdout)]).toEqual([0, { files: [], leftOut: [] }]);
+    writeFileSync(join(dir, "empty", "report.json"), "{}");
+    expect(tapdance(["proof", "media", join(dir, "empty"), "--allow-missing", "--out", join(dir, "m3")]).code).toBe(2);
+    expect(tapdance(["proof", "media", a, "--out", join(dir, "m4"), "--commit", "main"]).code).toBe(2);
   });
 
   it("run --help shows a scenario that parses, the step types and where the format is documented", () => {

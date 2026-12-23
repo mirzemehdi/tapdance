@@ -1,7 +1,7 @@
 // Pure functions on text: no device, no provider, no network. The reports are written here by hand, in the shape `tapdance run` writes.
 import { describe, expect, it } from "vitest";
 import { TapdanceError } from "@tapdance/core";
-import { parseProofReport, PROOF_COMMENT_MARKER, renderProofComment } from "./proof-comment.js";
+import { parseProofReport, PROOF_COMMENT_MARKER, PROOF_MEDIA_MARKER, renderProofComment, renderProofMedia } from "./proof-comment.js";
 
 type Json = Record<string, unknown>;
 
@@ -209,5 +209,36 @@ describe("parseProofReport", () => {
 
   it("reads a report with fields this version does not know", () => {
     expect(parse(report({ somethingNew: { a: 1 } })).scenario).toBe("login");
+  });
+});
+
+describe("renderProofMedia", () => {
+  it("starts with a marker of its own and names the files in their order", () => {
+    const body = renderProofMedia(
+      [
+        { scenario: "login", kind: "pairs" },
+        { scenario: "login", kind: "recording" },
+        { scenario: "checkout", kind: "recording" },
+      ],
+      { commit: "0123abc0123abc0123abc" },
+    );
+    expect(body.startsWith(`${PROOF_MEDIA_MARKER}\n### Tapdance proof: pictures and recordings\n`)).toBe(true);
+    // The verdict comment is found by its own marker at the start: this comment is never taken for it.
+    expect(body.startsWith(PROOF_COMMENT_MARKER)).toBe(false);
+    expect(body).toContain("commit 0123abc0123a");
+    expect(body).toContain("1. `login`: before, after and changed pixels of each compared checkpoint\n2. `login`: screen recording\n3. `checkout`: screen recording\n");
+    expect(body).not.toContain("Left out");
+  });
+
+  it("keeps a scenario's name inactive, says which files were left out and why, and refuses a commit that is not a hash", () => {
+    const body = renderProofMedia([{ scenario: "@someone [x](https://evil.example) `<!-- tapdance-proof-media -->", kind: "recording" }], {
+      leftOut: Array.from({ length: 12 }, (_, i) => ({ scenario: "checkout", file: `recording-${i + 2}.mp4`, reason: "over 10 MB" })),
+    });
+    expect(body.split(PROOF_MEDIA_MARKER)).toHaveLength(2);
+    expect(body).toContain("1. `@someone [x](https://evil.example) '<! -- tapdance-proof-media -->`: screen recording");
+    expect(body).toContain("Left out (they are in the runs' files):");
+    expect(body).toContain("- `checkout` `recording-2.mp4`: over 10 MB");
+    expect(body).toContain("- `checkout` `recording-11.mp4`: over 10 MB\n- and 2 more\n");
+    expect(usageError(() => renderProofMedia([{ scenario: "login", kind: "pairs" }], { commit: "main" })).message).toContain("--commit");
   });
 });
