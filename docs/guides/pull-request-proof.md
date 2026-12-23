@@ -19,7 +19,9 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > Pictures and recordings in a second comment (`attach-token`): built, and checked by unit tests with
 > a stand-in for the GitHub CLI; nothing has been posted on GitHub with it yet, and it is not in
 > release 0.10.0.
-> Not built: a comparison with the base branch, a run asked for by a comment.
+> A run on the base commit to compare with (`baseline-run`): built, and checked by unit tests with a
+> stand-in for `tapdance`; not run on GitHub yet, and not in release 0.10.0.
+> Not built: a run asked for by a comment.
 
 ## What you get
 
@@ -135,6 +137,7 @@ when a step before failed, releases the device and uploads the runs' folders.
 | `fail-on` | `fail` | When the step fails: `fail` (a run failed), `unsure` (a run failed or could not be decided) or `never`. |
 | `stop-machine` | `true` | With `TAPDANCE_PROVIDER=cloud`: stop the Tapdance Cloud machine when the device is released. `false` leaves it running for the next job. |
 | `artifact-name` | `tapdance-proof` | The artifact with the runs' folders. |
+| `baseline-run` | `false` | `true` in a call that runs the scenarios on the base commit first: see [compare with the base commit](#compare-with-the-base-commit). |
 | `version` | this release | The `tapdance-cli` version to install. |
 
 Outputs: `verdict` (`fail`, `unsure` or `pass`; empty when a report cannot be read) and
@@ -173,7 +176,8 @@ order, it shows:
 
 - each run's `proof-pairs.png`: the before, after and changed pixels of the checkpoints. Only a run
   with a baseline writes it ([scenarios](../scenarios.md#compare-with-a-baseline-run)), and the
-  workflow above runs without one, so with that workflow there is none yet;
+  workflow above runs without one; [compare with the base commit](#compare-with-the-base-commit)
+  adds it;
 - each run's recordings (`recording.mp4`, `recording-2.mp4`, ...), when the scenario has a
   `start_recording` step.
 
@@ -283,6 +287,73 @@ anyone's pull request. The `if:` in this workflow does not stop that, because a 
 runs the fork's copy of the file. Set "Require approval for all external contributors" (Settings,
 Actions, General), read a pull request's changes under `.github/workflows/` before you approve its
 run, and use a runner that takes one job and is then thrown away.
+
+## Compare with the base commit
+
+The workflow above says whether the scenarios pass on the pull request. The `verify` job can also run
+them on the base commit first and compare: every checkpoint of the pull request's run with the same
+checkpoint of the base commit's run, its elements and then its screenshot
+([scenarios](../scenarios.md#compare-with-a-baseline-run)). It costs a second build and a second run
+of every scenario. It is off unless you write it: replace the steps of the `verify` job with these.
+
+```yaml
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      # Build the app of the base commit here.
+
+      - uses: mirzemehdi/tapdance/actions/verify@v0.10.0
+        with:
+          baseline-run: true
+          scenarios: |
+            scenarios/signin.scenario.yaml
+        env:
+          TAPDANCE_PROVIDER: cloud
+          TAPDANCE_API_KEY: ${{ secrets.TAPDANCE_API_KEY }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Build the app of the pull request here, the same way.
+
+      - uses: mirzemehdi/tapdance/actions/verify@v0.10.0
+        with:
+          scenarios: |
+            scenarios/signin.scenario.yaml
+        env:
+          TAPDANCE_PROVIDER: cloud
+          TAPDANCE_API_KEY: ${{ secrets.TAPDANCE_API_KEY }}
+```
+
+The first call runs the scenario files as they are on the base commit and keeps the runs' folders. It
+gives no verdict and uploads nothing; it releases the device and leaves a Tapdance Cloud machine
+running. The second call runs the scenarios again and compares each one with the run that has the
+same place in the list, so both calls name the same files in the same order. Its artifact holds the
+base commit's runs too, under `base/`. The second checkout removes what the first build left in the
+workspace (`actions/checkout` cleans it by default), so the app is built again.
+
+What changes in the comment:
+
+- **A checkpoint that differs from the base commit is a FAIL**, and with `fail-on: fail` the check on
+  the pull request fails: also when the pull request changed that screen on purpose. The comment
+  names the elements that were added, removed or changed. `fail-on: never` keeps the check green,
+  for every other failure too; there is no setting in between.
+- **A checkpoint only one of the two runs took is UNSURE**: one the pull request adds to a scenario,
+  or one the base commit's run did not reach.
+- **A scenario with no run on the base commit is not compared**: a file the pull request adds, or an
+  app that did not build there. Its run is as without this section.
+- **A screen that does not hold still differs every time** (a clock, a counter, an animation): take
+  checkpoints on screens that do.
+- Each compared run writes `proof-pairs.png`, the before, the after and the changed pixels of its
+  checkpoints in one picture. It is in the artifact, and with an attach token
+  [in the pull request](#pictures-and-recordings-in-the-pull-request).
+
+Between the two calls the device is free: with Tapdance Cloud another pull request's job can take it,
+and the second call then waits for it ([limits](#limits)). Not run on GitHub yet. The input is not in
+release 0.10.0: until the next release, name the verify action by a commit of `main` that has it.
 
 ## Limits
 

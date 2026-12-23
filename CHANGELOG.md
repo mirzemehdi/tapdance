@@ -25,6 +25,13 @@ file means the code exists, not that it has been tested on every platform.
   ([guide](docs/guides/pull-request-proof.md#pictures-and-recordings-in-the-pull-request)). Without
   it nothing changes: GitHub's own workflow token cannot attach a file. Needs GitHub CLI 2.99.0 or
   later on the runner. Not yet posted on GitHub.
+- A comparison with the base commit on a pull request. The verify action has a new input,
+  `baseline-run`: a call with `baseline-run: true` runs the scenarios on the base commit and keeps
+  the runs, and the call after it compares each scenario with the run of the same place in the list
+  (`tapdance run --baseline`), so the comment says what changed and the runs write `proof-pairs.png`
+  ([guide](docs/guides/pull-request-proof.md#compare-with-the-base-commit)). Off unless the workflow
+  is written that way. A checkpoint that differs is a FAIL, as with every baseline. Not yet run on
+  GitHub.
 - `tapdance proof media <run-folder>... --out <folder>` (SDK `renderProofMedia`): copies the runs'
   `proof-pairs.png` and recordings into a new folder, numbered in the order to attach them, with the
   text that names them. It reads the files as data: these names only, a plain file of at most 10 MB

@@ -120,7 +120,8 @@ describe("the pull request proof workflow and its actions", () => {
     const release = s.find((x) => x.run?.includes("tapdance device release"))!;
     const upload = s.find((x) => x.uses?.startsWith("actions/upload-artifact@"))!;
     expect(release.if).toBe("always()");
-    expect(upload.if).toBe("always()");
+    // A run on the base commit uploads nothing: the call after it uploads both.
+    expect(upload.if).toBe("always() && inputs.baseline-run != 'true'");
     // Every scenario gets its folder before it runs, so one that left no report is shown as no result, not left out.
     const run = s.find((x) => x.run?.includes("tapdance run"))!.run!;
     expect(run.indexOf("mkdir -p")).toBeLessThan(run.indexOf("tapdance run"));
@@ -198,6 +199,56 @@ describe("the pull request proof workflow and its actions", () => {
     // Only folders 01 to 99 are read, so a longer list is refused before anything runs.
     const many = runStep(script, fake, { SCENARIOS: "a.yaml\n".repeat(100) });
     expect([many.code, existsSync(join(many.temp, "calls"))]).toEqual([1, false]);
+  });
+
+  it("a run on the base commit is a call of the verify action that keeps its runs as the baseline: no verdict, no upload, the machine left running (fake tapdance)", () => {
+    const s = steps(VERIFY);
+    expect(action(VERIFY).inputs["baseline-run"]!.default).toBe("false");
+    const run = s.find((x) => x.run?.includes("tapdance run"))!;
+    expect(run.env).toEqual({ SCENARIOS: "${{ inputs.scenarios }}", BASELINE_RUN: "${{ inputs.baseline-run }}" });
+    expect(s.find((x) => x.run?.includes("--fail-on"))!.if).toBe("inputs.baseline-run != 'true'");
+    // FAKE executable: writes down its arguments, fails for one scenario and leaves an empty report.json for the others. No device.
+    const fake = '#!/bin/bash\necho "$*" >> "$RUNNER_TEMP/calls"\ncase "$2" in *broken*) exit 12 ;; esac\nif [ "$1" = run ]; then touch "$5/report.json"; fi\n';
+    const temp = mkdtempSync(join(tmpdir(), "td-act-"));
+    const runs = join(temp, "tapdance-proof", "runs");
+    const calls = () => {
+      const lines = readFileSync(join(temp, "calls"), "utf8").trimEnd().split("\n");
+      writeFileSync(join(temp, "calls"), "");
+      return lines;
+    };
+    const SCENARIOS = "a.yaml\nb/broken.yaml\nc.yaml\n";
+    expect(runStep(run.run!, fake, { RUNNER_TEMP: temp, SCENARIOS, BASELINE_RUN: "true" }).code).toBe(0);
+    // Under a name that is no number: the verdict and the comment read only the numbered folders.
+    expect(readdirSync(runs)).toEqual(["base"]);
+    expect(calls()).toEqual([`run a.yaml --keep-lease --out ${runs}/base/01`, `run b/broken.yaml --keep-lease --out ${runs}/base/02`, `run c.yaml --keep-lease --out ${runs}/base/03`]);
+    // The call after it compares each scenario with the run of the same number, where that run left a report.
+    expect(runStep(run.run!, fake, { RUNNER_TEMP: temp, SCENARIOS, BASELINE_RUN: "false" }).code).toBe(0);
+    expect(readdirSync(runs).sort()).toEqual(["01", "02", "03", "base"]);
+    expect(calls()).toEqual([
+      `run a.yaml --keep-lease --out ${runs}/01 --baseline ${runs}/base/01`,
+      `run b/broken.yaml --keep-lease --out ${runs}/02`,
+      `run c.yaml --keep-lease --out ${runs}/03 --baseline ${runs}/base/03`,
+    ]);
+    // The base commit's call releases the device and never stops the Cloud machine: the next call leases it again.
+    const release = s.find((x) => x.run?.includes("tapdance device release"))!;
+    expect(release.env).toEqual({ STOP_MACHINE: "${{ inputs.stop-machine }}", BASELINE_RUN: "${{ inputs.baseline-run }}" });
+    const released = (BASELINE_RUN: string) => {
+      expect(runStep(release.run!, fake, { RUNNER_TEMP: temp, TAPDANCE_PROVIDER: "cloud", STOP_MACHINE: "true", BASELINE_RUN }).code).toBe(0);
+      return calls();
+    };
+    expect([released("true"), released("false")]).toEqual([["device release"], ["device release --stop-machine"]]);
+  });
+
+  it("the guide's job with a run on the base commit checks out twice without credentials and runs the same scenarios twice", () => {
+    const block = [...read(GUIDE).matchAll(/```yaml\n([\s\S]*?)```/g)].map((m) => m[1]!).find((b) => b.includes("baseline-run: true"))!;
+    const s = parse(block) as Step[];
+    const checkout = workflow().jobs["verify"]!.steps.find((x) => x.uses?.startsWith("actions/checkout@"))!.uses;
+    expect(s.map((x) => x.uses)).toEqual([checkout, `mirzemehdi/tapdance/actions/verify@v${version}`, checkout, `mirzemehdi/tapdance/actions/verify@v${version}`]);
+    expect(s[0]!.with).toEqual({ ref: "${{ github.event.pull_request.base.sha }}", "persist-credentials": false });
+    expect(s[2]!.with).toEqual({ "persist-credentials": false });
+    expect(s[1]!.with).toEqual({ "baseline-run": true, scenarios: s[3]!.with!["scenarios"] });
+    expect(Object.keys(s[3]!.with!)).toEqual(["scenarios"]);
+    expect(s[1]!.env).toEqual(s[3]!.env);
   });
 
   it("the emulator action switches KVM on, brings the emulator package before the system image, and starts a worker, not a host (fake tapdance and sdkmanager)", () => {
