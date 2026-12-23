@@ -13,6 +13,9 @@ import type { VerdictStatus } from "./baseline.js";
 /** The comment's first line: how a later run finds its own comment to update it. */
 export const PROOF_COMMENT_MARKER = "<!-- tapdance-proof -->";
 
+/** The first line of the comment that holds the pictures and recordings: another comment, by another author. */
+export const PROOF_MEDIA_MARKER = "<!-- tapdance-proof-media -->";
+
 /** GitHub refuses a comment over 65,536 characters; this leaves room. */
 const MAX_BODY = 60_000;
 /** The longest text from a report shown in one place. */
@@ -231,4 +234,50 @@ export function renderProofComment(reports: ProofReport[], options: ProofComment
   let room = MAX_BODY - done([...head, ...table, "", `and ${rows.length} more`, ...foot(true)], true).body.length;
   const fit = rows.filter((line) => (room -= line.length + 1) >= 0);
   return done([...head, ...table, ...fit, ...(fit.length < rows.length ? ["", `and ${rows.length - fit.length} more`] : []), ...foot(true)], true);
+}
+
+/** One file shown under the media comment's text: a run's proof-pairs.png or one of its recordings. */
+export interface ProofMediaFile {
+  scenario: string;
+  kind: "pairs" | "recording";
+}
+
+export interface ProofMediaOptions {
+  /** The commit the scenarios ran on, 7 to 40 hex characters. */
+  commit?: string;
+  /** Files of the runs that are not shown, each with why. */
+  leftOut?: Array<{ scenario: string; file: string; reason: string }>;
+}
+
+const MEDIA_KIND = { pairs: "before, after and changed pixels of each compared checkpoint", recording: "screen recording" } as const;
+/** How many files that were left out are named one by one. */
+const MAX_LEFT_OUT = 10;
+
+/**
+ * The text of the comment that holds the runs' pictures and recordings. It names the files in the
+ * order they are attached in: whoever posts it puts them under this text, in that order.
+ */
+export function renderProofMedia(files: ProofMediaFile[], options: ProofMediaOptions = {}): string {
+  if (options.commit !== undefined && !/^[0-9a-f]{7,40}$/.test(options.commit)) {
+    throw new TapdanceError("USAGE", "--commit must be a commit hash: 7 to 40 characters of 0-9 and a-f");
+  }
+  const leftOut = options.leftOut ?? [];
+  return [
+    PROOF_MEDIA_MARKER,
+    "### Tapdance proof: pictures and recordings",
+    "",
+    `${options.commit ? `commit ${options.commit.slice(0, 12)} · ` : ""}The files under this text, in this order:`,
+    "",
+    ...files.map((f, i) => `${i + 1}. ${code(f.scenario)}: ${MEDIA_KIND[f.kind]}`),
+    ...(leftOut.length
+      ? [
+          "",
+          "Left out (they are in the runs' files):",
+          "",
+          ...leftOut.slice(0, MAX_LEFT_OUT).map((f) => `- ${code(f.scenario)} ${code(f.file)}: ${f.reason}`),
+          ...(leftOut.length > MAX_LEFT_OUT ? [`- and ${leftOut.length - MAX_LEFT_OUT} more`] : []),
+        ]
+      : []),
+    "",
+  ].join("\n");
 }

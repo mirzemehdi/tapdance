@@ -1,11 +1,32 @@
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, open, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { Command } from "commander";
-import { ERROR_CODES, parseProofReport, renderProofComment, TapdanceError, type ProofReport } from "@tapdance/sdk";
+import { ERROR_CODES, parseProofReport, renderProofComment, renderProofMedia, TapdanceError, type ProofMediaFile, type ProofReport } from "@tapdance/sdk";
 import { output, type GlobalOptions } from "./context.js";
 
 /** A report of a long run is some hundred kilobytes; a larger file is not read. */
 const MAX_REPORT_BYTES = 2_000_000;
+/** GitHub takes a picture of 10 MB in a comment, and a video of 10 MB on a free plan. */
+const MAX_MEDIA_BYTES = 10_000_000;
+/** How many files one comment shows. */
+const MAX_MEDIA_FILES = 20;
+const PNG_START = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/** Why a file of a run is not shown, or its size. The file may come from a pull request's code: only its kind and size are trusted, and only after this. */
+async function mediaSize(path: string, kind: ProofMediaFile["kind"]): Promise<number | string> {
+  const s = await lstat(path);
+  if (!s.isFile()) return "not a plain file";
+  if (s.size > MAX_MEDIA_BYTES) return "over 10 MB";
+  const start = Buffer.alloc(12);
+  const handle = await open(path, "r");
+  try {
+    await handle.read(start, 0, start.length, 0);
+  } finally {
+    await handle.close();
+  }
+  if (kind === "pairs") return start.subarray(0, 8).equals(PNG_START) ? s.size : "not a PNG picture";
+  return start.toString("latin1", 4, 8) === "ftyp" ? s.size : "not an MP4 video";
+}
 
 export function registerProofCommands(program: Command, globals: () => GlobalOptions): void {
   const proof = program.command("proof").description("Put the proof of finished runs where a person reads it");
@@ -54,6 +75,64 @@ export function registerProofCommands(program: Command, globals: () => GlobalOpt
           out.result({ ...rest, file: o.out }, () => `Wrote ${o.out}: ${comment.verdict.toUpperCase()}, ${comment.scenarios} scenario${comment.scenarios === 1 ? "" : "s"}${comment.noResult ? `, ${comment.noResult} with no result` : ""}${comment.cut ? ", shortened to fit" : ""}`);
         }
         if (o.failOn === "unsure" ? comment.verdict !== "pass" : o.failOn === "fail" && (comment.verdict === "fail" || comment.noResult > 0)) process.exitCode = ERROR_CODES.SCENARIO_FAILED;
+      } catch (error) {
+        process.exitCode = out.error(error);
+      }
+    });
+
+  proof
+    .command("media")
+    .description(
+      "Copy the pictures and recordings of one or more `tapdance run` folders into a new folder, numbered in the order to attach them to a pull request comment, with the text that names them (media.md). Takes each run's proof-pairs.png and recordings by these names only, and only a plain file of at most 10 MB that starts as a PNG picture or an MP4 video; at most 20 files. Needs no device and posts nothing",
+    )
+    .argument("<run-folder...>", "folders `tapdance run` wrote, each holding a report.json")
+    .requiredOption("--out <folder>", "the folder to write into: a new one, or an empty one")
+    .option("--commit <sha>", "the commit the scenarios ran on")
+    .option("--allow-missing", "pass over a run folder that has no report.json instead of refusing it")
+    .action(async (folders: string[], o: { out: string; commit?: string; allowMissing?: boolean }) => {
+      const out = output(globals());
+      try {
+        await mkdir(o.out, { recursive: true });
+        if ((await readdir(o.out)).length) throw new TapdanceError("USAGE", `${o.out} is not empty`, { hint: "Name a new folder with --out: every file in it is taken for one to attach." });
+        const files: Array<ProofMediaFile & { from: string; name: string; bytes: number }> = [];
+        const leftOut: Array<{ scenario: string; file: string; reason: string }> = [];
+        for (const folder of folders) {
+          const file = join(folder, "report.json");
+          const size = await stat(file).then(
+            (s) => s.size,
+            (error: NodeJS.ErrnoException) => {
+              if (o.allowMissing && error.code === "ENOENT") return undefined;
+              throw new TapdanceError("USAGE", `Cannot read ${file}: ${error.code ?? error.message}`, { hint: "Name the folder a `tapdance run` wrote (its --out)." });
+            },
+          );
+          if (size === undefined) continue;
+          if (size > MAX_REPORT_BYTES) throw new TapdanceError("USAGE", `${file} is over 2 MB, more than a report of \`tapdance run\` holds, so it is not read`);
+          const { scenario } = parseProofReport(await readFile(file, "utf8"), file);
+          // Only the names a run gives its own files: recording.mp4, then recording-2.mp4 and so on.
+          const names = await readdir(folder);
+          const recordings = names
+            .flatMap((name) => {
+              const n = /^recording(?:-([1-9]\d?))?\.mp4$/.exec(name);
+              return n ? [{ name, n: Number(n[1] ?? 1) }] : [];
+            })
+            .sort((a, b) => a.n - b.n);
+          const found = [...(names.includes("proof-pairs.png") ? [{ name: "proof-pairs.png", kind: "pairs" as const }] : []), ...recordings.map((r) => ({ name: r.name, kind: "recording" as const }))];
+          for (const { name, kind } of found) {
+            const bytes = files.length >= MAX_MEDIA_FILES ? `more than ${MAX_MEDIA_FILES} files` : await mediaSize(join(folder, name), kind);
+            if (typeof bytes === "string") leftOut.push({ scenario, file: name, reason: bytes });
+            else files.push({ scenario, kind, from: join(folder, name), name: `${String(files.length + 1).padStart(2, "0")}-${name}`, bytes });
+          }
+        }
+        if (!files.length) {
+          out.result({ files: [], leftOut }, () => `No picture or recording to show${leftOut.length ? `: ${leftOut.length} left out` : ""}`);
+          return;
+        }
+        const body = join(o.out, "media.md");
+        // The text first: a commit that is refused leaves no file behind.
+        await writeFile(body, renderProofMedia(files, { commit: o.commit, leftOut }));
+        for (const f of files) await copyFile(f.from, join(o.out, f.name));
+        const shown = files.map((f) => ({ file: join(o.out, f.name), scenario: f.scenario, kind: f.kind, bytes: f.bytes }));
+        out.result({ body, files: shown, leftOut }, () => `Wrote ${body}: ${files.length} file${files.length === 1 ? "" : "s"}${leftOut.length ? `, ${leftOut.length} left out` : ""}`);
       } catch (error) {
         process.exitCode = out.error(error);
       }
