@@ -195,7 +195,7 @@ export function renderProofMarkdown(report: ScenarioReport): string {
     "</details>",
   );
   const recordings = report.steps.flatMap((s) => (s.action === "start_recording" && s.evidence?.recording ? [link(s.evidence.recording)] : []));
-  lines.push("", `The run's folder: [proof.html](proof.html) · [report.json](report.json) · [report.md](report.md)${recordings.length ? ` · ${recordings.join(" · ")}` : ""}`);
+  lines.push("", `The run's folder: [proof.html](proof.html) · [report.json](report.json) · [report.md](report.md)${report.pairs ? " · [proof-pairs.png](proof-pairs.png)" : ""}${recordings.length ? ` · ${recordings.join(" · ")}` : ""}`);
   lines.push("", "Replayed by Tapdance from a scenario file. A replay repeats the steps; it does not restore app data, accounts, network, location or time.", "");
   return lines.join("\n");
 }

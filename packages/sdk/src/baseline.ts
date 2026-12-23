@@ -2,7 +2,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { TapdanceError, toTapdanceError, type Platform } from "@tapdance/core";
 import type { CheckResult } from "./checks.js";
-import { decodePng, diffPixels, encodePng } from "./image.js";
+import { decodePng, diffPixels, downscale, encodePng, type RgbaImage } from "./image.js";
+import { rowsSheet } from "./image-sheet.js";
 import type { StepReport } from "./scenario.js";
 import { elementFingerprint, isStatusBar, type FingerprintElement } from "./tapdance.js";
 
@@ -261,6 +262,47 @@ export async function compareCheckpoints(baseline: Baseline, steps: StepReport[]
     if (!taken.has(name)) criteria.push({ kind: "checkpoint", name, status: "unsure", reason: "The baseline has this checkpoint and this run did not take it", files: [theirs.tree] });
   }
   return criteria;
+}
+
+/** The longer side of each picture on the pairs sheet, the space between them, and the most rows it holds. */
+const PAIR_LONG_SIDE = 480;
+const PAIR_GAP = 16;
+const PAIR_ROWS = 12;
+const PAIR_ORDER: Record<VerdictStatus, number> = { fail: 0, unsure: 1, pass: 2 };
+
+/**
+ * `proof-pairs.png` in the run's folder: one row per checkpoint both runs have a screenshot of, with
+ * the baseline's screenshot (before), this run's (after) and, where the comparison wrote one, the
+ * picture of the changed pixels. Failed checkpoints first, then undecided, then passed; at most 12
+ * rows. Returns the file and the checkpoint names in the order of the rows, or nothing when no
+ * checkpoint has both screenshots.
+ */
+export async function writePairsSheet(baseline: Baseline, steps: StepReport[], compared: Criterion[], dir: string): Promise<{ path: string; rows: string[] } | undefined> {
+  const byName = new Map(compared.map((c) => [c.name, c]));
+  const pairs = steps
+    .flatMap((s) => {
+      const criterion = s.checkpoint ? byName.get(s.checkpoint.name) : undefined;
+      const before = s.checkpoint ? baseline.checkpoints.get(s.checkpoint.name)?.screenshot : undefined;
+      const after = s.evidence?.screenshot;
+      if (s.status !== "pass" || !criterion || !before || !after) return [];
+      return [{ name: criterion.name, status: criterion.status, files: [before, after, criterion.files?.find((f) => f.endsWith("-diff.png"))] }];
+    })
+    .sort((a, b) => PAIR_ORDER[a.status] - PAIR_ORDER[b.status]);
+  const rows: Array<Array<RgbaImage | undefined>> = [];
+  const names: string[] = [];
+  for (const pair of pairs) {
+    if (rows.length === PAIR_ROWS) break;
+    try {
+      rows.push(await Promise.all(pair.files.map(async (f) => (f ? downscale(decodePng(await readFile(f)), PAIR_LONG_SIDE) : undefined))));
+      names.push(pair.name);
+    } catch {
+      // A screenshot that cannot be read has no row; the checkpoint's line in the verdict says why.
+    }
+  }
+  if (rows.length === 0) return undefined;
+  const path = join(dir, "proof-pairs.png");
+  await writeFile(path, encodePng(rowsSheet(rows, { gap: PAIR_GAP, background: [240, 240, 240] })));
+  return { path, rows: names };
 }
 
 /** The run in one list. A check that is only reported (`info`) is not a criterion. */

@@ -230,6 +230,7 @@ Each run writes an evidence folder in the session's artifacts folder (`artifacts
 | `report.md` | A short summary: device, app, environment, one table row per step, and the failures. |
 | `proof.html` | The run as one page to open in a browser: the verdict, the checkpoints' screenshots, the recording with its steps, the checks. See [The proof page](#the-proof-page). |
 | `proof.md` | The verdict as Markdown for a pull request. |
+| `proof-pairs.png` | Only with `--baseline`: one picture with a row per checkpoint, the baseline's screenshot, this run's and the changed pixels. See [Compare with a baseline run](#compare-with-a-baseline-run). |
 | `step-NN-failure.png` | The screen when step NN failed. |
 | `step-NN-tree.json` | The full UI tree (all elements, not only interactive ones) when step NN failed. |
 | `step-NN-screenshot.png` | A `take_screenshot` step's image. |
@@ -389,6 +390,14 @@ pixels in red:
 ```text
 ✗ checkpoint "signed in": The UI tree is the same as the baseline but the screenshot differs: 0.280 % of the pixels (6867 of 2449440, limit 0.020 %); the changed pixels are red in the last file; the top 132 rows (the status bar) were not compared
 ```
+
+The run also writes `proof-pairs.png`, one picture to show what changed: a row per checkpoint that
+has a screenshot in both runs, with the baseline's screenshot on the left, this run's in the middle
+and, where the comparison wrote a `step-NN-diff.png`, that picture on the right (a checkpoint whose UI
+tree differs has no third picture). Failed checkpoints come first, then undecided ones, then passed
+ones, 12 rows at most; each picture is scaled down to 480 pixels on its longer side. The picture
+holds no text: `report.json` names the rows in order under `pairs.rows`, and the path under
+`pairs.path`. Unit-tested with pictures drawn by the tests; not yet made from a device's screenshots.
 
 The reason gives the number of changed pixels, the number compared and the rows left out, for a
 passing comparison too. The two numbers (32 of 255, 0.020 %) and the iOS strip are fixed. They held
