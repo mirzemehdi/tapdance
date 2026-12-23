@@ -33,7 +33,12 @@ iOS is not offered. For iPhones, use a Mac of your own (`local`, or `self-hosted
 
    A CI runner that starts each job with an empty `~/.tapdance` makes a new guard token on every
    lease. An account can hold 5 guard tokens from the last 7 days. After that the next lease is
-   refused, with the service's own message and hint. To reuse one token, keep
+   refused, with the service's own message and hint. A machine that is stopped lets the earlier
+   ones go: the lease that starts it keeps only its own token. So jobs that stop the machine when
+   they end (`tapdance device release --stop-machine`, the default of the
+   [pull request action](guides/pull-request-proof.md)) do not reach the limit; jobs that leave it
+   running still can. The service does this since 2026-12-23; it is tested in the service with a
+   stand-in machine, and has not yet been seen over six jobs. To reuse one token, keep
    `~/.tapdance/credentials.json` between jobs, for example in your CI's cache (the file holds
    secrets, so keep that cache private). Deleting the machine in your Tapdance Cloud account removes
    its guard tokens.
