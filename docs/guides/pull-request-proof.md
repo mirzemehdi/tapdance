@@ -16,14 +16,13 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > workflow ([evidence](../testing/evidence/2026-12-23-hosted-runner-android.md)). The action is in
 > release 0.10.0 and later.
 > Not run: a pull request from a fork, several scenarios in one job, a self-hosted runner, iOS.
-> Pictures and links to the recordings in a second comment by the workflow's own token (`pictures`):
-> built, and checked by unit tests with a stand-in for the GitHub CLI; the steps have not run on
-> GitHub. Done by hand, with a person's sign-in, in a public test repository: a picture kept in a
-> commit under such a ref was shown in a pull request comment, and a recording uploaded as an
-> artifact that is not zipped was handed out by GitHub as a download. It is in release 0.11.0 and
-> later.
-> A run on the base commit to compare with (`baseline-run`): built, and checked by unit tests with a
-> stand-in for `tapdance`; not run on GitHub yet. It is in release 0.11.0 and later.
+> Pictures and links to the recordings in a second comment by the workflow's own token (`pictures`),
+> and a run on the base commit to compare with (`baseline-run`): checked by unit tests, and run once
+> on GitHub, on a pull request of the same test repository with release 0.11.0: the changed screen
+> was UNSURE, the before and after picture was shown in the pull request, and the recording was
+> linked as a download ([evidence](../testing/evidence/2026-12-24-pictures-on-pull-request.md)). Not run: a
+> private repository, a second commit on the same pull request, more than one recording. Both are in
+> release 0.11.0 and later.
 > Not built: a run asked for by a comment.
 
 ## What you get
@@ -361,8 +360,9 @@ What changes in the comment:
   [in the pull request](#pictures-and-recordings-in-the-pull-request).
 
 Between the two calls the device is free: with Tapdance Cloud another pull request's job can take it,
-and the second call then waits for it ([limits](#limits)). Not run on GitHub yet. The input is in
-release 0.11.0 and later.
+and the second call then waits for it ([limits](#limits)). Run once on GitHub, on the runner's own
+emulator ([evidence](../testing/evidence/2026-12-24-pictures-on-pull-request.md)); not with a
+Tapdance Cloud device. The input is in release 0.11.0 and later.
 
 ## Limits
 
