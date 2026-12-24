@@ -10,6 +10,8 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-24
+
 ### Added
 
 - A scenario run with a baseline (`tapdance run --baseline`, SDK `runScenario`, MCP `run_scenario`)
@@ -25,6 +27,15 @@ file means the code exists, not that it has been tested on every platform.
   ([guide](docs/guides/pull-request-proof.md#pictures-and-recordings-in-the-pull-request)). Without
   it nothing changes: GitHub's own workflow token cannot attach a file. Needs GitHub CLI 2.99.0 or
   later on the runner. Not yet posted on GitHub.
+- Pictures and links to the recordings in the pull request without a second token. The comment
+  action has a new input, `pictures`: with `true`, the workflow's own token writes the second
+  comment and updates it on every run
+  ([guide](docs/guides/pull-request-proof.md#without-a-second-token)). Each run's `proof-pairs.png`
+  is shown in it; the pictures are kept in the repository, in one commit under the ref
+  `refs/tapdance/proof/pr-<number>` (no branch, no tag), which needs `contents: write` in the comment
+  job. Each of the first 5 recordings is uploaded as an artifact of its own that is not zipped, and
+  its link downloads the video. Off by default; with an attach token it does nothing. The steps have
+  not run on GitHub.
 - A comparison with the base commit on a pull request. The verify action has a new input,
   `baseline-run`: a call with `baseline-run: true` runs the scenarios on the base commit and keeps
   the runs, and the call after it compares each scenario with the run of the same place in the list

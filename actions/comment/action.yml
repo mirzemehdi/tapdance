@@ -4,7 +4,9 @@ description: Post the verdict of Tapdance scenario runs as one pull request comm
 # Runs in a job of its own, on a GitHub-hosted runner, with `pull-requests: write` and no checkout.
 # It runs none of the pull request's code: it downloads the runs' folders, reads each report.json as
 # data and writes the comment with `tapdance proof comment`. With an attach token it also posts the
-# runs' pictures and recordings in a second comment, after `tapdance proof media` checked them.
+# runs' pictures and recordings in a second comment, after `tapdance proof media` checked them. With
+# `pictures: true` and no attach token, its own token shows the pictures in that second comment and
+# links each recording, uploaded as an artifact of its own.
 
 inputs:
   artifact-name:
@@ -22,6 +24,9 @@ inputs:
   attach-token:
     description: "Optional. A classic personal access token of a user who can write to the repository. With it, the runs' before and after pictures and recordings are posted in a second comment, by that user: the workflow's own token cannot attach files. Without it, nothing changes."
     default: ""
+  pictures:
+    description: "Optional. With `true`, a second comment by the workflow's own token shows the runs' before and after pictures and links their recordings. The pictures are kept in the repository, in one commit under the ref `refs/tapdance/proof/pr-<number>`, which is no branch: the token then needs `contents: write` too. Each of the first 5 recordings is uploaded as an artifact of its own, and its link downloads it. With an attach token this input does nothing."
+    default: "false"
   version:
     description: "The tapdance-cli version to install. Default: the version of the release this action comes from."
     default: ""
@@ -155,3 +160,176 @@ runs:
           set -- "$@" --attach "$file"
         done
         gh pr comment "$PULL_REQUEST" --repo "$GITHUB_REPOSITORY" --body-file "$dir/media/media.md" "$@"
+
+    - name: Collect the pictures and recordings for the workflow's own token
+      id: pictures
+      if: inputs.pictures == 'true' && inputs.attach-token == ''
+      shell: bash
+      env:
+        COMMIT: ${{ inputs.commit }}
+        DOWNLOAD: ${{ steps.download.outcome }}
+      run: |
+        dir="$RUNNER_TEMP/tapdance-proof"
+        # As for an attach token: the folders the comment was written from, checked and copied in a step
+        # that holds no token.
+        set -- "$dir"/runs/[0-9][0-9]
+        if [ "$DOWNLOAD" = success ] && [ -d "$1" ]; then
+          tapdance proof media "$@" --allow-missing --out "$dir/pictures" --commit "$COMMIT"
+        fi
+        # Where each recording is, for the upload step of its number. A step uploads one file that is
+        # not zipped, so there are five such steps and the first five recordings get a link.
+        n=0
+        for file in "$dir"/pictures/[0-9][0-9]-recording*.mp4; do
+          [ -f "$file" ] || continue
+          n=$((n + 1))
+          [ "$n" -le 5 ] || break
+          echo "recording-$n=$file" >> "$GITHUB_OUTPUT"
+        done
+
+    - name: Upload recording 1
+      id: recording-1
+      if: inputs.pictures == 'true' && inputs.attach-token == '' && steps.pictures.outputs.recording-1 != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        path: ${{ steps.pictures.outputs.recording-1 }}
+        archive: false
+        overwrite: true
+
+    - name: Upload recording 2
+      id: recording-2
+      if: inputs.pictures == 'true' && inputs.attach-token == '' && steps.pictures.outputs.recording-2 != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        path: ${{ steps.pictures.outputs.recording-2 }}
+        archive: false
+        overwrite: true
+
+    - name: Upload recording 3
+      id: recording-3
+      if: inputs.pictures == 'true' && inputs.attach-token == '' && steps.pictures.outputs.recording-3 != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        path: ${{ steps.pictures.outputs.recording-3 }}
+        archive: false
+        overwrite: true
+
+    - name: Upload recording 4
+      id: recording-4
+      if: inputs.pictures == 'true' && inputs.attach-token == '' && steps.pictures.outputs.recording-4 != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        path: ${{ steps.pictures.outputs.recording-4 }}
+        archive: false
+        overwrite: true
+
+    - name: Upload recording 5
+      id: recording-5
+      if: inputs.pictures == 'true' && inputs.attach-token == '' && steps.pictures.outputs.recording-5 != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        path: ${{ steps.pictures.outputs.recording-5 }}
+        archive: false
+        overwrite: true
+
+    - name: Show the pictures and link the recordings
+      if: inputs.pictures == 'true' && inputs.attach-token == ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PULL_REQUEST: ${{ inputs.pull-request }}
+        RECORDING_1: ${{ steps.recording-1.outputs.artifact-url }}
+        RECORDING_2: ${{ steps.recording-2.outputs.artifact-url }}
+        RECORDING_3: ${{ steps.recording-3.outputs.artifact-url }}
+        RECORDING_4: ${{ steps.recording-4.outputs.artifact-url }}
+        RECORDING_5: ${{ steps.recording-5.outputs.artifact-url }}
+      run: |
+        case "$PULL_REQUEST" in
+          "" | *[!0-9]*)
+            echo "::error::The pull-request input is not a number"
+            exit 1
+            ;;
+        esac
+        # A recording's link goes into the comment as it is: only the link of an artifact of this repository.
+        runs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/"
+        for link in "$RECORDING_1" "$RECORDING_2" "$RECORDING_3" "$RECORDING_4" "$RECORDING_5"; do
+          [ -n "$link" ] || continue
+          rest="${link#"$runs"}"
+          case "$rest" in
+            "$link" | *[!0-9a-z/]*)
+              echo "::error::The link of a recording's artifact is not one of this repository"
+              exit 1
+              ;;
+          esac
+        done
+        dir="$RUNNER_TEMP/tapdance-proof"
+        api="repos/$GITHUB_REPOSITORY"
+        # The comment this step wrote before: it starts with the media marker and its author is the workflow's own token.
+        old="$(gh api --paginate "$api/issues/$PULL_REQUEST/comments?per_page=100" \
+          --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- tapdance-proof-media -->"))) | .id')"
+        if [ ! -f "$dir/pictures/media.md" ]; then
+          # Nothing to show: the comment of the run before goes.
+          for id in $old; do
+            gh api --silent --method DELETE "$api/issues/comments/$id"
+          done
+          exit 0
+        fi
+        # An id GitHub answered with goes into the next call and into a link: only what an object id is made of.
+        object_id() {
+          case "$1" in
+            "" | *[!0-9a-f]*)
+              echo "::error::GitHub did not answer with an object id"
+              exit 1
+              ;;
+          esac
+        }
+        # The pictures become one commit with no parent, under a ref that is no branch: they are in no
+        # branch's history and in no checkout, and each run of the pull request moves the ref to a new commit.
+        set --
+        for file in "$dir"/pictures/[0-9][0-9]-*.png; do
+          [ -f "$file" ] || continue
+          base64 < "$file" | tr -d '\n' > "$dir/picture.b64"
+          blob="$(gh api "$api/git/blobs" -f encoding=base64 -F "content=@$dir/picture.b64" --jq .sha)"
+          object_id "$blob"
+          set -- "$@" -f "tree[][path]=${file##*/}" -f "tree[][mode]=100644" -f "tree[][type]=blob" -f "tree[][sha]=$blob"
+        done
+        commit=""
+        if [ "$#" -gt 0 ]; then
+          tree="$(gh api "$api/git/trees" "$@" --jq .sha)"
+          object_id "$tree"
+          commit="$(gh api "$api/git/commits" -f "message=Tapdance proof pictures of pull request $PULL_REQUEST" -f "tree=$tree" --jq .sha)"
+          object_id "$commit"
+          ref="tapdance/proof/pr-$PULL_REQUEST"
+          if gh api --silent "$api/git/ref/$ref" 2> /dev/null; then
+            gh api --silent --method PATCH "$api/git/refs/$ref" -f "sha=$commit" -F force=true
+          else
+            gh api --silent --method POST "$api/git/refs" -f "ref=refs/$ref" -f "sha=$commit"
+          fi
+        fi
+        # Under the text that names them, in its order: a picture by its file in that commit, a recording
+        # by its artifact.
+        body="$dir/pictures.md"
+        cp "$dir/pictures/media.md" "$body"
+        n=0
+        for file in "$dir"/pictures/[0-9][0-9]-*; do
+          name="${file##*/}"
+          case "$name" in
+            *.png)
+              printf '\n![%s](%s/%s/blob/%s/%s?raw=true)\n' "$name" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$commit" "$name" >> "$body"
+              ;;
+            *)
+              n=$((n + 1))
+              link="RECORDING_$n"
+              if [ "$n" -le 5 ] && [ -n "${!link}" ]; then
+                printf '\n[%s](%s): a download, for a reader signed in to GitHub\n' "$name" "${!link}" >> "$body"
+              else
+                printf "\n\`%s\`: in the runs' files\n" "$name" >> "$body"
+              fi
+              ;;
+          esac
+        done
+        id="${old%%$'\n'*}"
+        if [ -n "$id" ]; then
+          gh api --silent --method PATCH "$api/issues/comments/$id" -F "body=@$body"
+        else
+          gh api --silent --method POST "$api/issues/$PULL_REQUEST/comments" -F "body=@$body"
+        fi
