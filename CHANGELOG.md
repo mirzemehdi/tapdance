@@ -20,22 +20,16 @@ file means the code exists, not that it has been tested on every platform.
   pixels. Failed checkpoints first, 12 rows at most. The report names it under `pairs` (`path`, and
   `rows`, the checkpoints' names in order), `proof.md` links it and `tapdance run` prints its path.
   Made with the repository's own PNG code.
-- Pictures and recordings in the pull request, as a second comment. The comment action has a new
-  input, `attach-token`: a classic personal access token of a user who can write to the repository.
-  With it the action posts each run's `proof-pairs.png` and recordings in a comment by that user,
-  under the verdict comment, and replaces that comment on every run
-  ([guide](docs/guides/pull-request-proof.md#pictures-and-recordings-in-the-pull-request)). Without
-  it nothing changes: GitHub's own workflow token cannot attach a file. Needs GitHub CLI 2.99.0 or
-  later on the runner. Not yet posted on GitHub.
-- Pictures and links to the recordings in the pull request without a second token. The comment
-  action has a new input, `pictures`: with `true`, the workflow's own token writes the second
-  comment and updates it on every run
-  ([guide](docs/guides/pull-request-proof.md#without-a-second-token)). Each run's `proof-pairs.png`
-  is shown in it; the pictures are kept in the repository, in one commit under the ref
-  `refs/tapdance/proof/pr-<number>` (no branch, no tag), which needs `contents: write` in the comment
-  job. Each of the first 5 recordings is uploaded as an artifact of its own that is not zipped, and
-  its link downloads the video. Off by default; with an attach token it does nothing. The steps have
-  not run on GitHub.
+- Pictures and links to the recordings in the pull request, as a second comment. The comment action
+  has a new input, `pictures`: with `true`, the workflow's own token writes that comment and updates
+  it on every run
+  ([guide](docs/guides/pull-request-proof.md#pictures-and-recordings-in-the-pull-request)). Each
+  run's `proof-pairs.png` is shown in it; the pictures are kept in the repository, in one commit
+  under the ref `refs/tapdance/proof/pr-<number>` (no branch, no tag), which needs `contents: write`
+  in the comment job. Each of the first 5 recordings is uploaded as an artifact of its own that is
+  not zipped, and its link downloads the video: GitHub plays a video in a comment only when a
+  signed-in user uploaded it. No other token is needed. Off by default. The steps have not run on
+  GitHub.
 - A comparison with the base commit on a pull request. The verify action has a new input,
   `baseline-run`: a call with `baseline-run: true` runs the scenarios on the base commit and keeps
   the runs, and the call after it compares each scenario with the run of the same place in the list
@@ -48,7 +42,7 @@ file means the code exists, not that it has been tested on every platform.
   failed, for a baseline that is an earlier state and not the expected result. The differences are
   written and shown the same way. The default is unchanged: `fail`.
 - `tapdance proof media <run-folder>... --out <folder>` (SDK `renderProofMedia`): copies the runs'
-  `proof-pairs.png` and recordings into a new folder, numbered in the order to attach them, with the
+  `proof-pairs.png` and recordings into a new folder, numbered in the order to show them, with the
   text that names them. It reads the files as data: these names only, a plain file of at most 10 MB
   that starts as a PNG picture or an MP4 video, 20 files at most; the rest is named as left out.
 

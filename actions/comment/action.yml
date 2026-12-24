@@ -3,10 +3,9 @@ description: Post the verdict of Tapdance scenario runs as one pull request comm
 
 # Runs in a job of its own, on a GitHub-hosted runner, with `pull-requests: write` and no checkout.
 # It runs none of the pull request's code: it downloads the runs' folders, reads each report.json as
-# data and writes the comment with `tapdance proof comment`. With an attach token it also posts the
-# runs' pictures and recordings in a second comment, after `tapdance proof media` checked them. With
-# `pictures: true` and no attach token, its own token shows the pictures in that second comment and
-# links each recording, uploaded as an artifact of its own.
+# data and writes the comment with `tapdance proof comment`. With `pictures: true` it also writes a
+# second comment, after `tapdance proof media` checked the files: the runs' pictures, and a link to
+# each recording, uploaded as an artifact of its own.
 
 inputs:
   artifact-name:
@@ -21,11 +20,8 @@ inputs:
   github-token:
     description: "The workflow's own token, with `pull-requests: write`. With another token the comment is not found again and each run posts a new one."
     default: ${{ github.token }}
-  attach-token:
-    description: "Optional. A classic personal access token of a user who can write to the repository. With it, the runs' before and after pictures and recordings are posted in a second comment, by that user: the workflow's own token cannot attach files. Without it, nothing changes."
-    default: ""
   pictures:
-    description: "Optional. With `true`, a second comment by the workflow's own token shows the runs' before and after pictures and links their recordings. The pictures are kept in the repository, in one commit under the ref `refs/tapdance/proof/pr-<number>`, which is no branch: the token then needs `contents: write` too. Each of the first 5 recordings is uploaded as an artifact of its own, and its link downloads it. With an attach token this input does nothing."
+    description: "Optional. With `true`, a second comment by the workflow's own token shows the runs' before and after pictures and links their recordings. The pictures are kept in the repository, in one commit under the ref `refs/tapdance/proof/pr-<number>`, which is no branch: the token then needs `contents: write` too. Each of the first 5 recordings is uploaded as an artifact of its own, and its link downloads it."
     default: "false"
   version:
     description: "The tapdance-cli version to install. Default: the version of the release this action comes from."
@@ -103,7 +99,8 @@ runs:
         fi
 
     - name: Collect the pictures and recordings
-      if: inputs.attach-token != ''
+      id: pictures
+      if: inputs.pictures == 'true'
       shell: bash
       env:
         COMMIT: ${{ inputs.commit }}
@@ -112,66 +109,6 @@ runs:
         dir="$RUNNER_TEMP/tapdance-proof"
         # The folders the comment was written from, and only when all of them came down. The files are
         # checked and copied here, in a step that holds no token.
-        set -- "$dir"/runs/[0-9][0-9]
-        if [ "$DOWNLOAD" = success ] && [ -d "$1" ]; then
-          tapdance proof media "$@" --allow-missing --out "$dir/media" --commit "$COMMIT"
-        fi
-
-    - name: Post the pictures and recordings
-      if: inputs.attach-token != ''
-      shell: bash
-      env:
-        GH_TOKEN: ${{ inputs.attach-token }}
-        PULL_REQUEST: ${{ inputs.pull-request }}
-      run: |
-        case "$PULL_REQUEST" in
-          "" | *[!0-9]*)
-            echo "::error::The pull-request input is not a number"
-            exit 1
-            ;;
-        esac
-        dir="$RUNNER_TEMP/tapdance-proof"
-        # The comment this step posted before: it starts with its own marker and its author is the attach token's user.
-        login="$(gh api user --jq .login)"
-        case "$login" in
-          "" | *[!A-Za-z0-9_-]*)
-            echo "::error::The attach token's user name is not one this step can look for"
-            exit 1
-            ;;
-        esac
-        old="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST/comments?per_page=100" \
-          --jq ".[] | select(.user.login == \"$login\" and (.body | startswith(\"<!-- tapdance-proof-media -->\"))) | .id")"
-        # The old one goes and a new one is posted: the GitHub CLI's pages do not say that it can attach a
-        # file to a comment it edits.
-        for id in $old; do
-          gh api --silent --method DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$id"
-        done
-        [ -f "$dir/media/media.md" ] || exit 0
-        help="$(gh pr comment --help)"
-        case "$help" in
-          *--attach*) ;;
-          *)
-            echo "::warning::The pictures and recordings were not posted: the GitHub CLI on this runner cannot attach files (2.99.0 and later can)"
-            exit 0
-            ;;
-        esac
-        set --
-        for file in "$dir"/media/[0-9][0-9]-*; do
-          set -- "$@" --attach "$file"
-        done
-        gh pr comment "$PULL_REQUEST" --repo "$GITHUB_REPOSITORY" --body-file "$dir/media/media.md" "$@"
-
-    - name: Collect the pictures and recordings for the workflow's own token
-      id: pictures
-      if: inputs.pictures == 'true' && inputs.attach-token == ''
-      shell: bash
-      env:
-        COMMIT: ${{ inputs.commit }}
-        DOWNLOAD: ${{ steps.download.outcome }}
-      run: |
-        dir="$RUNNER_TEMP/tapdance-proof"
-        # As for an attach token: the folders the comment was written from, checked and copied in a step
-        # that holds no token.
         set -- "$dir"/runs/[0-9][0-9]
         if [ "$DOWNLOAD" = success ] && [ -d "$1" ]; then
           tapdance proof media "$@" --allow-missing --out "$dir/pictures" --commit "$COMMIT"
@@ -188,7 +125,7 @@ runs:
 
     - name: Upload recording 1
       id: recording-1
-      if: inputs.pictures == 'true' && inputs.attach-token == '' && steps.pictures.outputs.recording-1 != ''
+      if: inputs.pictures == 'true' && steps.pictures.outputs.recording-1 != ''
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         path: ${{ steps.pictures.outputs.recording-1 }}
@@ -197,7 +134,7 @@ runs:
 
     - name: Upload recording 2
       id: recording-2
-      if: inputs.pictures == 'true' && inputs.attach-token == '' && steps.pictures.outputs.recording-2 != ''
+      if: inputs.pictures == 'true' && steps.pictures.outputs.recording-2 != ''
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         path: ${{ steps.pictures.outputs.recording-2 }}
@@ -206,7 +143,7 @@ runs:
 
     - name: Upload recording 3
       id: recording-3
-      if: inputs.pictures == 'true' && inputs.attach-token == '' && steps.pictures.outputs.recording-3 != ''
+      if: inputs.pictures == 'true' && steps.pictures.outputs.recording-3 != ''
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         path: ${{ steps.pictures.outputs.recording-3 }}
@@ -215,7 +152,7 @@ runs:
 
     - name: Upload recording 4
       id: recording-4
-      if: inputs.pictures == 'true' && inputs.attach-token == '' && steps.pictures.outputs.recording-4 != ''
+      if: inputs.pictures == 'true' && steps.pictures.outputs.recording-4 != ''
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         path: ${{ steps.pictures.outputs.recording-4 }}
@@ -224,7 +161,7 @@ runs:
 
     - name: Upload recording 5
       id: recording-5
-      if: inputs.pictures == 'true' && inputs.attach-token == '' && steps.pictures.outputs.recording-5 != ''
+      if: inputs.pictures == 'true' && steps.pictures.outputs.recording-5 != ''
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         path: ${{ steps.pictures.outputs.recording-5 }}
@@ -232,7 +169,7 @@ runs:
         overwrite: true
 
     - name: Show the pictures and link the recordings
-      if: inputs.pictures == 'true' && inputs.attach-token == ''
+      if: inputs.pictures == 'true'
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
