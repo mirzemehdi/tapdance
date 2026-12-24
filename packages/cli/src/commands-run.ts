@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import { ERROR_CODES, STEP_ACTIONS, loadScenario, runScenario, type CheckStatus, type StepReport, type VerdictStatus } from "@tapdance/sdk";
+import { ERROR_CODES, STEP_ACTIONS, TapdanceError, loadScenario, runScenario, type CheckStatus, type StepReport, type VerdictStatus } from "@tapdance/sdk";
 import { run, spawnKeepalive, type GlobalOptions } from "./context.js";
 import { bold, dim, green, red, yellow } from "./output.js";
 
@@ -21,6 +21,7 @@ export function registerRunCommand(program: Command, globals: () => GlobalOption
     .option("--continue-on-failure", "run every step even after one fails")
     .option("--out <folder>", "write the report and the evidence to this folder instead of the session's artifacts")
     .option("--baseline <folder>", "compare each checkpoint's UI tree and screenshot with the same checkpoint of an earlier run (its --out folder)")
+    .option("--baseline-changes <verdict>", "with --baseline, what a checkpoint that differs is: `fail` (the default), or `unsure` when the baseline is an earlier state, such as a pull request's base commit, and the change may be meant")
     // The docs folder is not in the npm package, so the format is shown here. cli.test.ts parses the example.
     .addHelpText(
       "after",
@@ -40,8 +41,10 @@ A scenario file is YAML or JSON, for example:
 Step types: ${STEP_ACTIONS.join(", ")}
 Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main/docs/scenarios.md`,
     )
-    .action(async (file: string, o: { keepLease?: boolean; continueOnFailure?: boolean; out?: string; baseline?: string }) =>
+    .action(async (file: string, o: { keepLease?: boolean; continueOnFailure?: boolean; out?: string; baseline?: string; baselineChanges?: string }) =>
       run(globals(), async (t, out) => {
+        if (o.baselineChanges !== undefined && o.baselineChanges !== "fail" && o.baselineChanges !== "unsure") throw new TapdanceError("USAGE", "--baseline-changes must be fail or unsure");
+        if (o.baselineChanges !== undefined && !o.baseline) throw new TapdanceError("USAGE", "--baseline-changes needs --baseline: it says what a difference from the baseline is");
         const scenario = await loadScenario(file);
         // Installing app.path is step 1 of the run.
         out.progress(`Running "${scenario.name}" (${scenario.steps.length + (scenario.app?.path ? 1 : 0)} steps)`);
@@ -51,6 +54,7 @@ Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main
           ...(o.continueOnFailure ? { continueOnFailure: true } : {}),
           ...(o.out ? { artifactsDir: o.out } : {}),
           ...(o.baseline ? { baseline: o.baseline } : {}),
+          ...(o.baselineChanges ? { baselineChanges: o.baselineChanges } : {}),
           // Tapdance Cloud: a new machine takes several minutes to create, so the scenario's own lease waits for it as long as `device lease` does.
           machineWaitSeconds: 600,
           // A refusal that passes by itself (another run holds the account's device, no free machine) is tried again for 10 minutes.

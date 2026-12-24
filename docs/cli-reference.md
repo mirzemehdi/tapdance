@@ -616,6 +616,7 @@ Lists this session's screenshots, recordings and logs with their paths, from the
 
 ```text
 tapdance run <file> [--keep-lease] [--continue-on-failure] [--out <folder>] [--baseline <folder>]
+                    [--baseline-changes <fail|unsure>]
 ```
 
 Replays a scenario file (YAML or JSON; format in [scenarios.md](scenarios.md), and a short example
@@ -636,7 +637,11 @@ prints one line for each; a failed check makes the run FAIL even when every step
 `--continue-on-failure` does not change that. `--baseline <folder>` compares the UI tree of each
 checkpoint, and when the trees are equal its screenshot, with the checkpoint of the same name in an
 earlier run's folder and prints one line per checkpoint; added, removed or changed elements, or a
-screenshot that differs, make the run FAIL. UNSURE means nothing failed and
+screenshot that differs, make the run FAIL. `--baseline-changes unsure` makes such a checkpoint
+undecided instead (the run is then UNSURE at worst because of it, and the differences are written and
+shown the same way): for a baseline that is an earlier state and not the expected result, such as a
+pull request's base commit, where the change may be meant. It is refused without `--baseline`.
+UNSURE means nothing failed and
 something could not be decided (no app named, no checkpoint, a checkpoint the baseline lacks). With
 `--json` the full report goes to stdout (its `verdict` lists every step, check and compared
 checkpoint) and the step lines to stderr. Exit code 0 on PASS and on UNSURE, 12 on FAIL, 2 for an
@@ -2414,15 +2419,20 @@ Replay a scenario file (.yaml or .json) on this session's device and report
 PASS, FAIL or UNSURE with evidence
 
 Options:
-  --keep-lease           keep a device the scenario leased instead of releasing
-                         it at the end
-  --continue-on-failure  run every step even after one fails
-  --out <folder>         write the report and the evidence to this folder
-                         instead of the session's artifacts
-  --baseline <folder>    compare each checkpoint's UI tree and screenshot with
-                         the same checkpoint of an earlier run (its --out
-                         folder)
-  -h, --help             display help for command
+  --keep-lease                  keep a device the scenario leased instead of
+                                releasing it at the end
+  --continue-on-failure         run every step even after one fails
+  --out <folder>                write the report and the evidence to this folder
+                                instead of the session's artifacts
+  --baseline <folder>           compare each checkpoint's UI tree and screenshot
+                                with the same checkpoint of an earlier run (its
+                                --out folder)
+  --baseline-changes <verdict>  with --baseline, what a checkpoint that differs
+                                is: `fail` (the default), or `unsure` when the
+                                baseline is an earlier state, such as a pull
+                                request's base commit, and the change may be
+                                meant
+  -h, --help                    display help for command
 
 A scenario file is YAML or JSON, for example:
 

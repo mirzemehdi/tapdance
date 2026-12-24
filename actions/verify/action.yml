@@ -19,7 +19,7 @@ inputs:
     description: The name of the artifact that holds the runs' folders.
     default: tapdance-proof
   baseline-run:
-    description: "Set to true in a call that runs the scenarios on the base commit, before the call that runs them on the pull request: its runs are kept as the baseline of that call, each scenario's of the scenario with the same place in the list. It gives no verdict, uploads nothing and leaves a Tapdance Cloud machine running."
+    description: "Set to true in a call that runs the scenarios on the base commit, before the call that runs them on the pull request: its runs are kept as the baseline of that call, each scenario's of the scenario with the same place in the list, and a checkpoint that differs from them is undecided, not failed. It gives no verdict, uploads nothing and leaves a Tapdance Cloud machine running."
     default: "false"
   version:
     description: "The tapdance-cli version to install. Default: the version of the release this action comes from."
@@ -96,9 +96,10 @@ runs:
           n=$((n + 1))
           out="$runs/$(printf '%02d' "$n")"
           # Compared with the run of the same number on the base commit, when a call before this one left one.
+          # A checkpoint that differs is undecided, not failed: the pull request may have meant the change.
           set --
           if [ "$BASELINE_RUN" != true ] && [ -f "$base/$(printf '%02d' "$n")/report.json" ]; then
-            set -- --baseline "$base/$(printf '%02d' "$n")"
+            set -- --baseline "$base/$(printf '%02d' "$n")" --baseline-changes unsure
           fi
           tapdance run "$file" --keep-lease --out "$out" "$@" || echo "Exit code $? from the run of $file"
           if [ -f "$out/report.json" ]; then rm -f "$out/no-report.txt"; fi

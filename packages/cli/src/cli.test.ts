@@ -359,6 +359,10 @@ describe("tapdance CLI (built)", () => {
     const none = tapdance(["--json", "run", ok]);
     expect(none.code).toBe(3);
     expect(JSON.parse(none.stdout).error.code).toBe("NO_ACTIVE_LEASE");
+    // --baseline-changes says what a difference from the baseline is; it is refused without a baseline and with another word.
+    const alone = tapdance(["--json", "run", ok, "--baseline-changes", "unsure"]);
+    expect([alone.code, JSON.parse(alone.stdout).error.message]).toEqual([2, expect.stringContaining("--baseline")]);
+    expect(tapdance(["--json", "run", ok, "--baseline", dir, "--baseline-changes", "maybe"]).code).toBe(2);
   });
 
   it("proof comment: one comment from run folders, the same on stdout and in --out, and exit 2 for what is not a report", () => {
