@@ -356,8 +356,9 @@ What changes in the comment:
   app that did not build there. Its run is as without this section.
 - **A screen that does not hold still differs every time** (a clock, a counter, an animation): take
   checkpoints on screens that do.
-- Each compared run writes `proof-pairs.png`, the before, the after and the changed pixels of its
-  checkpoints in one picture. It is in the artifact, and with `pictures: true`
+- Each compared run writes `proof-pairs.png`, the before and the after of its checkpoints in one
+  picture, with the changed pixels of a checkpoint whose screenshot differs while its UI tree does
+  not. It is in the artifact, and with `pictures: true`
   [in the pull request](#pictures-and-recordings-in-the-pull-request).
 
 Between the two calls the device is free: with Tapdance Cloud another pull request's job can take it,

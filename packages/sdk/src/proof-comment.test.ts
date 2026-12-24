@@ -226,7 +226,7 @@ describe("renderProofMedia", () => {
     // The verdict comment is found by its own marker at the start: this comment is never taken for it.
     expect(body.startsWith(PROOF_COMMENT_MARKER)).toBe(false);
     expect(body).toContain("commit 0123abc0123a");
-    expect(body).toContain("1. `login`: before, after and changed pixels of each compared checkpoint\n2. `login`: screen recording\n3. `checkout`: screen recording\n");
+    expect(body).toContain("1. `login`: before and after of each compared checkpoint, and its changed pixels where only the screenshot differs\n2. `login`: screen recording\n3. `checkout`: screen recording\n");
     expect(body).not.toContain("Left out");
   });
 

@@ -10,6 +10,12 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Fixed
+
+- The comment with the pictures said "before, after and changed pixels" for every `proof-pairs.png`.
+  The picture has the changed pixels only for a checkpoint whose screenshot differs while its UI
+  tree does not, so the line now says so.
+
 ## [0.11.0] - 2026-12-24
 
 ### Added
