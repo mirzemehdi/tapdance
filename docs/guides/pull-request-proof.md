@@ -195,8 +195,9 @@ request's code.
 
 It needs GitHub CLI 2.99.0 or later on the runner (an older one: a warning in the job's log, and no
 second comment) and github.com: the GitHub CLI does not attach files on GitHub Enterprise Server.
-The input is not in release 0.10.0. Until the next release, name the comment action by a commit of
-`main` that has it.
+The input is not in release 0.10.0; it comes with the next one. Naming the action by a commit of
+`main` does not bring it sooner: the action installs `tapdance-cli` from npm, and 0.10.0 has no
+`tapdance proof media`.
 
 ## Why two jobs
 
@@ -353,7 +354,8 @@ What changes in the comment:
 
 Between the two calls the device is free: with Tapdance Cloud another pull request's job can take it,
 and the second call then waits for it ([limits](#limits)). Not run on GitHub yet. The input is not in
-release 0.10.0: until the next release, name the verify action by a commit of `main` that has it.
+release 0.10.0; it comes with the next one. Naming the action by a commit of `main` does not bring it
+sooner: the action installs `tapdance-cli` from npm, and 0.10.0 has no `--baseline-changes`.
 
 ## Limits
 
