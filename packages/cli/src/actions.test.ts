@@ -222,12 +222,13 @@ describe("the pull request proof workflow and its actions", () => {
     expect(readdirSync(runs)).toEqual(["base"]);
     expect(calls()).toEqual([`run a.yaml --keep-lease --out ${runs}/base/01`, `run b/broken.yaml --keep-lease --out ${runs}/base/02`, `run c.yaml --keep-lease --out ${runs}/base/03`]);
     // The call after it compares each scenario with the run of the same number, where that run left a report.
+    // A difference from the base commit is not a failure: the pull request may have meant it.
     expect(runStep(run.run!, fake, { RUNNER_TEMP: temp, SCENARIOS, BASELINE_RUN: "false" }).code).toBe(0);
     expect(readdirSync(runs).sort()).toEqual(["01", "02", "03", "base"]);
     expect(calls()).toEqual([
-      `run a.yaml --keep-lease --out ${runs}/01 --baseline ${runs}/base/01`,
+      `run a.yaml --keep-lease --out ${runs}/01 --baseline ${runs}/base/01 --baseline-changes unsure`,
       `run b/broken.yaml --keep-lease --out ${runs}/02`,
-      `run c.yaml --keep-lease --out ${runs}/03 --baseline ${runs}/base/03`,
+      `run c.yaml --keep-lease --out ${runs}/03 --baseline ${runs}/base/03 --baseline-changes unsure`,
     ]);
     // The base commit's call releases the device and never stops the Cloud machine: the next call leases it again.
     const release = s.find((x) => x.run?.includes("tapdance device release"))!;

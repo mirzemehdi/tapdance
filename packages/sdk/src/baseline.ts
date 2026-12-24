@@ -174,6 +174,7 @@ async function comparePixels(
   mine: { screen: SavedScreen; screenshot?: string; tree: string },
   theirs: { screen: SavedScreen; screenshot?: string },
   diffFile: string,
+  changed: "fail" | "unsure",
 ): Promise<Criterion> {
   const unsure = (why: string, files: string[]): Criterion => ({ kind: "checkpoint", name, status: "unsure", reason: `The same UI tree as the baseline; ${why}, so the pixels were not compared`, files });
   if (!mine.screenshot || !theirs.screenshot) return unsure(`${theirs.screenshot ? "this run" : "the baseline"} has no screenshot of this checkpoint`, [mine.tree]);
@@ -202,7 +203,7 @@ async function comparePixels(
   return {
     kind: "checkpoint",
     name,
-    status: "fail",
+    status: changed,
     reason: `The UI tree is the same as the baseline but the screenshot differs: ${percent(share)} of the pixels (${counted}, limit ${percent(CHANGED_SHARE_LIMIT)}); the changed pixels are red in the last file${left}`,
     files: [...files, diffFile],
   };
@@ -212,9 +213,10 @@ async function comparePixels(
  * One criterion per checkpoint: this run's passed checkpoints against the baseline's of the same
  * name, then the baseline's checkpoints this run did not take. Different trees are written to
  * `step-NN-diff.json` in the run's folder; the same trees with different screenshots to
- * `step-NN-diff.png`.
+ * `step-NN-diff.png`. `changed` is what a checkpoint that differs is: a failure, or, for a baseline
+ * that is an earlier state and not the expected result, undecided.
  */
-export async function compareCheckpoints(baseline: Baseline, steps: StepReport[], dir: string, platform: Platform): Promise<Criterion[]> {
+export async function compareCheckpoints(baseline: Baseline, steps: StepReport[], dir: string, platform: Platform, changed: "fail" | "unsure" = "fail"): Promise<Criterion[]> {
   const criteria: Criterion[] = [];
   const taken = new Set<string>();
   for (const s of steps) {
@@ -243,6 +245,7 @@ export async function compareCheckpoints(baseline: Baseline, steps: StepReport[]
           { screen: mine, tree, ...(s.evidence.screenshot ? { screenshot: s.evidence.screenshot } : {}) },
           { screen: theirs.screen, ...(theirs.screenshot ? { screenshot: theirs.screenshot } : {}) },
           `${stem}.png`,
+          changed,
         ),
       );
       continue;
@@ -252,7 +255,7 @@ export async function compareCheckpoints(baseline: Baseline, steps: StepReport[]
     criteria.push({
       kind: "checkpoint",
       name,
-      status: "fail",
+      status: changed,
       reason: `The UI tree differs from the baseline: ${[...plural(diff.changed.length, "changed"), ...plural(diff.added.length, "added"), ...plural(diff.removed.length, "removed")].join(", ")}`,
       details: [...diff.changed.map((d) => `changed: ${d}`), ...diff.added.map((d) => `added: ${d}`), ...diff.removed.map((d) => `removed: ${d}`)].slice(0, MAX_DETAILS),
       files: [tree, theirs.tree, file],

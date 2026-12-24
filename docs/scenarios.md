@@ -376,6 +376,12 @@ The comparison has two parts.
 | `fail` | Elements were added, removed or changed, or the elements are the same and the screenshot differs. The run is FAIL even when every step and check passed. |
 | `unsure` | The baseline has no checkpoint with this name, a tree file could not be read, the baseline has a checkpoint this run did not take, or the trees are equal and the screenshots could not be compared (one is missing or unreadable, or their sizes differ). |
 
+With `--baseline-changes unsure` (SDK `baselineChanges: "unsure"`) a checkpoint that differs is
+`unsure` instead of `fail`: for a baseline that is an earlier state and not the expected result, such
+as a pull request's base commit, where a person decides whether the change was meant. The reason, the
+listed differences, `step-NN-diff.json`, `step-NN-diff.png` and `proof-pairs.png` are the same.
+Unit-tested; not yet run on a device.
+
 A failed comparison lists the differences in the output and in `report.md`. Changed elements are also
 in `step-NN-diff.json`:
 

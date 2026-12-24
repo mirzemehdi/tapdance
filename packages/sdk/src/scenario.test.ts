@@ -691,6 +691,44 @@ describe("scenario files (FakeProvider)", () => {
       expect(await readFile(invisible.summaryPath, "utf8")).toMatch(/\| signed in \| FAIL \| The UI tree is the same as the baseline but the screenshot differs/);
     });
 
+    it("baselineChanges unsure: a checkpoint that differs is not decided, the run does not fail, and the difference is still written and shown", async () => {
+      // A changed element.
+      const { t, provider, out, first } = await baselineRun();
+      provider.screen = screenOf("Welcome, bob@example.com");
+      const changed = await runScenario(t, scenario, { baseline: out, baselineChanges: "unsure" });
+      expect(changed).toMatchObject({ status: "pass", verdict: { status: "unsure" } });
+      const line = changed.verdict.criteria.at(-1)!;
+      expect(line).toMatchObject({ kind: "checkpoint", name: "signed in", status: "unsure", reason: "The UI tree differs from the baseline: 1 changed" });
+      expect(line.details).toEqual(['changed: text (id result): label "Welcome, ada@example.com" → "Welcome, bob@example.com"']);
+      const json = join(changed.evidenceDir, "step-02-diff.json");
+      expect(line.files).toEqual([changed.steps[1]!.evidence!.tree, first.steps[1]!.evidence!.tree, json]);
+      expect((await t.listArtifacts()).map((a) => a.path)).toContain(json);
+      expect(await readFile(changed.summaryPath, "utf8")).toMatch(/## Baseline[\s\S]*\| signed in \| UNSURE \|[\s\S]*- changed: text \(id result\)/);
+      // The same screen is still a pass.
+      provider.screen = screenOf("Welcome, ada@example.com");
+      expect((await runScenario(t, scenario, { baseline: out, baselineChanges: "unsure" })).verdict.status).toBe("pass");
+
+      // A changed screenshot under the same elements.
+      const pixels = new FakeChecksProvider();
+      pixels.shot = picture();
+      pixels.screen = screenOf("Welcome, ada@example.com");
+      const second = await setup(pixels);
+      await second.t.lease({ platform: "android" });
+      const base = join(second.cwd, "baseline");
+      await runScenario(second.t, scenario, { artifactsDir: base });
+      pixels.shot = picture({ text: false });
+      const invisible = await runScenario(second.t, scenario, { baseline: base, baselineChanges: "unsure" });
+      expect(invisible).toMatchObject({ status: "pass", verdict: { status: "unsure" }, pairs: { rows: ["signed in"] } });
+      const png = join(invisible.evidenceDir, "step-02-diff.png");
+      expect(invisible.verdict.criteria.at(-1)).toMatchObject({ status: "unsure", reason: expect.stringMatching(/^The UI tree is the same as the baseline but the screenshot differs/), files: expect.arrayContaining([png]) });
+      expect((await second.t.listArtifacts()).map((a) => a.path)).toContain(png);
+      const html = await readFile(invisible.proofPath, "utf8");
+      expect(html).toContain("<title>UNSURE: Proof</title>");
+      for (const word of ["Before", "After", "Difference"]) expect(html).toContain(word);
+      expect(targetsOf(html).filter((x) => x.startsWith("data:image/png;base64,")).length).toBe(3);
+      expect(await readFile(invisible.proofMarkdownPath, "utf8")).toContain("[step-02-diff.png](step-02-diff.png)");
+    });
+
     it("pixels: a change inside Android's status bar, or one stray pixel, does not fail; screenshots of another size are unsure", async () => {
       const provider = new FakeChecksProvider();
       provider.shot = picture();

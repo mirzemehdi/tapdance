@@ -309,6 +309,8 @@ export interface RunScenarioOptions {
   artifactsDir?: string;
   /** The evidence folder of an earlier run: each checkpoint's UI tree, and where the trees are the same its screenshot, is compared with that run's checkpoint of the same name. */
   baseline?: string;
+  /** With a baseline: what a checkpoint that differs from it is. `fail` (the default) when the baseline is the expected result; `unsure` when it is an earlier state, such as a pull request's base commit, and a person decides whether the change was meant. */
+  baselineChanges?: "fail" | "unsure";
   /** Called after each step, including skipped ones. */
   onStep?: (step: StepReport) => void;
   /** Keep going after a failed step (as if every step had continue_on_failure). */
@@ -754,7 +756,7 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
   const git = await gitInfo(baseDir);
   const appId = ctx.appId;
   const failed = reports.filter((s) => s.status === "fail").length;
-  const compared = baseline ? await compareCheckpoints(baseline, reports, dir, h.platform) : [];
+  const compared = baseline ? await compareCheckpoints(baseline, reports, dir, h.platform, options.baselineChanges) : [];
   const verdict = buildVerdict(reports, checks, compared);
   const pairs = baseline ? await writePairsSheet(baseline, reports, compared, dir) : undefined;
   const report: ScenarioReport = redactObject({
@@ -801,7 +803,7 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
   await tapdance.artifacts.record({ ...base, path: report.proofPath, note: `scenario "${scenario.name}" ${report.verdict.status.toUpperCase()}: proof.html` });
   await tapdance.artifacts.record({ ...base, path: report.proofMarkdownPath, note: `scenario "${scenario.name}" ${report.verdict.status.toUpperCase()}: proof.md` });
   if (report.pairs) await tapdance.artifacts.record({ ...base, path: report.pairs.path, note: `scenario "${scenario.name}": proof-pairs.png, before and after of ${report.pairs.rows.length} checkpoint(s)` });
-  for (const c of compared.filter((x) => x.status === "fail")) await tapdance.artifacts.record({ ...base, path: c.files!.at(-1)!, note: `differences from the baseline at checkpoint: ${c.name}` });
+  for (const c of compared.filter((x) => /-diff\.(png|json)$/.test(x.files?.at(-1) ?? ""))) await tapdance.artifacts.record({ ...base, path: c.files!.at(-1)!, note: `differences from the baseline at checkpoint: ${c.name}` });
   return report;
 }
 
@@ -831,7 +833,7 @@ export function renderScenarioMarkdown(r: ScenarioReport): string {
   const compared = r.verdict.criteria.filter((c) => c.kind === "checkpoint");
   if (r.baseline) {
     lines.push("", "## Baseline", "", `Each checkpoint's UI tree, and where the trees are the same its screenshot, compared with the run in \`${r.baseline}\`.`, "", "| Checkpoint | Result | What |", "| --- | --- | --- |", ...compared.map((c) => `| ${cell(c.name)} | ${c.status.toUpperCase()} | ${cell(c.reason)} |`));
-    for (const c of compared.filter((x) => x.status === "fail")) lines.push("", `${c.name}:`, "", ...(c.details ?? []).map((d) => `- ${cell(d)}`));
+    for (const c of compared.filter((x) => x.status === "fail" || x.details?.length)) lines.push("", `${c.name}:`, "", ...(c.details ?? []).map((d) => `- ${cell(d)}`));
   }
   const failures = r.steps.filter((s) => s.status === "fail");
   if (failures.length) {

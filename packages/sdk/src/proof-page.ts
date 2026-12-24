@@ -89,7 +89,7 @@ export async function proofData(report: ScenarioReport, baseline?: Baseline): Pr
     const name = step.checkpoint.name;
     const comparison = compared.get(name);
     compared.delete(name);
-    const diffFile = comparison?.status === "fail" ? comparison.files?.find((f) => f.endsWith("-diff.png")) : undefined;
+    const diffFile = comparison?.files?.find((f) => f.endsWith("-diff.png"));
     const [after, before, difference] = await Promise.all([
       pageImage(report, step.evidence?.screenshot),
       pageImage(report, baseline?.checkpoints.get(name)?.screenshot),
@@ -178,7 +178,7 @@ export function renderProofMarkdown(report: ScenarioReport): string {
     lines.push("", "### Checkpoints", "", `| Checkpoint | ${report.baseline ? "Compared with the baseline" : "Taken"} | Screenshot | Difference |`, "| --- | --- | --- | --- |");
     for (const s of taken) {
       const c = compared.get(s.checkpoint!.name);
-      const diff = c?.status === "fail" ? c.files?.find((f) => /-diff\.(png|json)$/.test(f)) : undefined;
+      const diff = c?.files?.find((f) => /-diff\.(png|json)$/.test(f));
       lines.push(`| ${cell(s.checkpoint!.name)} | ${c ? WORD[c.status] : "Step " + s.index} | ${s.evidence?.screenshot ? link(s.evidence.screenshot) : ""} | ${diff ? link(diff) : ""} |`);
     }
   }

@@ -337,10 +337,10 @@ workspace (`actions/checkout` cleans it by default), so the app is built again.
 
 What changes in the comment:
 
-- **A checkpoint that differs from the base commit is a FAIL**, and with `fail-on: fail` the check on
-  the pull request fails: also when the pull request changed that screen on purpose. The comment
-  names the elements that were added, removed or changed. `fail-on: never` keeps the check green,
-  for every other failure too; there is no setting in between.
+- **A checkpoint that differs from the base commit is UNSURE, not FAIL**: the pull request may have
+  changed that screen on purpose, and a person decides. The comment names it under "Not decided",
+  with the elements that were added, removed or changed. With `fail-on: fail` the check stays green;
+  with `fail-on: unsure` every difference fails it.
 - **A checkpoint only one of the two runs took is UNSURE**: one the pull request adds to a scenario,
   or one the base commit's run did not reach.
 - **A scenario with no run on the base commit is not compared**: a file the pull request adds, or an

@@ -30,8 +30,12 @@ file means the code exists, not that it has been tested on every platform.
   the runs, and the call after it compares each scenario with the run of the same place in the list
   (`tapdance run --baseline`), so the comment says what changed and the runs write `proof-pairs.png`
   ([guide](docs/guides/pull-request-proof.md#compare-with-the-base-commit)). Off unless the workflow
-  is written that way. A checkpoint that differs is a FAIL, as with every baseline. Not yet run on
-  GitHub.
+  is written that way. A checkpoint that differs from the base commit is UNSURE, not FAIL: the pull
+  request may have meant the change. Not yet run on GitHub.
+- `tapdance run --baseline <folder> --baseline-changes unsure` (SDK `runScenario`,
+  `baselineChanges: "unsure"`): a checkpoint that differs from the baseline is undecided instead of
+  failed, for a baseline that is an earlier state and not the expected result. The differences are
+  written and shown the same way. The default is unchanged: `fail`.
 - `tapdance proof media <run-folder>... --out <folder>` (SDK `renderProofMedia`): copies the runs'
   `proof-pairs.png` and recordings into a new folder, numbered in the order to attach them, with the
   text that names them. It reads the files as data: these names only, a plain file of at most 10 MB
