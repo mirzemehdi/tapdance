@@ -716,7 +716,7 @@ is `{ body, files, leftOut }`: `body` is the path of `media.md` (absent when not
 `files` has `file`, `scenario`, `kind` (`pairs` or `recording`) and `bytes` for each copy, and
 `leftOut` has `scenario`, `file` and `reason`. Exit code 2 for a folder without a readable report, an
 `--out` folder that is not empty or a refused option. The comment action uses this command when it
-has an attach token: [pictures and recordings in the pull request](guides/pull-request-proof.md#pictures-and-recordings-in-the-pull-request).
+is called with `pictures: true`: [pictures and recordings in the pull request](guides/pull-request-proof.md#pictures-and-recordings-in-the-pull-request).
 
 ## People
 

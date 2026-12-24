@@ -9,18 +9,21 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > pull request with the app broken on purpose got FAIL
 > ([evidence](../testing/evidence/2026-12-22-pull-request-proof-action.md)). The files are also checked
 > as text by unit tests (permissions, pinned actions, the commands and flags they call). The actions
-> are in release 0.9.0 and later; the tag in the example, `v0.10.0`, is the current release.
+> are in release 0.9.0 and later; the tag in the example, `v0.11.0`, is the current release.
 > An emulator inside the runner, with no account: `actions/android-emulator` ran once on a pull
 > request of the same test repository, named by its commit, and the scenario passed on the runner's
 > own emulator and the comment was posted; its steps ran three times before that, written out in a
 > workflow ([evidence](../testing/evidence/2026-12-23-hosted-runner-android.md)). The action is in
 > release 0.10.0 and later.
 > Not run: a pull request from a fork, several scenarios in one job, a self-hosted runner, iOS.
-> Pictures and recordings in a second comment (`attach-token`): built, and checked by unit tests with
-> a stand-in for the GitHub CLI; nothing has been posted on GitHub with it yet, and it is not in
-> release 0.10.0.
+> Pictures and links to the recordings in a second comment by the workflow's own token (`pictures`):
+> built, and checked by unit tests with a stand-in for the GitHub CLI; the steps have not run on
+> GitHub. Done by hand, with a person's sign-in, in a public test repository: a picture kept in a
+> commit under such a ref was shown in a pull request comment, and a recording uploaded as an
+> artifact that is not zipped was handed out by GitHub as a download. It is in release 0.11.0 and
+> later.
 > A run on the base commit to compare with (`baseline-run`): built, and checked by unit tests with a
-> stand-in for `tapdance`; not run on GitHub yet, and not in release 0.10.0.
+> stand-in for `tapdance`; not run on GitHub yet. It is in release 0.11.0 and later.
 > Not built: a run asked for by a comment.
 
 ## What you get
@@ -31,8 +34,8 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 - **The runs' folders as an artifact** of the workflow run: `proof.html`, the screenshots, a recording
   if the scenario makes one, `report.json`. The comment links to the run.
 - **A failed check** on the pull request when a scenario fails (`fail-on`, below).
-- **With a second token, the pictures and recordings in the pull request itself**: a second comment
-  that shows each run's `proof-pairs.png` and plays its recordings
+- **Switched on, the pictures and recordings in the pull request itself**: a second comment that
+  shows each run's `proof-pairs.png` and links its recordings
   ([pictures and recordings in the pull request](#pictures-and-recordings-in-the-pull-request)).
 
 ## What you need
@@ -91,7 +94,7 @@ jobs:
       # Build the app your scenarios install (their `app.path`) here. For example:
       # - run: ./gradlew assembleDebug
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.10.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.11.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -108,7 +111,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/comment@v0.10.0
+      - uses: mirzemehdi/tapdance/actions/comment@v0.11.0
 
   # Says why nothing ran for a pull request from a fork.
   fork:
@@ -151,53 +154,58 @@ scenarios.
 `mirzemehdi/tapdance/actions/comment` downloads that artifact, writes the comment with
 [`tapdance proof comment`](../cli-reference.md#proof-comment), adds it to the job's summary, and
 creates the comment or updates the one it wrote before. Inputs: `artifact-name`, `pull-request`,
-`commit`, `github-token`, `attach-token` and `version`; the defaults fit the workflow above.
+`commit`, `github-token`, `pictures` and `version`; the defaults fit the workflow above.
 
 ### Pictures and recordings in the pull request
 
-GitHub shows a picture or plays a video in a comment only when the file was uploaded to GitHub, and
-the GitHub CLI uploads one for a signed-in user only: a workflow's own token is refused. So this part
-is off until the comment action gets a second token.
+Off unless you switch it on. With `pictures: true` the comment action writes a second comment, by
+`github-actions`, that shows the runs' pictures and links their recordings. For the pictures the
+`comment` job needs `contents: write` as well:
 
-1. Make a classic personal access token for a user who can write to the repository. Such a token
-   reaches every repository its user can write to, so an account of its own that can write to this
-   repository only keeps it small. Which scopes the upload needs is not in GitHub's pages and has not
-   been tried; `repo` is the scope a classic token writes to a repository with.
-2. Save it as a repository secret, for example `TAPDANCE_ATTACH_TOKEN`.
-3. Give it to the comment action, in the `comment` job:
+```yaml
+  comment:
+    permissions:
+      pull-requests: write
+      contents: write
+    steps:
+      - uses: mirzemehdi/tapdance/actions/comment@v0.11.0
+        with:
+          pictures: true
+```
 
-   ```yaml
-           with:
-             attach-token: ${{ secrets.TAPDANCE_ATTACH_TOKEN }}
-   ```
+No other token is needed, and nothing leaves GitHub: the pictures are in your repository and the
+recordings in your workflow run.
 
-The action then posts a second comment, written by that user. Under a short text that names them in
-order, it shows:
-
-- each run's `proof-pairs.png`: the before, after and changed pixels of the checkpoints. Only a run
-  with a baseline writes it ([scenarios](../scenarios.md#compare-with-a-baseline-run)), and the
-  workflow above runs without one; [compare with the base commit](#compare-with-the-base-commit)
-  adds it;
-- each run's recordings (`recording.mp4`, `recording-2.mp4`, ...), when the scenario has a
-  `start_recording` step.
-
-The verdict comment stays as it is, written by the workflow's token. The second comment is not
-updated: each run deletes the one that user posted before (found by its first line,
-`<!-- tapdance-proof-media -->`, and its author) and posts a new one, or none when the runs hold no
-such file.
+- **Pictures** are shown in the comment: each run's `proof-pairs.png`, the before, after and changed
+  pixels of the checkpoints. Only a run with a baseline writes it
+  ([scenarios](../scenarios.md#compare-with-a-baseline-run)), and the workflow above runs without
+  one; [compare with the base commit](#compare-with-the-base-commit) adds it. The pictures are kept
+  in the repository, in one commit that has no parent, under the ref
+  `refs/tapdance/proof/pr-<number>`. That ref is no branch and no tag: it is not in the list of
+  branches and not in a clone, and `git ls-remote` shows it. Each run makes a new commit and moves
+  the ref to it.
+- **Recordings** (`recording.mp4`, `recording-2.mp4`, ..., when the scenario has a `start_recording`
+  step) are links, not players: GitHub plays a video in a comment only when a signed-in user
+  uploaded the file, and a workflow's own token cannot. Each of the first 5 recordings is uploaded as
+  an artifact of its own that is not zipped, named like the file (`02-recording.mp4`), and its link
+  downloads the video for a reader who is signed in to GitHub. A later recording is named in the
+  comment and is in the runs' files. The artifact goes when the repository's artifacts do (90 days
+  unless set otherwise).
+- **The comment** is updated by each run, and deleted by a run that has neither. It is found by its
+  first line, `<!-- tapdance-proof-media -->`, and its author. The verdict comment stays as it is.
+- **`contents: write`** lets this job's token write to the repository, its branches too. The job
+  runs none of the pull request's code, and the step uses the token only for the calls that keep
+  the pictures and write the comment. Runs with recordings and no picture write nothing to the
+  repository, and the job works without it.
 
 The files come from the job that ran the pull request's code, so
-[`tapdance proof media`](../cli-reference.md#proof-media) checks them first, in a step that does not
-hold the token: only these file names, only a plain file of at most 10 MB that starts as a PNG
-picture or an MP4 video, 20 files at most. A file that does not pass is named in the text as left
-out; it is still in the artifact. The token is only in the second job, which runs none of the pull
-request's code.
+[`tapdance proof media`](../cli-reference.md#proof-media) checks them first, in a step that holds no
+token: only these file names, only a plain file of at most 10 MB that starts as a PNG picture or an
+MP4 video, 20 files at most. A file that does not pass is named in the text as left out; it is still
+in the artifact.
 
-It needs GitHub CLI 2.99.0 or later on the runner (an older one: a warning in the job's log, and no
-second comment) and github.com: the GitHub CLI does not attach files on GitHub Enterprise Server.
-The input is not in release 0.10.0; it comes with the next one. Naming the action by a commit of
-`main` does not bring it sooner: the action installs `tapdance-cli` from npm, and 0.10.0 has no
-`tapdance proof media`.
+Not tried: a private repository, and GitHub Enterprise Server. The input is in release 0.11.0 and
+later.
 
 ## Why two jobs
 
@@ -250,9 +258,9 @@ Tapdance Cloud account, no machine of yours, and no secret in the job that runs 
 code. Put `actions/android-emulator` before `actions/verify` and remove that step's `env:`:
 
 ```yaml
-      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.10.0
+      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.11.0
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.10.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.11.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -305,7 +313,7 @@ of every scenario. It is off unless you write it: replace the steps of the `veri
 
       # Build the app of the base commit here.
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.10.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.11.0
         with:
           baseline-run: true
           scenarios: |
@@ -320,7 +328,7 @@ of every scenario. It is off unless you write it: replace the steps of the `veri
 
       # Build the app of the pull request here, the same way.
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.10.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.11.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -349,13 +357,12 @@ What changes in the comment:
 - **A screen that does not hold still differs every time** (a clock, a counter, an animation): take
   checkpoints on screens that do.
 - Each compared run writes `proof-pairs.png`, the before, the after and the changed pixels of its
-  checkpoints in one picture. It is in the artifact, and with an attach token
+  checkpoints in one picture. It is in the artifact, and with `pictures: true`
   [in the pull request](#pictures-and-recordings-in-the-pull-request).
 
 Between the two calls the device is free: with Tapdance Cloud another pull request's job can take it,
-and the second call then waits for it ([limits](#limits)). Not run on GitHub yet. The input is not in
-release 0.10.0; it comes with the next one. Naming the action by a commit of `main` does not bring it
-sooner: the action installs `tapdance-cli` from npm, and 0.10.0 has no `--baseline-changes`.
+and the second call then waits for it ([limits](#limits)). Not run on GitHub yet. The input is in
+release 0.11.0 and later.
 
 ## Limits
 
@@ -375,9 +382,13 @@ sooner: the action installs `tapdance-cli` from npm, and 0.10.0 has no `--baseli
   minutes, then the job ends with that refusal (not yet seen on GitHub).
 - **The artifact holds your app's screens**: screenshots, UI trees and any recording. In a public
   repository everyone signed in to GitHub can download it.
-- **Pictures and recordings in a comment are your app's screens**, shown to everyone who can read
-  the pull request; in a public repository, to everyone. Each run deletes the comment of the run
-  before. Whether GitHub then also removes the uploaded files is not known here.
+- **Pictures in a comment are your app's screens**, shown to everyone who can read the pull
+  request; in a public repository, to everyone.
+- **Pictures kept in the repository (`pictures: true`) stay there.** Everyone who can read the
+  repository can read them. Each run adds a commit of at most 20 pictures of at most 10 MB each;
+  the ref holds the newest, and when GitHub removes the earlier commits is not known here. The ref
+  stays when the pull request is closed: `git push origin :refs/tapdance/proof/pr-<number>` deletes
+  it.
 - **A report that cannot be read leaves the old comment.** A run without a report is shown as NO
   RESULT, but a `report.json` that is there and is not a report stops both jobs, and the comment is
   not updated. The comment names its commit, and the failed check is on the pull request.
@@ -401,6 +412,6 @@ sooner: the action installs `tapdance-cli` from npm, and 0.10.0 has no `--baseli
 | `USAGE` "Tapdance Cloud refused the request" | The account's guard tokens ([limits](#limits)). | See [Tapdance Cloud: errors](../cloud.md#errors-and-what-to-do). |
 | "Start the Tapdance worker" fails with a KVM line | The runner cannot run an emulator: not a GitHub-hosted Linux x64 runner, or a `container:` job. | Use `runs-on: ubuntu-latest` for the `verify` job, without `container:`. |
 | The `verify` job fails and the comment says FAIL | A scenario failed. That is `fail-on: fail`. | Open the run's artifact and `proof.html`. |
-| `attach-token` is set and there is no second comment | The runs hold no `proof-pairs.png` (no baseline) and no recording (no `start_recording` step); or the runner's GitHub CLI is older than 2.99.0, which the "Post the pictures and recordings" step says as a warning. | Add a `start_recording` step to a scenario, or read that step's log. |
-| "Post the pictures and recordings" fails | The token is not a classic personal access token of a user who can write to the repository, or GitHub refused the upload. | Read the step's log: the GitHub CLI's own message is there. |
+| `pictures: true` and no second comment | The runs hold no `proof-pairs.png` (only a run with a baseline writes it) and no recording (no `start_recording` step). | [Compare with the base commit](#compare-with-the-base-commit), or add a `start_recording` step to a scenario. |
+| "Show the pictures and link the recordings" fails | The runs have pictures and the `comment` job has no `contents: write`, so GitHub refused to keep them. | Add `contents: write` to that job's `permissions`. |
 | No job ran but `fork`, or no job at all | The pull request comes from a fork, or from Dependabot. | [Pull requests from forks](#pull-requests-from-forks). |

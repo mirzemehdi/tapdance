@@ -363,80 +363,139 @@ describe("the pull request proof workflow and its actions", () => {
     expect(write("success", { "01": report("pass") })[1]).toContain("## Tapdance proof: PASS");
   });
 
-  it("pictures and recordings are posted only with an attach token, by steps of their own, and the step that holds the token runs no tapdance command", () => {
+  it("with pictures switched on, the last steps show the pictures and link the recordings with the workflow's own token", () => {
     const s = steps(COMMENT);
-    expect(action(COMMENT).inputs["attach-token"]!.default).toBe("");
-    const collect = s.find((x) => x.run?.includes("tapdance proof media"))!;
-    const post = s.find((x) => x.run?.includes("--attach"))!;
-    for (const x of [collect, post]) expect(x.if).toBe("inputs.attach-token != ''");
+    expect(action(COMMENT).inputs["pictures"]!.default).toBe("false");
+    const on = "inputs.pictures == 'true'";
+    const collect = s.find((x) => x.id === "pictures")!;
+    const uploads = s.filter((x) => x.uses?.startsWith("actions/upload-artifact@"));
+    const show = s.find((x) => x.run?.includes("git/blobs"))!;
+    expect(s.slice(-7)).toEqual([collect, ...uploads, show]);
     // After the verdict comment, which is posted whatever happens to the pictures.
-    const verdict = s.findIndex((x) => x.run?.includes(`startswith("${PROOF_COMMENT_MARKER}")`));
-    expect([verdict < s.indexOf(collect), s.indexOf(collect) < s.indexOf(post)]).toEqual([true, true]);
-    // The token is in one step only, and that step reads nothing a pull request wrote but the files already checked.
-    expect(collect.env).toEqual({ COMMIT: "${{ inputs.commit }}", DOWNLOAD: "${{ steps.download.outcome }}" });
-    expect(post.env).toEqual({ GH_TOKEN: "${{ inputs.attach-token }}", PULL_REQUEST: "${{ inputs.pull-request }}" });
-    expect(s.filter((x) => JSON.stringify(x.env ?? {}).includes("attach-token"))).toEqual([post]);
-    expect(post.run).not.toMatch(/tapdance [a-z]/);
-    expect(post.run).toContain(`startswith(\\"${PROOF_MEDIA_MARKER}\\")`);
-    expect(post.run).toMatch(/\*\[!0-9\]\*/);
-    expect(post.run).toContain("/media/[0-9][0-9]-*");
+    expect(s.findIndex((x) => x.run?.includes(`startswith("${PROOF_COMMENT_MARKER}")`))).toBeLessThan(s.indexOf(collect));
+    // The step that reads the runs holds no token; the one that holds it runs no tapdance command.
+    expect([collect.if, collect.env]).toEqual([on, { COMMIT: "${{ inputs.commit }}", DOWNLOAD: "${{ steps.download.outcome }}" }]);
+    expect(collect.run).toContain("tapdance proof media");
+    // A recording is an artifact of its own that is not zipped, and a step uploads one file: five steps, five links.
+    expect(uploads.map((x) => [x.id, x.if, x.with])).toEqual(
+      [1, 2, 3, 4, 5].map((n) => [
+        `recording-${n}`,
+        `${on} && steps.pictures.outputs.recording-${n} != ''`,
+        { path: `\${{ steps.pictures.outputs.recording-${n} }}`, archive: false, overwrite: true },
+      ]),
+    );
+    expect(uploads[0]!.uses).toBe(steps(VERIFY).find((x) => x.uses?.startsWith("actions/upload-artifact@"))!.uses);
+    expect([show.if, show.env]).toEqual([
+      on,
+      {
+        GH_TOKEN: "${{ inputs.github-token }}",
+        PULL_REQUEST: "${{ inputs.pull-request }}",
+        ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`RECORDING_${n}`, `\${{ steps.recording-${n}.outputs.artifact-url }}`])),
+      },
+    ]);
+    expect(show.run).not.toMatch(/tapdance [a-z]/);
+    expect(show.run).toContain(`startswith("${PROOF_MEDIA_MARKER}")`);
+    expect(show.run).toContain('.user.login == "github-actions[bot]"');
+    expect(show.run).toMatch(/\*\[!0-9\]\*/);
+    // The pictures go under a ref that is no branch and no tag, one for each pull request.
+    expect(show.run).toContain('ref="tapdance/proof/pr-$PULL_REQUEST"');
+    expect(show.run).not.toMatch(/refs\/(heads|tags)/);
   });
 
-  it("the media steps copy what the runs hold, remove the media comment of the run before and post a new one (built CLI, FAKE gh)", () => {
+  it("the picture steps keep the pictures in one commit under the pull request's ref, and the comment links each picture and each recording's artifact (built CLI, FAKE gh)", () => {
     const s = steps(COMMENT);
-    const collect = s.find((x) => x.run?.includes("tapdance proof media"))!.run!;
-    const post = s.find((x) => x.run?.includes("--attach"))!.run!;
+    const collect = s.find((x) => x.id === "pictures")!.run!;
+    const show = s.find((x) => x.run?.includes("git/blobs"))!.run!;
     const real = `#!/bin/bash\nexec "${process.execPath}" "${cli}" "$@"\n`;
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
     const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypmp42"), Buffer.alloc(8)]);
-    const collected = (download: string) => {
+    const collected = (files: Record<string, Buffer>, download = "success") => {
       const temp = mkdtempSync(join(tmpdir(), "td-act-"));
-      for (const name of ["01", "02", "extra"]) {
-        mkdirSync(join(temp, "tapdance-proof", "runs", name), { recursive: true });
+      const run = join(temp, "tapdance-proof", "runs", "01");
+      mkdirSync(run, { recursive: true });
+      writeFileSync(join(run, "report.json"), report("pass"));
+      for (const [name, bytes] of Object.entries(files)) writeFileSync(join(run, name), bytes);
+      // A run that left no report has no result, and a folder the verify action did not number is not read: nothing of either is shown.
+      for (const name of ["02", "extra"]) {
+        mkdirSync(join(temp, "tapdance-proof", "runs", name));
         writeFileSync(join(temp, "tapdance-proof", "runs", name, "recording.mp4"), mp4);
       }
-      // 02 left no report: it has no result, and nothing of it is shown.
-      for (const name of ["01", "extra"]) writeFileSync(join(temp, "tapdance-proof", "runs", name, "report.json"), report("pass"));
+      writeFileSync(join(temp, "tapdance-proof", "runs", "extra", "report.json"), report("pass"));
       const r = runStep(collect, real, { RUNNER_TEMP: temp, TAPDANCE_HOME: join(temp, "home"), DOWNLOAD: download, COMMIT: "0123abc" });
       expect([r.code, r.stderr]).toEqual([0, ""]);
-      return temp;
+      const output = join(temp, "output");
+      return { dir: join(temp, "tapdance-proof"), outputs: existsSync(output) ? readFileSync(output, "utf8").trimEnd().split("\n") : [] };
     };
-    const temp = collected("success");
-    const media = join(temp, "tapdance-proof", "media");
-    expect(readdirSync(media).sort()).toEqual(["01-recording.mp4", "media.md"]);
-    expect(readFileSync(join(media, "media.md"), "utf8")).toContain("1. `signin`: screen recording");
+    const both = collected({ "proof-pairs.png": png, "recording.mp4": mp4 });
+    const dir = both.dir;
+    expect(readdirSync(join(dir, "pictures")).sort()).toEqual(["01-proof-pairs.png", "02-recording.mp4", "media.md"]);
+    // The step says where each recording is, for the upload step of its number.
+    expect(both.outputs).toEqual([`recording-1=${dir}/pictures/02-recording.mp4`]);
+    // Six recordings: five get an upload step, and so a link.
+    const six = collected(Object.fromEntries(["", "-2", "-3", "-4", "-5", "-6"].map((n) => [`recording${n}.mp4`, mp4])));
+    expect(six.outputs).toEqual([1, 2, 3, 4, 5].map((n) => `recording-${n}=${six.dir}/pictures/0${n}-recording${n === 1 ? "" : `-${n}`}.mp4`));
+    const none = collected({});
+    expect([none.outputs, existsSync(join(none.dir, "pictures", "media.md"))]).toEqual([[], false]);
     // A download that failed may have left only some of the runs: nothing is shown.
-    const failed = collected("failure");
-    expect(existsSync(join(failed, "tapdance-proof", "media"))).toBe(false);
+    const failed = collected({ "proof-pairs.png": png, "recording.mp4": mp4 }, "failure");
+    expect([failed.outputs, existsSync(join(failed.dir, "pictures"))]).toEqual([[], false]);
 
-    // FAKE gh: writes down its arguments, says what it is told to say about itself, and posts nothing.
-    const gh =
-      '#!/bin/bash\necho "$*" >> "$RUNNER_TEMP/gh-calls"\ncase "$1 $2" in\n"pr comment") case " $* " in *" --help "*) echo "$FAKE_HELP" ;; *) exit "${FAKE_POST:-0}" ;; esac ;;\n"api user") echo "$FAKE_LOGIN" ;;\n"api --paginate") printf "%s\\n" 11 12 ;;\nesac\n';
-    const posted = (dir: string, env: Record<string, string> = {}) => {
-      const r = runStep(post, gh, { RUNNER_TEMP: dir, GITHUB_REPOSITORY: "owner/repo", PULL_REQUEST: "7", FAKE_LOGIN: "proof-bot", FAKE_HELP: "      --attach file", ...env }, "gh");
-      const file = join(dir, "gh-calls");
+    // FAKE gh: writes down its arguments and answers with ids it is told to answer with. It calls nothing.
+    const [blob, tree, commit] = ["1", "2", "3"].map((c) => c.repeat(40)) as [string, string, string];
+    const gh = `#!/bin/bash\necho "$*" >> "$RUNNER_TEMP/gh-calls"\ncase "$*" in\n*--paginate*) [ -z "$FAKE_OLD" ] || printf "%s\\n" $FAKE_OLD ;;\n*git/blobs*) echo "\${FAKE_BLOB-${blob}}" ;;\n*git/trees*) echo ${tree} ;;\n*git/commits*) echo ${commit} ;;\n*git/ref/*) exit "\${FAKE_REF:-0}" ;;\nesac\n`;
+    const link = (id: number) => `https://github.com/owner/repo/actions/runs/9/artifacts/${id}`;
+    const shown = (proof: string, env: Record<string, string> = {}) => {
+      const temp = join(proof, "..");
+      const r = runStep(show, gh, { RUNNER_TEMP: temp, GITHUB_SERVER_URL: "https://github.com", GITHUB_REPOSITORY: "owner/repo", PULL_REQUEST: "7", FAKE_OLD: "11", RECORDING_1: link(51), ...env }, "gh");
+      const file = join(temp, "gh-calls");
       const calls = existsSync(file) ? readFileSync(file, "utf8").trimEnd().split("\n") : [];
       writeFileSync(file, "");
-      return { code: r.code, stdout: r.stdout, calls: calls.filter(Boolean) };
+      return { code: r.code, calls: calls.filter(Boolean) };
     };
-    const before = [
-      "api user --jq .login",
-      `api --paginate repos/owner/repo/issues/7/comments?per_page=100 --jq .[] | select(.user.login == "proof-bot" and (.body | startswith("${PROOF_MEDIA_MARKER}"))) | .id`,
-      "api --silent --method DELETE repos/owner/repo/issues/comments/11",
-      "api --silent --method DELETE repos/owner/repo/issues/comments/12",
+    const list = `api --paginate repos/owner/repo/issues/7/comments?per_page=100 --jq .[] | select(.user.login == "github-actions[bot]" and (.body | startswith("${PROOF_MEDIA_MARKER}"))) | .id`;
+    const objects = [
+      `api repos/owner/repo/git/blobs -f encoding=base64 -F content=@${dir}/picture.b64 --jq .sha`,
+      `api repos/owner/repo/git/trees -f tree[][path]=01-proof-pairs.png -f tree[][mode]=100644 -f tree[][type]=blob -f tree[][sha]=${blob} --jq .sha`,
+      `api repos/owner/repo/git/commits -f message=Tapdance proof pictures of pull request 7 -f tree=${tree} --jq .sha`,
+      "api --silent repos/owner/repo/git/ref/tapdance/proof/pr-7",
     ];
-    const ok = posted(temp);
-    expect(ok.code).toBe(0);
-    expect(ok.calls).toEqual([...before, "pr comment --help", `pr comment 7 --repo owner/repo --body-file ${media}/media.md --attach ${media}/01-recording.mp4`]);
-    // A GitHub CLI that cannot attach: said as a warning, and the job goes on.
-    const old = posted(temp, { FAKE_HELP: "      --body-file file" });
-    expect([old.code, old.calls]).toEqual([0, [...before, "pr comment --help"]]);
-    expect(old.stdout).toContain("::warning::");
-    // Nothing to show: the comment of the run before still goes.
-    expect(posted(failed)).toMatchObject({ code: 0, calls: before });
-    // A post that fails fails the step; a pull request that is no number, or a user name that could end the filter, stops it before any call that uses it.
-    expect(posted(temp, { FAKE_POST: "1" }).code).toBe(1);
-    expect(posted(temp, { PULL_REQUEST: "7 --repo other/repo" })).toMatchObject({ code: 1, calls: [] });
-    expect(posted(temp, { FAKE_LOGIN: 'x" or true or "' })).toMatchObject({ code: 1, calls: ["api user --jq .login"] });
+    // A pull request that had pictures before: its ref moves to the new commit and its comment is written again.
+    const again = shown(dir);
+    expect(again.code).toBe(0);
+    expect(again.calls).toEqual([
+      list,
+      ...objects,
+      `api --silent --method PATCH repos/owner/repo/git/refs/tapdance/proof/pr-7 -f sha=${commit} -F force=true`,
+      `api --silent --method PATCH repos/owner/repo/issues/comments/11 -F body=@${dir}/pictures.md`,
+    ]);
+    expect(readFileSync(join(dir, "picture.b64"), "utf8")).toBe(png.toString("base64"));
+    const body = readFileSync(join(dir, "pictures.md"), "utf8");
+    expect(body.startsWith(`${PROOF_MEDIA_MARKER}\n`)).toBe(true);
+    expect(body).toContain("2. `signin`: screen recording");
+    // Under the text, in its order: the picture by its file in that commit, the recording by its artifact.
+    expect(body.trimEnd().split("\n").filter(Boolean).slice(-2)).toEqual([
+      `![01-proof-pairs.png](https://github.com/owner/repo/blob/${commit}/01-proof-pairs.png?raw=true)`,
+      `[02-recording.mp4](${link(51)}): a download, for a reader signed in to GitHub`,
+    ]);
+    // The first time: the ref and the comment are made.
+    expect(shown(dir, { FAKE_REF: "1", FAKE_OLD: "" }).calls).toEqual([
+      list,
+      ...objects,
+      `api --silent --method POST repos/owner/repo/git/refs -f ref=refs/tapdance/proof/pr-7 -f sha=${commit}`,
+      `api --silent --method POST repos/owner/repo/issues/7/comments -F body=@${dir}/pictures.md`,
+    ]);
+    // Recordings and no picture: nothing is written to the repository. The sixth recording has no artifact of its own.
+    const links = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`RECORDING_${n}`, link(50 + n)]));
+    expect(shown(six.dir, links)).toEqual({ code: 0, calls: [list, `api --silent --method PATCH repos/owner/repo/issues/comments/11 -F body=@${six.dir}/pictures.md`] });
+    const lines = readFileSync(join(six.dir, "pictures.md"), "utf8").trimEnd().split("\n").filter(Boolean).slice(-2);
+    expect(lines).toEqual([`[05-recording-5.mp4](${link(55)}): a download, for a reader signed in to GitHub`, "`06-recording-6.mp4`: in the runs' files"]);
+    // Nothing to show: the comment of the run before goes.
+    expect(shown(none.dir)).toEqual({ code: 0, calls: [list, "api --silent --method DELETE repos/owner/repo/issues/comments/11"] });
+    // A pull request that is no number, or a link that is not an artifact of this repository, stops the step before any call;
+    // an answer that is no object id stops it before the id is used.
+    expect(shown(dir, { PULL_REQUEST: "7 --repo other/repo" })).toEqual({ code: 1, calls: [] });
+    expect(shown(dir, { RECORDING_1: "https://example.com/x) [more](https://example.com" })).toEqual({ code: 1, calls: [] });
+    expect(shown(dir, { FAKE_BLOB: "x -f ref=refs/heads/main" })).toEqual({ code: 1, calls: [list, objects[0]] });
   });
 
   it("the guide holds the workflow file as it is, and the release steps name the files that carry the version", () => {
