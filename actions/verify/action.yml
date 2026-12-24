@@ -18,6 +18,9 @@ inputs:
   artifact-name:
     description: The name of the artifact that holds the runs' folders.
     default: tapdance-proof
+  baseline-run:
+    description: "Set to true in a call that runs the scenarios on the base commit, before the call that runs them on the pull request: its runs are kept as the baseline of that call, each scenario's of the scenario with the same place in the list. It gives no verdict, uploads nothing and leaves a Tapdance Cloud machine running."
+    default: "false"
   version:
     description: "The tapdance-cli version to install. Default: the version of the release this action comes from."
     default: ""
@@ -58,8 +61,12 @@ runs:
       shell: bash
       env:
         SCENARIOS: ${{ inputs.scenarios }}
+        BASELINE_RUN: ${{ inputs.baseline-run }}
       run: |
         runs="$RUNNER_TEMP/tapdance-proof/runs"
+        # The runs on the base commit: in the same artifact, under a name that is no number.
+        base="$runs/base"
+        if [ "$BASELINE_RUN" = true ]; then runs="$base"; fi
         files=()
         while IFS= read -r file; do
           if [ -z "${file// /}" ]; then continue; fi
@@ -88,12 +95,18 @@ runs:
         for file in "${files[@]}"; do
           n=$((n + 1))
           out="$runs/$(printf '%02d' "$n")"
-          tapdance run "$file" --keep-lease --out "$out" || echo "Exit code $? from the run of $file"
+          # Compared with the run of the same number on the base commit, when a call before this one left one.
+          set --
+          if [ "$BASELINE_RUN" != true ] && [ -f "$base/$(printf '%02d' "$n")/report.json" ]; then
+            set -- --baseline "$base/$(printf '%02d' "$n")"
+          fi
+          tapdance run "$file" --keep-lease --out "$out" "$@" || echo "Exit code $? from the run of $file"
           if [ -f "$out/report.json" ]; then rm -f "$out/no-report.txt"; fi
         done
 
     - name: Verdict
       id: verdict
+      if: inputs.baseline-run != 'true'
       shell: bash
       env:
         FAIL_ON: ${{ inputs.fail-on }}
@@ -115,8 +128,10 @@ runs:
       shell: bash
       env:
         STOP_MACHINE: ${{ inputs.stop-machine }}
+        BASELINE_RUN: ${{ inputs.baseline-run }}
       run: |
-        if [ "${TAPDANCE_PROVIDER:-}" = cloud ] && [ "$STOP_MACHINE" = true ]; then
+        # After the runs on the base commit the machine stays: the next call leases the device again.
+        if [ "${TAPDANCE_PROVIDER:-}" = cloud ] && [ "$STOP_MACHINE" = true ] && [ "$BASELINE_RUN" != true ]; then
           tapdance device release --stop-machine || echo "::warning::Exit code $? from the release of the device and the stop of the machine"
         else
           tapdance device release || echo "::warning::Exit code $? from the release of the device"
@@ -124,7 +139,7 @@ runs:
 
     - name: Upload the runs
       id: upload
-      if: always()
+      if: always() && inputs.baseline-run != 'true'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ inputs.artifact-name }}
