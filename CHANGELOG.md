@@ -10,6 +10,8 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-25
+
 ### Fixed
 
 - `actions/android-emulator` gave no device on a runner with less than 8 GiB of memory (a private
