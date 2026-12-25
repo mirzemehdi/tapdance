@@ -2,12 +2,24 @@ name: Tapdance proof
 
 on:
   pull_request:
+  # Started for a pull request by the command workflow, when someone comments `/tapdance verify`.
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The pull request's number
+        required: true
+      sha:
+        description: The commit of the pull request's branch to run
+        required: true
+      base:
+        description: The commit the pull request is compared with
+        required: true
 
 # No job gets a permission it does not name.
 permissions: {}
 
 concurrency:
-  group: tapdance-proof-${{ github.event.pull_request.number }}
+  group: tapdance-proof-${{ github.event.pull_request.number || inputs.pr }}
   cancel-in-progress: true
 
 jobs:
@@ -15,7 +27,7 @@ jobs:
   # It can read the repository and nothing else. Pull requests that get no secrets are skipped:
   # a fork's and Dependabot's.
   verify:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -24,6 +36,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # A run started by a comment was asked for one commit: it stops if the branch has moved on.
+      - if: github.event_name == 'workflow_dispatch'
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$SHA" ]; then
+            echo "::error::The branch is no longer at commit $SHA. Comment /tapdance verify again to run the new commit."
+            exit 1
+          fi
 
       # Build the app your scenarios install (their `app.path`) here. For example:
       # - run: ./gradlew assembleDebug
@@ -49,7 +71,7 @@ jobs:
 
   # Says why nothing ran for a pull request from a fork.
   fork:
-    if: github.event.pull_request.head.repo.full_name != github.repository
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
