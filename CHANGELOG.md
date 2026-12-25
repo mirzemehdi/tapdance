@@ -12,6 +12,17 @@ file means the code exists, not that it has been tested on every platform.
 
 ### Fixed
 
+- `actions/android-emulator` gave no device on a runner with less than 8 GiB of memory (a private
+  repository's): the worker keeps 4 GiB for the machine and counted 4 GiB for an emulator, so the
+  lease waited until it timed out. On such a machine the action now has the worker count the 2 GiB
+  the emulator is given.
+- `actions/android-emulator` left too little disk for the emulator's data on that runner once the app
+  was built. With less than 20 GB free on a GitHub-hosted runner it now removes tools of the runner's
+  image that an Android job does not use (.NET, Haskell, Swift, CodeQL). The new input
+  `free-disk: false` keeps them; on a self-hosted runner nothing is removed.
+- A lease refused because the emulator exited before it booted ended at "before it booted:". The
+  message now carries the emulator's own reason (the last line that names an error), and a hint when
+  the reason is a disk too small for the emulator's data.
 - The comment with the pictures said "before, after and changed pixels" for every `proof-pairs.png`.
   The picture has the changed pixels only for a checkpoint whose screenshot differs while its UI
   tree does not, so the line now says so.

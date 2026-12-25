@@ -109,7 +109,8 @@ describe("the pull request proof workflow and its actions", () => {
       const two = help(words.slice(0, 2));
       const found = /^[a-z-]+$/.test(words[1] ?? "") && two.status === 0 && two.stdout.includes(`tapdance ${words[0]} ${words[1]}`) ? two : help(words.slice(0, 1));
       expect([call, found.status]).toEqual([call, 0]);
-      for (const flag of call.match(/--[a-z][a-z-]*/g) ?? []) if (flag !== "--json") expect([call, found.stdout.includes(flag)]).toEqual([call, true]);
+      // What follows ` -- ` goes to the bundled worker's own command line, not to Tapdance.
+      for (const flag of call.split(" -- ")[0]!.match(/--[a-z][a-z-]*/g) ?? []) if (flag !== "--json") expect([call, found.stdout.includes(flag)]).toEqual([call, true]);
       seen.push(words.slice(0, 2).join(" "));
     }
     expect(seen).toEqual(expect.arrayContaining(["run \"$file\"", "proof comment", "device release"]));
@@ -280,6 +281,72 @@ describe("the pull request proof workflow and its actions", () => {
     const none = runStep(s[image]!.run!, fake, { ANDROID_HOME: mkdtempSync(join(tmpdir(), "td-act-sdk-")), API_LEVEL: "34" });
     expect([none.code, existsSync(join(none.temp, "calls"))]).toEqual([1, false]);
     expect(none.stdout).toContain("::error::");
+  });
+
+  it("the emulator action counts for an emulator the memory it gets, on a runner where the worker's own count leaves room for none (fake tapdance and free)", () => {
+    const worker = steps(EMULATOR).find((x) => x.run?.includes("tapdance worker install"))!;
+    // FAKE executables: `tapdance` only writes down its arguments, `free` answers with the memory the test names.
+    const run = (totalKb: number) => {
+      const bin = mkdtempSync(join(tmpdir(), "td-act-mem-"));
+      writeFileSync(join(bin, "free"), `#!/bin/bash\nprintf '               total        used        free\\nMem:        ${totalKb}     1000000     2000000\\nSwap:             0           0           0\\n'\n`);
+      chmodSync(join(bin, "free"), 0o755);
+      const fake = '#!/bin/bash\necho "tapdance $*" >> "$RUNNER_TEMP/calls"\n';
+      writeFileSync(join(bin, "tapdance"), fake);
+      chmodSync(join(bin, "tapdance"), 0o755);
+      const r = runStep(worker.run!, fake, { PATH: `${bin}:${process.env["PATH"] ?? ""}` });
+      expect([r.code, r.stderr]).toEqual([0, ""]);
+      return readFileSync(join(r.temp, "calls"), "utf8").trimEnd().split("\n");
+    };
+    // A private repository's runner: 7,931 MB. The worker keeps 4 GiB and counts 4 GiB for an emulator,
+    // so none would start; the emulator is given 2 GiB, and that is what is counted, before the worker starts.
+    expect(run(8121344)).toEqual([
+      "tapdance worker check --android-only",
+      "tapdance simlock -- --local config set capacity.config.ramBudget.androidBytesPerDevice 2147483648",
+      "tapdance worker install",
+    ]);
+    // A public repository's runner: the worker's own count is left alone.
+    expect(run(16373248)).toEqual(["tapdance worker check --android-only", "tapdance worker install"]);
+    expect(run(8388608)).toEqual(["tapdance worker check --android-only", "tapdance worker install"]);
+  });
+
+  it("the emulator action removes tools the job does not use when the disk is too small for an emulator and a build, on a GitHub-hosted runner only, and `free-disk: false` switches that off (fake df and sudo)", () => {
+    const name = "Free disk for the emulator";
+    const step = steps(EMULATOR).find((x) => x.name === name)!;
+    expect(action(EMULATOR).inputs["free-disk"]!.default).toBe("true");
+    expect(step.env).toMatchObject({ FREE_DISK: "${{ inputs.free-disk }}" });
+    // Before the step that fills the disk first.
+    const names = steps(EMULATOR).map((x) => x.name);
+    expect(names.indexOf(name)).toBeLessThan(names.indexOf("Install the emulator and the system image"));
+    // FAKE executables: `df` answers with the free disk the test names (14 GiB more once `sudo` has run),
+    // `sudo` only writes down its arguments. Nothing is removed on this machine.
+    const run = (freeKb: number, env: Record<string, string>) => {
+      const bin = mkdtempSync(join(tmpdir(), "td-act-disk-"));
+      writeFileSync(
+        join(bin, "df"),
+        `#!/bin/bash\nfree=${freeKb}\n[ -f "$RUNNER_TEMP/calls" ] && free=$((free + 14680064))\nprintf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/root 75000000 1 %s 50%% /\\n' "$free"\n`,
+      );
+      chmodSync(join(bin, "df"), 0o755);
+      const sudo = '#!/bin/bash\necho "sudo $*" >> "$RUNNER_TEMP/calls"\n';
+      writeFileSync(join(bin, "sudo"), sudo);
+      chmodSync(join(bin, "sudo"), 0o755);
+      const r = runStep(step.run!, sudo, { PATH: `${bin}:${process.env["PATH"] ?? ""}`, ...env }, "sudo");
+      expect([r.code, r.stderr]).toEqual([0, ""]);
+      const calls = join(r.temp, "calls");
+      return { calls: existsSync(calls) ? readFileSync(calls, "utf8").trimEnd().split("\n") : [], stdout: r.stdout };
+    };
+    const hosted = { FREE_DISK: "true", RUNNER_ENVIRONMENT: "github-hosted" };
+    // A private repository's runner starts with about 14 GB free: the folders that ran there by hand go.
+    const small = run(14680064, hosted);
+    expect(small.calls).toEqual(["sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift"]);
+    expect(small.stdout).toMatch(/14 GB.*28 GB/);
+    // Enough room: nothing is touched and nothing is said.
+    expect(run(20971520, hosted)).toEqual({ calls: [], stdout: "" });
+    // Switched off, or a runner whose tools are someone's own: only a line that says so.
+    for (const env of [{ ...hosted, FREE_DISK: "false" }, { ...hosted, RUNNER_ENVIRONMENT: "self-hosted" }]) {
+      const kept = run(14680064, env);
+      expect(kept.calls).toEqual([]);
+      expect(kept.stdout).toMatch(/nothing is removed/i);
+    }
   });
 
   /** A report.json written by hand, with this verdict. */

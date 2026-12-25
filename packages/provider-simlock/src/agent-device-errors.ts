@@ -43,6 +43,7 @@ const STALE_REF_HINT = "The screen changed since that inspect_screen; inspect ag
 const HOST_INTERNAL_HINT =
   "The host failed while starting a device (often an overloaded host: an 8 GB Mac running a simulator and a warm spare). Run it again in a minute; if it keeps failing, the host's owner can check `tapdance doctor` and memory there, and on a small Mac keep no warm spare: `tapdance host warm ios=0`.";
 const NO_CAPACITY_HINT = "No device of that platform can run on any worker right now; call list_devices to see capacity, or ask the user to start a worker.";
+const NO_DISK_HINT = "The worker's machine has too little free disk for the emulator's data; free disk there and run it again.";
 const UNKNOWN_DEVICE_HINT = "Call list_devices and pass one of the listed models / OS versions.";
 /** agent-device's refusal when a device is still claimed by a session whose daemon has gone. */
 const OWNED_BY = /device \S+ is owned by session/i;
@@ -153,6 +154,8 @@ export function fromAgentDeviceError(error: unknown, action: string): TapdanceEr
   const reason = typeof backendDetails["reason"] === "string" ? backendDetails["reason"] : "";
   let code: ErrorCode = CODE_MAP[rawCode] ?? "DEVICE_ERROR";
   let hint: string | undefined;
+  /** What the emulator said when it exited before it booted: the lines after the first. */
+  let emulatorSaid: string | undefined;
   let retryable: boolean | undefined;
   let staleClaim = false;
   let noBackendHint = false;
@@ -218,6 +221,13 @@ export function fromAgentDeviceError(error: unknown, action: string): TapdanceEr
       retryable = true;
       hint = HOST_INTERNAL_HINT;
     } else code = "USAGE";
+    if (/before it booted:\s*$/.test(firstLine(message))) {
+      // The emulator's own lines follow: the last one that names an error, else the last one.
+      const lines = message.split("\n").slice(1).map((line) => line.trim()).filter((line) => line !== "");
+      const said = [...lines].reverse().find((line) => /^(FATAL|ERROR)\s*\|/.test(line)) ?? lines[lines.length - 1];
+      emulatorSaid = said?.replace(/^[A-Z_]+\s*\|\s*/, "");
+      if (/not enough space/i.test(emulatorSaid ?? "")) hint = NO_DISK_HINT;
+    }
   } else if (OWNED_BY.test(message) && DEAD_OWNER.test(`${message} ${extractHint(e.details) ?? ""}`)) {
     code = "DEVICE_UNAVAILABLE";
     retryable = true;
@@ -255,7 +265,7 @@ export function fromAgentDeviceError(error: unknown, action: string): TapdanceEr
   const backendHint = staleClaim || noBackendHint ? undefined : readerHint(extractHint(e.details));
   const ownHint = hint ?? HINTS[code];
   const joined = [ownHint, backendHint === ownHint ? undefined : backendHint].filter(Boolean).join(" ");
-  return new TapdanceError(code, `${action} failed: ${firstLine(message)}`, {
+  return new TapdanceError(code, `${action} failed: ${firstLine(message)}${emulatorSaid ? ` ${firstLine(emulatorSaid)}` : ""}`, {
     ...(joined === "" ? {} : { hint: joined }),
     details,
     ...(retryable === undefined ? {} : { retryable }),

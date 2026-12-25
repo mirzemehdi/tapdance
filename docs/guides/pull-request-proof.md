@@ -278,6 +278,7 @@ Nothing is kept between jobs: the image is downloaded every time.
 | Input | Default | What |
 | --- | --- | --- |
 | `api-level` | `34` | The Android API level of the system image (a `google_apis` image). Only 34 has run. |
+| `free-disk` | `true` | After 0.11.0, not released yet. With less than 20 GB of free disk on a GitHub-hosted runner, remove tools of the runner's image that an Android job does not use (.NET, Haskell, Swift, CodeQL) to make room for the emulator. Set it to `false` in a job that uses one of them. |
 | `version` | this release | The `tapdance-cli` version to install. |
 
 Seen in the test repository, on the runner GitHub gives a public repository (4 CPUs, 16 GB): the
@@ -285,15 +286,41 @@ action's steps took 70 to 80 seconds, the first boot of the device 130 to 165 se
 workflow run, with an app build of five to six minutes, 10 to 12 minutes. The scenario itself took 28 seconds on
 a device that was already booted.
 
-**On the smaller runner of a private repository (2 CPUs, 8 GB) the action gives no device as it is.**
-The worker counts more memory for an emulator than that runner has free for one, and after the build
-the disk is too small for the emulator's data partition. It ran there once, with three steps added to
-the workflow by hand: one that removes tools the job does not use before the build, `./gradlew --stop`
-after each build, and after this action
+**On the smaller runner of a private repository (2 CPUs, 8 GB) the action of release 0.11.0 gives no
+device as it is.** The worker counts more memory for an emulator than that runner has free for one,
+and after the build the disk is too small for the emulator's data partition. It ran there once, with
+three steps added to the workflow by hand: one that removes tools the job does not use before the
+build, `./gradlew --stop` after each build, and after this action
 `tapdance simlock -- --local config set capacity.config.ramBudget.androidBytesPerDevice 2147483648`
 and `tapdance worker restart`
 ([evidence](../testing/evidence/2026-12-24-pictures-on-pull-request.md)). The workflow run took 23
 minutes there.
+
+After 0.11.0 (not released yet) the action does two of those three things itself. Before it starts
+the worker, on a machine with less than 8 GiB, it sets that memory count: the emulator is given
+2 GiB, and that is what the worker then counts for one. And with less than 20 GB of free disk on a
+GitHub-hosted runner it removes the same tools the step added by hand removed (.NET, Haskell, Swift
+and CodeQL); `free-disk: false` keeps them, and on a self-hosted runner nothing is removed. Both ran
+on that runner, twice, with the action at the commit of the change: 9 GB of free disk became 24 GB,
+and the lease was granted with no wait in the queue
+([evidence](../testing/evidence/2026-12-25-private-runner-emulator-action.md)). `free-disk: false`
+and a self-hosted runner are checked by unit tests with fake commands only.
+
+**The third thing stays in your workflow: stop the build's daemons after each build**, with a step
+beside the build:
+
+```yaml
+      - run: |
+          ./gradlew --stop
+          pkill -f KotlinCompileDaemon || true
+```
+
+Without it the runner went down during the second scenario run; with it the job passed in 20 minutes
+(one run each).
+
+A lease that fails because the emulator exited before it booted now ends with the emulator's own
+reason, for a full disk `Not enough space to create userdata partition` with the sizes, where 0.11.0
+stopped at "before it booted:" (unit-tested with the text that runner gave; not run on GitHub).
 
 Not run: another API level, another device model than Pixel 8, a `container:` job, an ARM runner. iOS
 on a GitHub-hosted macOS runner is not built.
