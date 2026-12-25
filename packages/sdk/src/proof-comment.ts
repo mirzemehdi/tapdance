@@ -249,7 +249,7 @@ export interface ProofMediaOptions {
   leftOut?: Array<{ scenario: string; file: string; reason: string }>;
 }
 
-const MEDIA_KIND = { pairs: "before, after and changed pixels of each compared checkpoint", recording: "screen recording" } as const;
+const MEDIA_KIND = { pairs: "before and after of each compared checkpoint, and its changed pixels where only the screenshot differs", recording: "screen recording" } as const;
 /** How many files that were left out are named one by one. */
 const MAX_LEFT_OUT = 10;
 
