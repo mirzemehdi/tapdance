@@ -286,6 +286,23 @@ describe("error mapping", () => {
     const unknown = fromAgentDeviceError({ code: "INVALID_ARGS", message: "refused by simlock: unknown model \"Pixel 99\"" }, "lease");
     expect(unknown).toMatchObject({ code: "DEVICE_UNAVAILABLE", hint: expect.stringMatching(/list_devices/) });
     expect(fromAgentDeviceError({ code: "INVALID_ARGS", message: "refused by simlock: image tags are Android only" }, "lease").code).toBe("USAGE");
+    // An emulator that exits before it boots says why in the lines after the first (seen on a runner with a small disk).
+    const died = fromAgentDeviceError(
+      {
+        code: "INVALID_ARGS",
+        message:
+          "refused by simlock: The emulator for simlock exited (code 1) before it booted:\nINFO         | Checking system compatibility:\nUSER_WARNING | AVD 'simlock' will run more smoothly with 4 CPU cores (currently using 2).\nFATAL        | Not enough space to create userdata partition. Available: 4763.76 MB at /home/runner/.simlock/devices/android/sources/seed_1/simlock.avd, need 7372.80 MB.\n",
+      },
+      "lease",
+    );
+    expect(died.message).toBe(
+      "lease failed: refused by simlock: The emulator for simlock exited (code 1) before it booted: Not enough space to create userdata partition. Available: 4763.76 MB at /home/runner/.simlock/devices/android/sources/seed_1/simlock.avd, need 7372.80 MB.",
+    );
+    expect(died.hint).toMatch(/free disk/i);
+    // With no line that names an error, the last line is the best there is.
+    expect(fromAgentDeviceError({ code: "INVALID_ARGS", message: "refused by simlock: The emulator for simlock exited (code 1) before it booted:\nINFO         | Checking system compatibility:\n" }, "lease").message).toBe(
+      "lease failed: refused by simlock: The emulator for simlock exited (code 1) before it booted: Checking system compatibility:",
+    );
     // agent-device's daemon timing out (a cold lease's first command on an 8 GB Mac) can be retried.
     const slow = fromAgentDeviceError({ code: "COMMAND_FAILED", message: "Daemon request timed out" }, "press home");
     expect(slow.code).toBe("PROVIDER_UNREACHABLE");

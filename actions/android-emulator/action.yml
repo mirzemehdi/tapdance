@@ -3,13 +3,17 @@ description: Make an Android emulator inside this GitHub-hosted Linux runner the
 
 # Runs before `actions/verify` in the same job, which then needs no TAPDANCE_PROVIDER and no secret:
 # the device is the runner's own. For a GitHub-hosted Linux runner only: it changes a udev rule with
-# sudo, installs packages, and adds an emulator and a system image to the runner's Android SDK.
+# sudo, installs packages, adds an emulator and a system image to the runner's Android SDK, and on a
+# runner with little free disk removes tools of its image that an Android job does not use (`free-disk`).
 # It needs no permission and no GitHub token.
 
 inputs:
   api-level:
     description: The Android API level of the system image to install (a google_apis image).
     default: "34"
+  free-disk:
+    description: "With less than 20 GB of free disk on a GitHub-hosted runner, remove tools of the runner's image that an Android job does not use (.NET, Haskell, Swift, CodeQL) to make room for the emulator. Set it to false in a job that uses one of them."
+    default: "true"
   version:
     description: "The tapdance-cli version to install. Default: the version of the release this action comes from."
     default: ""
@@ -46,6 +50,26 @@ runs:
         sudo udevadm control --reload-rules
         sudo udevadm trigger --name-match=kvm
 
+    # The emulator wants 7.4 GB free for its data when the first lease boots it, after the SDK packages
+    # below and the job's app build: 16.6 GB in all in the test repository, more than the 14 GB a
+    # private repository's runner starts with. With less than 20 GB free, tools of the runner's image
+    # that an Android job does not use are removed (18 seconds and 14 GB there). Only on a
+    # GitHub-hosted runner, which is thrown away after the job.
+    - name: Free disk for the emulator
+      shell: bash
+      env:
+        FREE_DISK: ${{ inputs.free-disk }}
+      run: |
+        free_kb() { df -Pk "$HOME" | awk 'NR==2 { print $4 }'; }
+        before="$(free_kb)"
+        if [ "$before" -ge 20971520 ]; then exit 0; fi
+        if [ "$FREE_DISK" != true ] || [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
+          echo "Free disk is $((before / 1048576)) GB and nothing is removed (free-disk is off, or this is not a GitHub-hosted runner). The emulator needs 7.4 GB free when the first lease boots it."
+          exit 0
+        fi
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+        echo "Removed .NET, Haskell, Swift and CodeQL from this runner (free-disk: false keeps them): free disk $((before / 1048576)) GB, now $(($(free_kb) / 1048576)) GB."
+
     # Libraries the emulator loads that the runner's image does not have.
     - name: Install the emulator's libraries
       shell: bash
@@ -79,4 +103,10 @@ runs:
       shell: bash
       run: |
         tapdance worker check --android-only
+        # The worker keeps 4 GiB for the machine and counts 4 GiB for an emulator, so on a runner with
+        # less than 8 GiB (a private repository's) none would start. The emulator is given 2 GiB: count that.
+        total_kb="$(free -k | awk '/^Mem:/ { print $2 }')"
+        if [ "$total_kb" -lt 8388608 ]; then
+          tapdance simlock -- --local config set capacity.config.ramBudget.androidBytesPerDevice 2147483648
+        fi
         tapdance worker install
