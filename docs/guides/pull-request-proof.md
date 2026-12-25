@@ -15,15 +15,15 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > own emulator and the comment was posted; its steps ran three times before that, written out in a
 > workflow ([evidence](../testing/evidence/2026-12-23-hosted-runner-android.md)). The action is in
 > release 0.10.0 and later.
-> Not run: a pull request from a fork, several scenarios in one job, a self-hosted runner, iOS.
-> Pictures and links to the recordings in a second comment by the workflow's own token (`pictures`):
-> built, and checked by unit tests with a stand-in for the GitHub CLI; the steps have not run on
-> GitHub. Done by hand, with a person's sign-in, in a public test repository: a picture kept in a
-> commit under such a ref was shown in a pull request comment, and a recording uploaded as an
-> artifact that is not zipped was handed out by GitHub as a download. It is in release 0.11.0 and
+> Not run: a pull request from a fork, a self-hosted runner, iOS.
+> Pictures and links to the recordings in a second comment by the workflow's own token (`pictures`),
+> and a run on the base commit to compare with (`baseline-run`): checked by unit tests, and run on
+> GitHub, on a pull request of the same test repository with release 0.11.0: the changed screen was
+> UNSURE, the before and after picture was shown in the pull request, and the recording was linked
+> as a download; then two more commits with six scenarios and six recordings, and once in a private
+> copy of the repository ([evidence](../testing/evidence/2026-12-24-pictures-on-pull-request.md)).
+> Not seen: the private repository's comment in a signed-in browser. Both are in release 0.11.0 and
 > later.
-> A run on the base commit to compare with (`baseline-run`): built, and checked by unit tests with a
-> stand-in for `tapdance`; not run on GitHub yet. It is in release 0.11.0 and later.
 > Not built: a run asked for by a comment.
 
 ## What you get
@@ -204,8 +204,11 @@ token: only these file names, only a plain file of at most 10 MB that starts as 
 MP4 video, 20 files at most. A file that does not pass is named in the text as left out; it is still
 in the artifact.
 
-Not tried: a private repository, and GitHub Enterprise Server. The input is in release 0.11.0 and
-later.
+In a private repository the pictures are kept and linked the same way, and their links answer only
+to a reader who is signed in
+([evidence](../testing/evidence/2026-12-24-pictures-on-pull-request.md)); the comment there was not
+looked at in a signed-in browser. Not tried: GitHub Enterprise Server. The input is in release 0.11.0
+and later.
 
 ## Why two jobs
 
@@ -282,9 +285,18 @@ action's steps took 70 to 80 seconds, the first boot of the device 130 to 165 se
 workflow run, with an app build of five to six minutes, 10 to 12 minutes. The scenario itself took 28 seconds on
 a device that was already booted.
 
-Not run: the smaller runner of a private repository (2 CPUs, 8 GB), another API level, another device
-model than Pixel 8, several scenarios, a `container:` job, an ARM runner. iOS on a GitHub-hosted macOS
-runner is not built.
+**On the smaller runner of a private repository (2 CPUs, 8 GB) the action gives no device as it is.**
+The worker counts more memory for an emulator than that runner has free for one, and after the build
+the disk is too small for the emulator's data partition. It ran there once, with three steps added to
+the workflow by hand: one that removes tools the job does not use before the build, `./gradlew --stop`
+after each build, and after this action
+`tapdance simlock -- --local config set capacity.config.ramBudget.androidBytesPerDevice 2147483648`
+and `tapdance worker restart`
+([evidence](../testing/evidence/2026-12-24-pictures-on-pull-request.md)). The workflow run took 23
+minutes there.
+
+Not run: another API level, another device model than Pixel 8, a `container:` job, an ARM runner. iOS
+on a GitHub-hosted macOS runner is not built.
 
 ## Self-hosted runners
 
@@ -361,8 +373,9 @@ What changes in the comment:
   [in the pull request](#pictures-and-recordings-in-the-pull-request).
 
 Between the two calls the device is free: with Tapdance Cloud another pull request's job can take it,
-and the second call then waits for it ([limits](#limits)). Not run on GitHub yet. The input is in
-release 0.11.0 and later.
+and the second call then waits for it ([limits](#limits)). Run once on GitHub, on the runner's own
+emulator ([evidence](../testing/evidence/2026-12-24-pictures-on-pull-request.md)); not with a
+Tapdance Cloud device. The input is in release 0.11.0 and later.
 
 ## Limits
 
