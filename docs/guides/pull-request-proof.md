@@ -300,12 +300,27 @@ After 0.11.0 (not released yet) the action does two of those three things itself
 the worker, on a machine with less than 8 GiB, it sets that memory count: the emulator is given
 2 GiB, and that is what the worker then counts for one. And with less than 20 GB of free disk on a
 GitHub-hosted runner it removes the same tools the step added by hand removed (.NET, Haskell, Swift
-and CodeQL: 14 GB in 18 seconds there); `free-disk: false` keeps them, and on a self-hosted runner
-nothing is removed. Both are checked by unit tests with fake commands; not run on GitHub in this
-form, and whether `./gradlew --stop` is still needed there is not known. A lease that fails because
-the emulator exited before it booted now ends with the emulator's own reason, for a full disk
-`Not enough space to create userdata partition` with the sizes, where 0.11.0 stopped at
-"before it booted:" (unit-tested with the text that runner gave).
+and CodeQL); `free-disk: false` keeps them, and on a self-hosted runner nothing is removed. Both ran
+on that runner, twice, with the action at the commit of the change: 9 GB of free disk became 24 GB,
+and the lease was granted with no wait in the queue
+([evidence](../testing/evidence/2026-12-25-private-runner-emulator-action.md)). `free-disk: false`
+and a self-hosted runner are checked by unit tests with fake commands only.
+
+**The third thing stays in your workflow: stop the build's daemons after each build**, with a step
+beside the build:
+
+```yaml
+      - run: |
+          ./gradlew --stop
+          pkill -f KotlinCompileDaemon || true
+```
+
+Without it the runner went down during the second scenario run; with it the job passed in 20 minutes
+(one run each).
+
+A lease that fails because the emulator exited before it booted now ends with the emulator's own
+reason, for a full disk `Not enough space to create userdata partition` with the sizes, where 0.11.0
+stopped at "before it booted:" (unit-tested with the text that runner gave; not run on GitHub).
 
 Not run: another API level, another device model than Pixel 8, a `container:` job, an ARM runner. iOS
 on a GitHub-hosted macOS runner is not built.
