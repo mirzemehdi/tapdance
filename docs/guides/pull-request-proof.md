@@ -301,8 +301,8 @@ the worker, on a machine with less than 8 GiB, it sets that memory count: the em
 2 GiB, and that is what the worker then counts for one. And with less than 20 GB of free disk on a
 GitHub-hosted runner it removes the same tools the step added by hand removed (.NET, Haskell, Swift
 and CodeQL); `free-disk: false` keeps them, and on a self-hosted runner nothing is removed. Both ran
-on that runner, twice, with the action at the commit of the change: 9 GB of free disk became 24 GB,
-and the lease was granted with no wait in the queue, with the client of 0.11.0
+on that runner, twice with the action at the commit of the change and once with release 0.11.1:
+9 GB of free disk became 24 GB, and the lease was granted with no wait in the queue
 ([evidence](../testing/evidence/2026-12-25-private-runner-emulator-action.md)). `free-disk: false`
 and a self-hosted runner are checked by unit tests with fake commands only.
 
