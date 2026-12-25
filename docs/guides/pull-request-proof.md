@@ -94,7 +94,7 @@ jobs:
       # Build the app your scenarios install (their `app.path`) here. For example:
       # - run: ./gradlew assembleDebug
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.11.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.11.1
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -111,7 +111,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/comment@v0.11.0
+      - uses: mirzemehdi/tapdance/actions/comment@v0.11.1
 
   # Says why nothing ran for a pull request from a fork.
   fork:
@@ -168,7 +168,7 @@ Off unless you switch it on. With `pictures: true` the comment action writes a s
       pull-requests: write
       contents: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/comment@v0.11.0
+      - uses: mirzemehdi/tapdance/actions/comment@v0.11.1
         with:
           pictures: true
 ```
@@ -261,9 +261,9 @@ Tapdance Cloud account, no machine of yours, and no secret in the job that runs 
 code. Put `actions/android-emulator` before `actions/verify` and remove that step's `env:`:
 
 ```yaml
-      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.11.0
+      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.11.1
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.11.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.11.1
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -278,7 +278,7 @@ Nothing is kept between jobs: the image is downloaded every time.
 | Input | Default | What |
 | --- | --- | --- |
 | `api-level` | `34` | The Android API level of the system image (a `google_apis` image). Only 34 has run. |
-| `free-disk` | `true` | After 0.11.0, not released yet. With less than 20 GB of free disk on a GitHub-hosted runner, remove tools of the runner's image that an Android job does not use (.NET, Haskell, Swift, CodeQL) to make room for the emulator. Set it to `false` in a job that uses one of them. |
+| `free-disk` | `true` | From release 0.11.1. With less than 20 GB of free disk on a GitHub-hosted runner, remove tools of the runner's image that an Android job does not use (.NET, Haskell, Swift, CodeQL) to make room for the emulator. Set it to `false` in a job that uses one of them. |
 | `version` | this release | The `tapdance-cli` version to install. |
 
 Seen in the test repository, on the runner GitHub gives a public repository (4 CPUs, 16 GB): the
@@ -296,13 +296,13 @@ and `tapdance worker restart`
 ([evidence](../testing/evidence/2026-12-24-pictures-on-pull-request.md)). The workflow run took 23
 minutes there.
 
-After 0.11.0 (not released yet) the action does two of those three things itself. Before it starts
+From release 0.11.1 the action does two of those three things itself. Before it starts
 the worker, on a machine with less than 8 GiB, it sets that memory count: the emulator is given
 2 GiB, and that is what the worker then counts for one. And with less than 20 GB of free disk on a
 GitHub-hosted runner it removes the same tools the step added by hand removed (.NET, Haskell, Swift
 and CodeQL); `free-disk: false` keeps them, and on a self-hosted runner nothing is removed. Both ran
 on that runner, twice, with the action at the commit of the change: 9 GB of free disk became 24 GB,
-and the lease was granted with no wait in the queue
+and the lease was granted with no wait in the queue, with the client of 0.11.0
 ([evidence](../testing/evidence/2026-12-25-private-runner-emulator-action.md)). `free-disk: false`
 and a self-hosted runner are checked by unit tests with fake commands only.
 
@@ -352,7 +352,7 @@ of every scenario. It is off unless you write it: replace the steps of the `veri
 
       # Build the app of the base commit here.
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.11.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.11.1
         with:
           baseline-run: true
           scenarios: |
@@ -367,7 +367,7 @@ of every scenario. It is off unless you write it: replace the steps of the `veri
 
       # Build the app of the pull request here, the same way.
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.11.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.11.1
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
