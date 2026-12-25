@@ -1,0 +1,118 @@
+name: Tapdance command
+description: Start the Tapdance proof workflow of a pull request when someone who can write to the repository comments `/tapdance verify`.
+
+# Runs in a workflow started by a new comment (`issue_comment`), on a GitHub-hosted runner, with
+# `actions: write` and `pull-requests: write`. Such a workflow is read from the default branch and its
+# token can write, so this action checks nothing out, installs nothing and builds nothing. It reads the
+# comment's first line, asks GitHub what the commenter may do and what the pull request is, and starts
+# the proof workflow on the pull request's branch with the pull request's number and the commit GitHub
+# named. That workflow runs the code, with the permissions it has on a pull request.
+#
+# Refused, with one fixed line as an answer: a commenter without write access, a pull request from a
+# fork, a closed pull request. Ignored: a comment on an issue, and any comment whose first line does
+# not start with the word `/tapdance`.
+
+inputs:
+  workflow:
+    description: "The file name of the proof workflow in .github/workflows, for example tapdance-proof.yml. It needs `workflow_dispatch` with the inputs `pr`, `sha` and `base`."
+    required: true
+  github-token:
+    description: "The workflow's own token, with `actions: write` and `pull-requests: write`."
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read the command and start the proof
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        WORKFLOW: ${{ inputs.workflow }}
+        COMMENT_BODY: ${{ github.event.comment.body }}
+        COMMENT_ID: ${{ github.event.comment.id }}
+        COMMENTER: ${{ github.event.comment.user.login }}
+        ISSUE: ${{ github.event.issue.number }}
+        IS_PULL_REQUEST: ${{ github.event.issue.pull_request != null }}
+      run: |
+        # Everything from the event is text someone typed. None of it is run, and a value goes into a
+        # call only after it was checked to be what it should be.
+        for number in "$ISSUE" "$COMMENT_ID"; do
+          case "$number" in
+            "" | *[!0-9]*)
+              echo "::error::The issue number or the comment id of the event is not a number"
+              exit 1
+              ;;
+          esac
+        done
+        case "$WORKFLOW" in
+          "" | .* | *[!A-Za-z0-9._-]*)
+            echo "::error::The workflow input is not the file name of a workflow"
+            exit 1
+            ;;
+          *.yml | *.yaml) ;;
+          *)
+            echo "::error::The workflow input is not the file name of a workflow"
+            exit 1
+            ;;
+        esac
+        if [ "$IS_PULL_REQUEST" != true ]; then exit 0; fi
+
+        api="repos/$GITHUB_REPOSITORY"
+        answer() { gh api --silent --method POST "$api/issues/$ISSUE/comments" -f "body=$1"; }
+
+        # Only the first line counts, without the spaces after it.
+        first="${COMMENT_BODY%%$'\n'*}"
+        first="${first%"${first##*[![:space:]]}"}"
+        case "$first" in
+          "/tapdance verify") ;;
+          "/tapdance" | "/tapdance "*)
+            answer "Tapdance knows one command: \`/tapdance verify\`, alone on the first line of a comment."
+            exit 0
+            ;;
+          *) exit 0 ;;
+        esac
+
+        # What the commenter may do in this repository, as GitHub says it: admin, write, read or none.
+        case "$COMMENTER" in
+          "" | *[!A-Za-z0-9-]*) level=none ;;
+          *) level="$(gh api "$api/collaborators/$COMMENTER/permission" --jq .permission)" ;;
+        esac
+        case "$level" in
+          admin | write) ;;
+          *)
+            answer "Tapdance did not start: \`/tapdance verify\` needs write access to this repository."
+            exit 0
+            ;;
+        esac
+
+        pull="$(gh api "$api/pulls/$ISSUE" --jq '.state, .head.repo.full_name, .head.ref, .head.sha, .base.sha')"
+        {
+          read -r state
+          read -r repository
+          read -r ref
+          read -r sha
+          read -r base
+        } <<< "$pull"
+        if [ "$state" != open ]; then
+          answer "Tapdance did not start: this pull request is not open."
+          exit 0
+        fi
+        if [ "$repository" != "$GITHUB_REPOSITORY" ]; then
+          answer "Tapdance did not start: this pull request comes from a fork, and a fork's code is not run."
+          exit 0
+        fi
+        case "$sha$base" in
+          *[!0-9a-f]*) sha="" ;;
+        esac
+        if [ "${#sha}" -ne 40 ] || [ "${#base}" -ne 40 ] || [ -z "$ref" ]; then
+          echo "::error::GitHub's answer for the pull request has no branch or no commit"
+          exit 1
+        fi
+
+        # The proof workflow as it is on the pull request's branch, told which commit was asked for:
+        # it stops if the branch has moved on by the time it runs.
+        if ! gh api --silent --method POST "$api/actions/workflows/$WORKFLOW/dispatches" -f "ref=$ref" -f "inputs[pr]=$ISSUE" -f "inputs[sha]=$sha" -f "inputs[base]=$base"; then
+          answer "Tapdance did not start: the workflow \`$WORKFLOW\` on this pull request's branch could not be started. It needs \`workflow_dispatch\` with the inputs \`pr\`, \`sha\` and \`base\`."
+          exit 1
+        fi
+        gh api --silent --method POST "$api/issues/comments/$COMMENT_ID/reactions" -f content=rocket

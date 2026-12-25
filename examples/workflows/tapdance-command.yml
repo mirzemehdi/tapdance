@@ -1,0 +1,29 @@
+name: Tapdance command
+
+# A comment `/tapdance verify` on a pull request starts the proof workflow for it.
+# GitHub reads this file from the default branch, and its token can write. So it checks nothing out
+# and builds nothing: it asks GitHub who commented and what the pull request is, and starts the proof
+# workflow by its name.
+on:
+  issue_comment:
+    types: [created]
+
+# No job gets a permission it does not name.
+permissions: {}
+
+jobs:
+  command:
+    # Only a pull request's comment that starts with the command reaches a runner.
+    if: github.event.issue.pull_request && startsWith(github.event.comment.body, '/tapdance')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # To start the proof workflow.
+      actions: write
+      # To answer on the pull request.
+      pull-requests: write
+    steps:
+      - uses: mirzemehdi/tapdance/actions/command@v0.11.1
+        with:
+          # The file name of your proof workflow in .github/workflows.
+          workflow: tapdance-proof.yml
