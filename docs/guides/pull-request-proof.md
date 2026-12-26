@@ -537,8 +537,9 @@ Tapdance Cloud device. The input is in release 0.11.0 and later.
 ## The verdict in a chat
 
 > Not run: this section is text only. Neither step below was run on GitHub, and no test reads them.
-> `proof-message.txt` is unit-tested with a fake provider and is in release 0.13.0 and later: with an
-> earlier release the steps find no file and send nothing.
+> `proof-message.txt` is unit-tested with a fake provider and was written by runs on an Android
+> emulator ([evidence](../testing/evidence/2026-12-26-screen-matrix-android.md#the-message-for-a-chat)).
+> It is in release 0.13.0 and later: with an earlier release the steps find no file and send nothing.
 
 Every run's folder holds `proof-message.txt`: the verdict in a few lines of plain text, under 700
 characters ([scenarios](../scenarios.md#the-proof-page)). Tapdance sends nothing itself and holds no

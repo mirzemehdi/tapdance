@@ -543,7 +543,8 @@ tapdance matrix examples/android-demo/signin.scenario.yaml --out runs/android-ma
 variant on one device and puts the last screen of each run side by side. It ran on an Android
 emulator inside a GitHub-hosted runner (Android 14, the Android demo app as it is and with
 `breaks/clipped-label.patch`: [evidence](testing/evidence/2026-12-26-screen-matrix-android.md)). A
-matrix that stops early was not seen there. It was not run on iOS. It is in release 0.13.0 and later.
+matrix that stops early was not seen there. Only the command line ran there: MCP `run_screen_matrix`
+was not run on a device. It was not run on iOS. It is in release 0.13.0 and later.
 
 The variants are fixed, four runs in this order:
 
