@@ -294,6 +294,7 @@ phase by phase (§19).
 | Y-23 | A short loop for agents: the MCP server records a session's calls and writes them as a scenario, so a flow is saved without rewriting it; the device is kept between attempts; a run reports where its time went. | C |
 | Y-24 | Proof on a pull request: a GitHub Action runs the saved scenarios on a pull request, also when a repository collaborator asks for it in a comment, and posts the verdict as one comment that is kept current; the result is read as data by a job that runs none of the pull request's code, and a fork's code is not run without explicit approval. | C |
 | Y-25 | A message for a phone: every scenario run also writes its verdict as a few lines of plain text, made to paste or post into a chat; with the before and after picture and the recording it is the set to send to a phone. Tapdance sends nothing itself and holds no bot token. | C |
+| Y-26 | A screen matrix: one request runs a scenario once per variant (light and dark, each at the default and the largest text size) on one kept device and writes one result: the last screens side by side as a picture and as a page, each variant's verdict, and a note for each text that may be clipped at the largest size. The device's appearance and text size are put back afterwards. | C |
 
 ## 20. Landscape (keep current)
 

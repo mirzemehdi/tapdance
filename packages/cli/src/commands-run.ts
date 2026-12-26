@@ -1,5 +1,6 @@
+import { join } from "node:path";
 import type { Command } from "commander";
-import { ERROR_CODES, STEP_ACTIONS, TapdanceError, loadScenario, runScenario, type CheckStatus, type StepReport, type VerdictStatus } from "@tapdance/sdk";
+import { ERROR_CODES, MATRIX_VARIANTS, STEP_ACTIONS, TapdanceError, loadScenario, runMatrix, runScenario, type CheckStatus, type MatrixVariant, type StepReport, type VerdictStatus } from "@tapdance/sdk";
 import { run, spawnKeepalive, type GlobalOptions } from "./context.js";
 import { bold, dim, green, red, yellow } from "./output.js";
 
@@ -86,6 +87,66 @@ Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main
             `${dim("report:")} ${report.summaryPath}`,
             `${dim("proof:")} ${report.proofPath}`,
             ...(report.pairs ? [`${dim("pairs:")} ${report.pairs.path}`] : []),
+            ...(keepalive ? [yellow(keepalive)] : []),
+          ].join("\n"),
+        );
+        if (report.status === "fail") process.exitCode = ERROR_CODES.SCENARIO_FAILED;
+      }),
+    );
+}
+
+export function registerMatrixCommand(program: Command, globals: () => GlobalOptions): void {
+  program
+    .command("matrix <file>")
+    .description("Run a scenario file once per variant (light and dark, each at the default and the largest text size) on one device and put the last screens side by side")
+    .option("--keep-lease", "keep a device the scenario leased instead of releasing it at the end")
+    .option("--out <folder>", "write the matrix to this folder instead of the session's artifacts")
+    .addHelpText(
+      "after",
+      `
+Writes matrix.png (the four last screens), matrix.html (the same as a page, with each run's verdict
+and the texts that may be clipped) and matrix.json, and a run folder per variant. Appearance and text
+size are put back at the end. The scenario should start with a fresh launch of the app
+(launch_app with relaunch: true): a running app can keep its old text size.
+The scenario format: tapdance run --help`,
+    )
+    .action(async (file: string, o: { keepLease?: boolean; out?: string }) =>
+      run(globals(), async (t, out) => {
+        const scenario = await loadScenario(file);
+        out.progress(`Running "${scenario.name}" as a screen matrix (${MATRIX_VARIANTS.length} variants)`);
+        const variantLine = (v: MatrixVariant) => `${CHECK_MARK[v.verdictStatus]} ${v.name} ${v.verdictStatus.toUpperCase()} ${dim(join(v.runDir, "proof.html"))}`;
+        const report = await runMatrix(t, scenario, {
+          file,
+          ...(o.keepLease ? { keepLease: true } : {}),
+          ...(o.out ? { artifactsDir: o.out } : {}),
+          // The same waits as `tapdance run`: for a Tapdance Cloud machine, and for a refusal that passes by itself.
+          machineWaitSeconds: 600,
+          leaseRetry: {
+            forMs: 600_000,
+            onWait: (e, ms) => out.progress(`${e.message.replace(/\.$/, "")}. Trying the lease again in ${Math.ceil(ms / 1000)} s (for up to 10 minutes from the first try).`),
+          },
+          // Each variant's line as its run finishes: on stdout as part of the result, on stderr with --json.
+          onVariant: (v) => (out.jsonMode ? out.progress(variantLine(v)) : process.stdout.write(`${variantLine(v)}\n`)),
+        });
+        let keepalive: string | undefined;
+        if (o.keepLease && report.leased && t.resolved.config.session.keepalive) {
+          const pid = spawnKeepalive(t, globals());
+          if (pid) await t.store.update(t.sessionId, (r) => ({ ...r, keepalivePid: pid }));
+          keepalive = `the lease is kept and renewed in the background (pid ${pid ?? "?"}); release it with \`tapdance device release\``;
+        }
+        const count = (status: VerdictStatus) => report.variants.filter((v) => v.verdictStatus === status).length;
+        const put = (s: { value: string; source: string; done: boolean }) => `${s.value} (${s.source}${s.done ? "" : ", not put back: the device refused"})`;
+        out.result(report, () =>
+          [
+            "",
+            ...report.flags.map((f) => `${CHECK_MARK.info} may be clipped: "${f.label}"${f.identifier ? ` (id ${f.identifier})` : ""}: ${f.reason} ${dim(`Seen in ${f.variants.join(", ")}.`)}`),
+            ...(report.flags.length ? [""] : []),
+            ...(report.error ? [`${red("✗")} stopped at ${report.error.variant}: ${red(report.error.code)} ${report.error.message}${report.error.hint ? `\n     ${bold("fix:")} ${report.error.hint}` : ""}`] : []),
+            `${VERDICT[report.status]} ${report.scenario} ${dim(`· ${count("fail")} failed, ${count("unsure")} unsure, ${count("pass")} passed · ${(report.durationMs / 1000).toFixed(1)} s`)}`,
+            `${dim("device:")} ${report.device.model} (${report.device.platform} ${report.device.osVersion})`,
+            `${dim("settings put back:")} text size ${put(report.restored.textSize)}, appearance ${put(report.restored.appearance)}`,
+            `${dim("matrix:")} ${report.pagePath}`,
+            `${dim("sheet:")} ${report.sheetPath}`,
             ...(keepalive ? [yellow(keepalive)] : []),
           ].join("\n"),
         );

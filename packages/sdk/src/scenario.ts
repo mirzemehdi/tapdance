@@ -337,6 +337,8 @@ export interface RunScenarioOptions {
     /** The wait itself; a timer when absent. */
     sleep?: (ms: number) => Promise<void>;
   };
+  /** Called once the session holds the device (`leased`: this run leased it) and before the first step; what it throws stops the run there, and a device this run leased stays leased. */
+  beforeSteps?: (info: { leased: boolean }) => Promise<void>;
 }
 
 const WAITING: ReadonlySet<StepAction> = new Set(["wait_for", "expect_visible", "expect_not_visible", "sleep"]);
@@ -612,7 +614,7 @@ async function captureFailure(ctx: RunContext, index: number, name: string): Pro
   return Object.keys(evidence).length ? evidence : undefined;
 }
 
-function slug(name: string): string {
+export function slug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "scenario";
 }
 
@@ -677,6 +679,7 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
       hint: "Release it with `tapdance device release`, or run a scenario written for this platform.",
     });
   }
+  await options.beforeSteps?.({ leased });
 
   const dir = resolve(options.artifactsDir ?? join(tapdance.artifacts.sessionDir(tapdance.sessionId), "runs", `${startedAt.replace(/[:.]/g, "-")}-${slug(scenario.name)}`));
   await mkdir(dir, { recursive: true });
@@ -873,6 +876,7 @@ const NOT_REPLAYED = new Set([
   "list_tools",
   "get_test_artifacts",
   "run_scenario",
+  "run_screen_matrix",
 ]);
 
 /**

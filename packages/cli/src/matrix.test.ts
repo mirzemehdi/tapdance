@@ -1,0 +1,120 @@
+import { existsSync, readFileSync } from "node:fs";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Command } from "commander";
+import { describe, expect, it, vi } from "vitest";
+import { ERROR_CODES, Tapdance, type DeviceOperation, type DeviceOperationResult, type LeaseHandle } from "@tapdance/sdk";
+import { FakeProvider } from "../../sdk/src/testing.js";
+import { Output } from "./output.js";
+
+/** Still not a device: FakeProvider with device-level operations that keep the text size they were given. */
+class SettingsProvider extends FakeProvider {
+  textSize = "large";
+  /** The setting change with this number fails (each run makes two). */
+  refuseAt?: number;
+  private changes = 0;
+  async device(_handle: LeaseHandle, operation: DeviceOperation): Promise<DeviceOperationResult> {
+    this.calls.push({ method: "device", args: [operation] });
+    if (operation.kind !== "setting") return { ok: true, message: "done" };
+    if (operation.change.value === undefined) return { ok: true, message: `Text size is ${this.textSize}` };
+    if (++this.changes === this.refuseAt) {
+      // The command's modules are loaded anew for each test (vi.resetModules), so the error has to be of their copy of the class.
+      const { TapdanceError } = await import("@tapdance/sdk");
+      throw new TapdanceError("DEVICE_ERROR", `${operation.change.name} ${operation.change.value} was refused`, { hint: "Try again." });
+    }
+    if (operation.change.name === "text-size") this.textSize = operation.change.value;
+    return { ok: true, message: "done" };
+  }
+}
+
+/** Runs `tapdance matrix <args>` in this process, with the CLI's `run` wrapper replaced so the command's action gets this test's session. */
+async function matrix(t: Tapdance, json: boolean, args: string[]): Promise<{ stdout: string; stderr: string; exitCode: typeof process.exitCode }> {
+  vi.resetModules();
+  vi.doMock("./context.js", async (original) => ({
+    ...(await original<typeof import("./context.js")>()),
+    run: async (_opts: unknown, body: (session: Tapdance, out: Output) => Promise<void>) => body(t, new Output(json, false)),
+    // --keep-lease starts a background process that renews the lease; a test starts none.
+    spawnKeepalive: () => undefined,
+  }));
+  const printed: string[] = [];
+  const progress: string[] = [];
+  const stdout = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => (printed.push(String(chunk)), true));
+  const stderr = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => (progress.push(String(chunk)), true));
+  const exitBefore = process.exitCode;
+  try {
+    const { registerMatrixCommand } = await import("./commands-run.js");
+    const program = new Command();
+    registerMatrixCommand(program, () => ({}));
+    await program.parseAsync(["node", "tapdance", "matrix", ...args]);
+    return { stdout: printed.join(""), stderr: progress.join(""), exitCode: process.exitCode };
+  } finally {
+    process.exitCode = exitBefore;
+    stdout.mockRestore();
+    stderr.mockRestore();
+    vi.doUnmock("./context.js");
+  }
+}
+
+async function setup(steps: unknown[]) {
+  const home = await mkdtemp(join(tmpdir(), "td-matrix-"));
+  const cwd = await mkdtemp(join(tmpdir(), "td-matrix-proj-"));
+  const provider = new SettingsProvider();
+  const t = await Tapdance.create({ cwd, env: { TAPDANCE_HOME: home }, session: { id: "matrix-cli", source: "test" }, provider });
+  const file = join(cwd, "x.scenario.json");
+  await writeFile(file, JSON.stringify({ name: "x", device: { platform: "android" }, app: { id: "dev.tapdance.demo" }, steps }));
+  return { t, provider, cwd, file };
+}
+
+// MOCKED: a FakeProvider subclass, and the CLI's `run` wrapper replaced. No device.
+describe("tapdance matrix (MOCKED provider)", () => {
+  it("runs the four variants with the long lease wait, writes the matrix to --out and prints where it is", async () => {
+    const { t, provider, cwd, file } = await setup([{ checkpoint: { name: "home" } }]);
+    const lease = vi.spyOn(t, "lease");
+    const out = join(cwd, "matrix");
+    const r = await matrix(t, false, [file, "--out", out]);
+    expect(lease.mock.calls[0]![0]).toMatchObject({ platform: "android", machineWaitSeconds: 600 });
+    expect(r.stderr).toContain('Running "x" as a screen matrix (4 variants)');
+    for (const name of ["light-default", "light-largest", "dark-default", "dark-largest"]) expect(r.stdout).toContain(name);
+    expect(r.stdout).toMatch(/PASS.* x /);
+    expect(r.stdout).toContain(`matrix: ${join(out, "matrix.html")}`);
+    expect(r.stdout).toContain(`sheet: ${join(out, "matrix.png")}`);
+    expect(r.stdout).toContain("text size large (read), appearance light (assumed)");
+    for (const f of ["matrix.json", "matrix.png", "matrix.html", "light-default/report.json"]) expect(existsSync(join(out, f)), f).toBe(true);
+    expect(r.exitCode).toBe(process.exitCode);
+    // The device the first run leased went back.
+    expect(provider.calls.filter((c) => c.method === "release")).toHaveLength(1);
+    await t.close();
+  });
+
+  it("exits 12 when a variant fails, and --json prints the matrix as JSON; --keep-lease keeps the device", async () => {
+    const { t, provider, cwd, file } = await setup([{ tap: { text: "Sign in" } }]);
+    // Only the first run's tap fails.
+    provider.failNext("tap", new Error("No element matches"));
+    const out = join(cwd, "matrix");
+    const r = await matrix(t, true, [file, "--out", out, "--keep-lease"]);
+    expect(r.exitCode).toBe(ERROR_CODES.SCENARIO_FAILED);
+    expect(ERROR_CODES.SCENARIO_FAILED).toBe(12);
+    const json = JSON.parse(r.stdout) as { status: string; variants: Array<{ name: string; status: string }>; released: boolean };
+    expect(json).toMatchObject({ status: "fail", released: false, reportPath: join(out, "matrix.json") });
+    expect(json.variants.map((v) => v.status)).toEqual(["fail", "pass", "pass", "pass"]);
+    expect(JSON.parse(readFileSync(join(out, "matrix.json"), "utf8"))).toMatchObject({ status: "fail" });
+    expect(provider.calls.filter((c) => c.method === "release")).toHaveLength(0);
+    await t.close();
+  });
+
+  it("a matrix that stops in a later variant prints where and why, and exits 12", async () => {
+    const { t, provider, cwd, file } = await setup([{ checkpoint: { name: "home" } }]);
+    // The fifth change is the third run's first.
+    provider.refuseAt = 5;
+    const out = join(cwd, "matrix");
+    const r = await matrix(t, false, [file, "--out", out]);
+    expect(r.exitCode).toBe(ERROR_CODES.SCENARIO_FAILED);
+    expect(r.stdout).toContain("stopped at dark-default: DEVICE_ERROR appearance dark was refused");
+    expect(r.stdout).toContain("fix: Try again.");
+    expect(r.stdout).toMatch(/FAIL.* x .*0 failed, 0 unsure, 2 passed/);
+    expect(r.stdout).not.toContain("dark-largest");
+    expect(JSON.parse(readFileSync(join(out, "matrix.json"), "utf8"))).toMatchObject({ status: "fail", error: { variant: "dark-default" } });
+    await t.close();
+  });
+});

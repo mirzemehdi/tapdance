@@ -649,6 +649,35 @@ checkpoint) and the step lines to stderr. Exit code 0 on PASS and on UNSURE, 12 
 invalid scenario file or a baseline folder without a run, and the usual codes when the run cannot
 start (3 when there is no device and nothing to lease).
 
+### `matrix`
+
+```text
+tapdance matrix <file> [--keep-lease] [--out <folder>]
+```
+
+Runs a scenario file once per variant on one device: light and dark, each at the default text size
+(`large`) and the largest of the standard range (`extra-extra-extra-large`), four runs in that order.
+It prints one line per variant (its verdict and the path of its `proof.html`), the texts that may be
+clipped, the error when the matrix stopped early, then PASS, FAIL or UNSURE, what appearance and
+text size were put back to, and the paths of `matrix.html` and `matrix.png`. The matrix folder
+(`<artifacts>/<session>/runs/<time>-<name>-matrix/`, or the folder `--out` names) holds
+`matrix.png`, `matrix.html`, `matrix.json` and one run folder per variant; see
+[a screen matrix](scenarios.md#a-screen-matrix) for the files, the "may be clipped" note and its
+limits. The device is leased and released as `run` does it, with the same waits;
+`--keep-lease` keeps it and renews it in the background. Appearance and text size are put back at the
+end, also after a failure. With `--json` the content of `matrix.json` goes to stdout and the variant
+lines to stderr. Exit code 0 on PASS and on UNSURE, 12 on FAIL (a variant's run failed, or the matrix
+stopped early; a "may be clipped" note never changes it), 2 for an invalid scenario file, and the
+usual codes when the first run cannot start. When a later run cannot start, or the device was lost
+and a run holds another lease, the matrix stops there: it writes the three files from the variants
+finished before it, prints `stopped at <variant>` with the error, and exits with 12. A "may be
+clipped" note can be wrong: a text whose box keeps its height with room to spare (a toolbar or tab
+label) is noted, the system's own texts are left out, and a one-line text that ends in an ellipsis is
+missed. On Android a custom font scale is put back to the nearest text size, and automatic night
+mode to light. It ran on an Android emulator inside a GitHub-hosted runner (Android 14, the Android
+demo app as it is and with `breaks/clipped-label.patch`:
+[evidence](testing/evidence/2026-12-26-screen-matrix-android.md)); iOS was not run.
+
 ### `proof comment`
 
 ```text
@@ -2449,6 +2478,28 @@ A scenario file is YAML or JSON, for example:
 
 Step types: install_app, launch_app, stop_app, clear_app_data, tap, type_text, swipe, press_key, wait_for, handle_alert, take_screenshot, start_recording, stop_recording, sleep, expect_visible, expect_not_visible, expect_app, checkpoint
 Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main/docs/scenarios.md
+```
+
+### `tapdance matrix`
+
+```text
+Usage: tapdance matrix [options] <file>
+
+Run a scenario file once per variant (light and dark, each at the default and
+the largest text size) on one device and put the last screens side by side
+
+Options:
+  --keep-lease    keep a device the scenario leased instead of releasing it at
+                  the end
+  --out <folder>  write the matrix to this folder instead of the session's
+                  artifacts
+  -h, --help      display help for command
+
+Writes matrix.png (the four last screens), matrix.html (the same as a page, with each run's verdict
+and the texts that may be clipped) and matrix.json, and a run folder per variant. Appearance and text
+size are put back at the end. The scenario should start with a fresh launch of the app
+(launch_app with relaunch: true): a running app can keep its old text size.
+The scenario format: tapdance run --help
 ```
 
 ### `tapdance proof`

@@ -30,6 +30,7 @@ export {
   type RecordedToolCall,
 } from "./scenario.js";
 export { type Verdict, type VerdictStatus, type Criterion } from "./baseline.js";
+export { runMatrix, MATRIX_VARIANTS, type MatrixReport, type MatrixVariant, type MatrixFlag, type MatrixAppearance, type MatrixRestoredSetting, type RunMatrixOptions } from "./matrix.js";
 export { downscalePng } from "./image.js";
 export {
   parseProofReport,

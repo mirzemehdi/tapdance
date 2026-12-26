@@ -1,0 +1,18 @@
+A build broken on purpose: the result text gets a fixed font size, so it does not follow the device's
+text size. At the largest text size the welcome stays as small as before while the rest of the screen
+grows. The text is still in the UI tree, so every step of signin.scenario.yaml passes and the unit test
+passes. Meant for tapdance matrix, which is expected to note the text (id result) as one whose height
+did not grow at the largest text size. Not built or run yet, only checked to apply.
+Apply from the repository root: git apply examples/ios-demo/breaks/fixed-text-size.patch
+
+--- a/examples/ios-demo/DemoApp.swift
++++ b/examples/ios-demo/DemoApp.swift
+@@ -29,7 +29,7 @@
+             }
+             .buttonStyle(.borderedProminent)
+             .accessibilityIdentifier("sign-in")
+-            Text(message).accessibilityIdentifier("result")
++            Text(message).font(.system(size: 17)).accessibilityIdentifier("result")
+         }
+         .padding(24)
+     }
