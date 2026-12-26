@@ -7,7 +7,9 @@ the Android demo app as it is and with `breaks/clipped-label.patch`: the patched
 and nothing else.
 
 It ran three times, each time with Tapdance built from the branch at that commit, because the first
-two runs and two reviews changed the code. The last run is the code that was merged.
+two runs and two reviews changed the code. The last run is the code that was merged, but for one
+line changed after it: a failed read of the session's lease at the end does not skip the release.
+That line did not run on a device.
 
 **What these runs are not.** One device model and one Android version, on the emulator inside a
 GitHub-hosted runner. The command line only: MCP `run_screen_matrix` was not run on a device. No
@@ -62,6 +64,33 @@ The flag's line, as the command printed it:
 - **UNSURE on Settings is the scenario's.** It has no checkpoint, so each run's own verdict is
   unsure ("No checkpoint passed in this run"); the matrix took its own picture of the last screen
   all the same.
+
+## The message for a chat
+
+Every one of the twelve scenario runs of the last workflow run wrote `proof-message.txt` in its run
+folder, the first time that file came from a run on an emulator. A run of the demo app (119 bytes):
+
+```
+PASS
+Android demo sign-in
+Pixel 8 (Android API 34)
+0 failed, 0 unsure, 12 passed
+git d2bf3a54c2f2 (feat/screen-matrix)
+```
+
+A run of the Settings scenario (194 bytes):
+
+```
+UNSURE
+Android settings
+Pixel 8 (Android API 34)
+0 failed, 1 unsure, 4 passed
+Not decided: Check accessibility: No checkpoint passed in this run, so no screen was audited; add a checkpoint step
+```
+
+The second has no commit line: its scenario file was outside a git checkout. Not seen: a FAIL, a
+message with more than three criteria, a text that had to be cut or had a secret taken out, and the
+message sent to a chat.
 
 ## What the earlier runs changed
 

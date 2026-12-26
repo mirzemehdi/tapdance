@@ -101,6 +101,7 @@ drives your app, and brings back screenshots, videos and logs. You don't need to
 | [Find out why it crashed](docs/use-cases.md#find-out-why-it-crashed) | "The app crashes after login. Get the crash log and tell me why." | The crash log, the steps that cause it, and the agent's explanation. |
 | [Make a repeatable test](docs/use-cases.md#make-a-repeatable-test) ◐ | "Turn what you just did into a scenario file and run it again on iOS and Android." | A scenario file in your repo, and PASS, FAIL or UNSURE for each run. Each run also writes `proof.html`, one page with the result and the screenshots of its checkpoints. |
 | [Check accessibility](docs/use-cases.md#check-accessibility) | "Check the sign-up screens for unlabelled buttons and small touch targets, then try the largest text size." | A list of problems per screen, with screenshots. |
+| [See a screen in light, dark and large text](docs/scenarios.md#a-screen-matrix) ◐ | "Run the sign-in scenario as a screen matrix and show me the picture." | The last screen in light and dark, each at the default and the largest text size, side by side in one picture, with a note for texts that may be cut off. |
 | [Measure performance](docs/use-cases.md#measure-performance) ◐ | "Scroll the feed for 30 seconds and tell me how many frames were janky." | Frame and memory numbers. |
 | [Test in-app purchases](docs/use-cases.md#test-in-app-purchases) ◐ | "Buy the monthly subscription with the test account and check that the premium badge appears." | The purchase checked; the agent asks you when a sign-in needs a person. |
 | [Test deep links and notifications](docs/use-cases.md#test-deep-links-and-notifications) ◐ | "Open myapp://orders/42 and check that it shows order 42. Then post a new-message notification and open it." | Where each link or notification landed, with screenshots. |
@@ -202,7 +203,7 @@ When the setup is done, ask your agent something from [the table above](#what-yo
 
 ## Project status
 
-Tapdance is an early release, 0.8.x on npm. What has run for real:
+Tapdance is an early release on npm. What has run for real:
 
 - The whole test loop on a Mac, with iPhone simulators and Android emulators.
 - An agent on one machine testing a real app on phones on another machine: the owner's Mac, Google
@@ -211,6 +212,9 @@ Tapdance is an early release, 0.8.x on npm. What has run for real:
 - `tapdance machine`: one command made an Android machine in a Google Cloud account and set up an iPhone
   machine on a Scaleway Mac mini, each connected in under 10 minutes; Android's auto mode started and
   stopped its machine by itself. Version 0.2.x (Simlock 0.6.0) passed the Android and iOS checklists there.
+- Proof on a pull request: a GitHub Actions workflow ran saved scenarios on pull requests of one test
+  repository, on an Android emulator, and posted the verdict as a comment
+  ([guide](docs/guides/pull-request-proof.md)).
 
 Not yet: a recorded run with Codex or Cursor as the MCP client, or with any agent as the MCP client
 on iOS. Claude Code has been the MCP client in one recorded run, on an Android emulator

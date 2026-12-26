@@ -294,8 +294,9 @@ and each checkpoint's screenshot. Notes for the agent:
   `proofMessagePath` in the report) as plain text, with no Markdown parse mode. With it,
   `proof-pairs.png` when the run had a baseline, and the recording when the scenario made one. The
   agent sends them with its own chat tool: Tapdance sends nothing and holds no bot token. The file is
-  unit-tested with a fake provider; it is not yet written by a run on a real emulator or simulator,
-  and not in a release.
+  unit-tested with a fake provider and was written by runs on an Android emulator
+  ([evidence](testing/evidence/2026-12-26-screen-matrix-android.md#the-message-for-a-chat)); it is in
+  release 0.13.0 and later.
 - Over MCP the agent does not start from an empty file. The server keeps the session's successful
   actions as `session.scenario.yaml` in the session's artifacts folder, with refs written as id or
   text where it can, and comments on what will not replay. Typed text is in it as typed, so a

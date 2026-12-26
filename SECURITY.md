@@ -15,7 +15,7 @@ them.
   other secrets.
 
 We will acknowledge the report, agree on a fix and a disclosure date with you, and credit you unless
-you prefer otherwise. Tapdance is a volunteer-run open-source project at version 0.1.0 (unreleased),
+you prefer otherwise. Tapdance is a volunteer-run open-source project,
 so we cannot promise a response time, but security reports come first.
 
 If the problem is in an upstream project, report it there as well:
