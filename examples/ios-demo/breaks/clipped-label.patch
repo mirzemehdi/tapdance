@@ -1,0 +1,17 @@
+A build broken on purpose: the result text gets a fixed height that fits one line at the default text
+size only, so at the largest text size the welcome is cut off. The text is still in the UI tree, so every
+step of signin.scenario.yaml passes and the unit test passes. Meant for tapdance matrix: the text's
+height does not grow at the largest text size. Not built or run yet, only checked to apply.
+Apply from the repository root: git apply examples/ios-demo/breaks/clipped-label.patch
+
+--- a/examples/ios-demo/DemoApp.swift
++++ b/examples/ios-demo/DemoApp.swift
+@@ -29,7 +29,7 @@
+             }
+             .buttonStyle(.borderedProminent)
+             .accessibilityIdentifier("sign-in")
+-            Text(message).accessibilityIdentifier("result")
++            Text(message).frame(height: 22).clipped().accessibilityIdentifier("result")
+         }
+         .padding(24)
+     }

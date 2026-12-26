@@ -15,7 +15,7 @@ const REQUIRED = [
   "list_workers", "list_devices", "lease_device", "get_device_status", "release_device", "install_app", "launch_app", "stop_app",
   "inspect_screen", "tap", "swipe", "type_text", "press_key", "take_screenshot", "start_recording", "stop_recording",
   "get_logs", "get_crash_logs", "get_test_artifacts", "wait_for", "handle_alert", "list_tools", "execute_tool", "list_apps",
-  "uninstall_app", "kill_app", "build_app", "clipboard", "tap_sequence", "clear_app_data", "set_device_setting", "push_file", "pull_file", "notifications", "measure_performance", "device_shell", "run_scenario", "request_human",
+  "uninstall_app", "kill_app", "build_app", "clipboard", "tap_sequence", "clear_app_data", "set_device_setting", "push_file", "pull_file", "notifications", "measure_performance", "device_shell", "run_scenario", "run_screen_matrix", "request_human",
 ];
 
 /** Minimal valid arguments per tool, for the strictness check. */
@@ -60,6 +60,7 @@ const VALID_ARGS: Record<string, Record<string, unknown>> = {
   measure_performance: { metric: "frames" },
   device_shell: { command: "getprop ro.build.version.sdk" },
   run_scenario: { scenario: { name: "x", steps: [{ press_key: { key: "home" } }] } },
+  run_screen_matrix: { scenario: { name: "x", steps: [{ press_key: { key: "home" } }] } },
   request_human: { reason: "Sign in to the test account" },
 };
 
@@ -237,6 +238,25 @@ describe("MCP agent flow", () => {
       if (roots === undefined) delete process.env["TAPDANCE_ALLOWED_ROOTS"];
       else process.env["TAPDANCE_ALLOWED_ROOTS"] = roots;
     }
+  });
+
+  // MOCKED (FakeProvider, which has no device settings): the tool's arguments and the project-directory rule, not a matrix on a device.
+  it("run_screen_matrix: path or scenario, out inside the project, and a device that takes no settings is an error, not a matrix", async () => {
+    const { call } = await connect();
+    const scenario = { name: "x", steps: [{ press_key: { key: "home" } }] };
+    expect((await call("run_screen_matrix", {})).json).toMatchObject({ error: { code: "USAGE", message: "Give exactly one of path, scenario" } });
+    expect((await call("run_screen_matrix", { scenario, path: "x.scenario.yaml" })).json).toMatchObject({ error: { code: "USAGE" } });
+    await call("lease_device", { platform: "android" });
+    const outside = realpathSync(await mkdtemp(join(tmpdir(), "td-mcp-out-")));
+    expect((await call("run_screen_matrix", { scenario, out: outside })).json).toMatchObject({ error: { code: "FORBIDDEN" } });
+    // The settings are set before the first step: a provider without them stops the matrix there, and the session's lease stays.
+    const refused = await call("run_screen_matrix", { scenario });
+    expect(refused.isError).toBe(true);
+    expect(refused.json).toMatchObject({ error: { code: "NOT_SUPPORTED" } });
+    expect((await call("get_device_status")).json).toMatchObject({ device: { platform: "android" } });
+    const tool = TOOLS.find((t) => t.name === "run_screen_matrix")!;
+    for (const word of ["matrix.png", "matrix.html", "matrix.json", "flags", "restored", "keep_lease"]) expect(tool.description, word).toContain(word);
+    expect(tool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, openWorldHint: false });
   });
 
   it("runs lease → install → launch → inspect → tap → screenshot → release", async () => {

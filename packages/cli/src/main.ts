@@ -10,7 +10,7 @@ import { output, type GlobalOptions } from "./context.js";
 import { registerViewerCommand } from "./viewer.js";
 import { registerReportCommand } from "./commands-report.js";
 import { registerToolCommands } from "./commands-tools.js";
-import { registerRunCommand } from "./commands-run.js";
+import { registerMatrixCommand, registerRunCommand } from "./commands-run.js";
 import { registerHostCommands } from "./commands-host.js";
 import { defaultMachineIo, machineAutoOption, registerMachineCommands, runHousekeeping } from "./commands-machine.js";
 import { registerCloudCommands } from "./commands-cloud.js";
@@ -37,6 +37,7 @@ export function buildProgram(): Command {
   registerSetupCommands(program, globals);
   registerDeviceCommands(program, globals);
   registerRunCommand(program, globals);
+  registerMatrixCommand(program, globals);
   registerProofCommands(program, globals);
   registerWorkerCommands(program, globals);
   registerHostCommands(program, globals);

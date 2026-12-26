@@ -14,7 +14,7 @@ import type { ScenarioReport, StepReport } from "./scenario.js";
  */
 
 /** The longer side, in pixels, of a screenshot inside the page; the file beside it keeps its size. */
-const PAGE_IMAGE_LONG_SIDE = 1000;
+export const PAGE_IMAGE_LONG_SIDE = 1000;
 
 export interface ProofImage {
   /** A data URI, or the file's name in the run's folder when the PNG could not be scaled down. */
@@ -127,7 +127,7 @@ export async function proofData(report: ScenarioReport, baseline?: Baseline): Pr
   return { report, checkpoints, failures, recordings };
 }
 
-const WORD: Record<VerdictStatus | "info" | "skipped", string> = { pass: "PASS", fail: "FAIL", unsure: "UNSURE", info: "INFO", skipped: "SKIPPED" };
+export const WORD: Record<VerdictStatus | "info" | "skipped", string> = { pass: "PASS", fail: "FAIL", unsure: "UNSURE", info: "INFO", skipped: "SKIPPED" };
 
 function counts(report: ScenarioReport): { failed: number; unsure: number; passed: number } {
   const c = report.verdict.criteria;
@@ -235,13 +235,13 @@ export function renderProofMessage(report: ScenarioReport): string {
 
 // ------------------------------------------------------------------ the page
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 type Status = VerdictStatus | "info" | "skipped";
 const LABEL: Record<Status, string> = { pass: "Pass", fail: "Fail", unsure: "Unsure", info: "Info", skipped: "Skipped" };
 
-const glyph = (status: Status | "play", cls = "g") => `<svg class="${cls}" aria-hidden="true"><use href="#g-${status}"/></svg>`;
-const chip = (status: Status) => `<span class="chip s-${status}">${glyph(status)}${LABEL[status]}</span>`;
+export const glyph = (status: Status | "play", cls = "g") => `<svg class="${cls}" aria-hidden="true"><use href="#g-${status}"/></svg>`;
+export const chip = (status: Status) => `<span class="chip s-${status}">${glyph(status)}${LABEL[status]}</span>`;
 const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 
 /** A changed-element or detail line; its leading word ("changed:", "added:") is set apart. */
@@ -252,7 +252,7 @@ function detailLine(line: string): string {
 
 const MAX_CHANGES = 12;
 
-function figure(caption: string, alt: string, image: ProofImage | undefined, missing: string): string {
+export function figure(caption: string, alt: string, image: ProofImage | undefined, missing: string): string {
   if (!image) return `<figure><figcaption>${esc(caption)}</figcaption><div class="none">${esc(missing)}</div></figure>`;
   const size = image.width && image.height ? ` width="${image.width}" height="${image.height}"` : "";
   const img = `<img src="${esc(image.src)}" alt="${esc(alt)}"${size}>`;
@@ -304,7 +304,7 @@ function stepRow(data: ProofData, step: StepReport, seek: { video: number; offse
   return `<li class="st-${status}">${row}${failure}</li>`;
 }
 
-const SPRITE = `<svg width="0" height="0" class="sprite" aria-hidden="true"><defs>
+export const SPRITE = `<svg width="0" height="0" class="sprite" aria-hidden="true"><defs>
 <symbol id="g-pass" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25"/><path d="M5.2 8.3l2 2 3.6-4.2"/></symbol>
 <symbol id="g-fail" viewBox="0 0 16 16"><rect x="1.9" y="1.9" width="12.2" height="12.2" rx="1.5"/><path d="M5.5 5.5l5 5M10.5 5.5l-5 5"/></symbol>
 <symbol id="g-unsure" viewBox="0 0 16 16"><path d="M8 1.6L14.4 8 8 14.4 1.6 8z"/><path d="M6.7 6.7a1.4 1.4 0 1 1 2.1 1.2c-.5.3-.8.6-.8 1.1M8 11v.1"/></symbol>
@@ -316,7 +316,7 @@ const SPRITE = `<svg width="0" height="0" class="sprite" aria-hidden="true"><def
 const LIGHT = "--bg:#f6f5f2; --panel:#fffefb; --sunken:#eceae4; --sel:#e6e3da; --fg:#1d1c1a; --muted:#625e57; --line:#d9d5cc; --line-strong:#857f75; --pass:#0b6e4f; --unsure:#8a5100; --fail:#a32020; --info:#57534b; --pass-bg:#e2f0e9; --fail-bg:#f8e3e0; --unsure-bg:#f7ebd0; --info-bg:#eceae4; --on-status:#fffefb;";
 const DARK = "--bg:#141413; --panel:#1c1b19; --sunken:#0d0d0c; --sel:#2a2925; --fg:#ecebe7; --muted:#a29e94; --line:#34322e; --line-strong:#7a766d; --pass:#4fc39a; --unsure:#e3a443; --fail:#f07070; --info:#b5b1a7; --pass-bg:#14291f; --fail-bg:#341a19; --unsure-bg:#30250f; --info-bg:#262522; --on-status:#141413;";
 
-const STYLE = `
+export const STYLE = `
 :root { ${LIGHT} color-scheme:light dark; accent-color:var(--fg); --sans:ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; --mono:ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
 @media (prefers-color-scheme: dark) { :root { ${DARK} } }
 * { box-sizing:border-box; }

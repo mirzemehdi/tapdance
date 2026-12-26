@@ -532,6 +532,76 @@ in a release.
 Not built: a link that serves the page to someone without the folder, posting the comment for you,
 and pictures or video in the comment.
 
+## A screen matrix
+
+```bash
+tapdance matrix examples/android-demo/signin.scenario.yaml --out runs/android-matrix
+```
+
+`tapdance matrix <file>` (SDK `runMatrix`, MCP `run_screen_matrix`) runs one scenario once per
+variant on one device and puts the last screen of each run side by side. Unit-tested with fake
+providers only: it was not run on a real emulator or simulator, and it is not in a release.
+
+The variants are fixed, four runs in this order:
+
+| Variant | Appearance | Text size |
+| --- | --- | --- |
+| `light-default` | light | `large`, the default on both platforms |
+| `light-largest` | light | `extra-extra-extra-large`, the largest of the standard range |
+| `dark-default` | dark | `large` |
+| `dark-largest` | dark | `extra-extra-extra-large` |
+
+The device is leased once (or the one the session holds is used) and kept between the runs.
+Appearance and text size are set before each run's first step. Each run is a normal run folder
+inside the matrix folder (`<matrix>/light-default/` and so on, with its own `report.json` and
+`proof.html`). After each run the matrix takes its own screenshot and the full UI tree of the last
+screen (`matrix-screen.png`, `matrix-tree.json` in the variant's folder), so the scenario needs no
+checkpoint for the matrix. The matrix folder is the one `--out` names, else
+`<artifacts>/<session>/runs/<time>-<name>-matrix/`. It holds:
+
+- `matrix.png`: the four last screens in one picture, rows light and dark, columns the default and
+  the largest text size. A screenshot that cannot be read leaves its place empty.
+- `matrix.html`: the same as one page to open in a browser, with the status, each variant's verdict
+  and a link to its `proof.html`, the texts that may be clipped, and what the settings were put back
+  to. The screenshots are inside the file and it loads nothing from a network.
+- `matrix.json`: the scenario's name, the device, `status`, `variants` (name, appearance, text size,
+  the run's status and verdict, its folder, the screenshot and the tree), `flags`, `restored` and the
+  paths of the three files.
+
+`status` is `fail` when a variant's run failed, `unsure` when none failed and one is unsure, else
+`pass`. `tapdance matrix` exits with 12 on `fail`, as `tapdance run` does.
+
+**May be clipped.** `flags` lists texts to look at. A flag is a note and never changes `status`. It
+is read from the full UI trees, by two rules:
+
+- a text whose rectangle is no higher at the largest text size than at the default one, in the same
+  appearance. The two are matched by their id, else by a label that only one text has on both
+  screens;
+- a text whose rectangle reaches outside its parent's rectangle by more than 1 unit (pixels on
+  Android, points on iOS).
+
+Each text has one flag, with its label, its id when it has one, the reason and the variants it was
+seen in. A text with no rectangle, or not found on the other screen, is not flagged. Known miss: a
+one-line text that ends in an ellipsis grows in height with the font, so it is not flagged.
+
+**Settings put back.** At the end, also after a failed variant or an error, the text size is set
+back to the value read before the first change (`large` when it could not be read), and the
+appearance to what was read. Only Android answers what the appearance is (through
+`cmd uimode night` in the emulator's shell; an answer other than yes or no counts as not known). On
+iOS the appearance cannot be read, so it is set to `light`. `restored` says for each of the two what
+it was set to, whether that value was `read` or `assumed`, and whether the device took it (`done`).
+Then a device the first run leased is released, unless `--keep-lease`.
+
+Two things to know when you write the scenario:
+
+- Start it with a fresh launch (`launch_app` with `relaunch: true`). A running app adopts a new text
+  size only at its next configuration change, so without a relaunch a run can show the old size.
+- With `app.path`, the app is installed once per variant: installing it is the first step of every
+  run.
+
+`examples/android-demo/breaks/clipped-label.patch` and `examples/ios-demo/breaks/clipped-label.patch`
+give the demo apps' welcome text a fixed height. They were checked to apply, not built or run.
+
 ## From the SDK
 
 ```ts
@@ -544,7 +614,10 @@ console.log(report.verdict.status, report.proofPath);
 ```
 
 `runScenario` takes `artifactsDir` (the folder `--out` names) and `baseline` (the folder
-`--baseline` names).
+`--baseline` names). `beforeSteps` is called once the session holds the device and before the first
+step, with `{ leased }` (whether this run leased it); what it throws stops the run there.
+`runMatrix(tapdance, scenario, { artifactsDir, keepLease, onVariant })` runs
+[a screen matrix](#a-screen-matrix) and returns what `matrix.json` holds.
 
 `parseScenario(text, { filename })` and `validateScenario(object)` check a scenario without running
 it. `scenarioFromToolCalls(calls)` turns a list of MCP tool calls (`{ tool, arguments, isError? }`) into

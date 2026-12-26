@@ -39,15 +39,16 @@ examples/android-demo/test.sh   # prints "6 passed"
 
 ## Builds broken on purpose
 
-`breaks/` holds two patch files. Each breaks the app in a way the unit test does not see and the
+`breaks/` holds three patch files. Each breaks the app in a way the unit test does not see and the
 scenario's steps do not see: the welcome text is still set and still in the UI tree.
 
 | Patch | What it does | What catches it |
 | --- | --- | --- |
 | `breaks/invisible-welcome.patch` | The result text is drawn transparent, so nobody can read the welcome. | The comparison of the checkpoint's screenshot with a baseline run. |
 | `breaks/crash-after-sign-in.patch` | The app crashes five seconds after a successful sign-in. | The `crashes` check every run makes. |
+| `breaks/clipped-label.patch` | The result text gets a fixed height that fits the default text size only, so the welcome is cut off at the largest. | Meant for the "may be clipped" note of `tapdance matrix` ([a screen matrix](../../docs/scenarios.md#a-screen-matrix)). Not built or run yet: only checked to apply. |
 
-Both were caught on a Tapdance Cloud Android emulator, with the unit test passing on each
+The first two were caught on a Tapdance Cloud Android emulator, with the unit test passing on each
 ([evidence](../../docs/testing/evidence/2026-12-13-proof-broken-builds.md)): the invisible welcome by the
 screenshot comparison (it passes without a baseline), the crash by the `crashes` check.
 

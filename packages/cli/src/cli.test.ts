@@ -503,6 +503,15 @@ describe("tapdance CLI (built)", () => {
     expect(help).toContain("https://github.com/mirzemehdi/tapdance/blob/main/docs/scenarios.md");
   });
 
+  it("matrix --help lists its options and says what it writes", () => {
+    const help = tapdance(["matrix", "--help"]).stdout;
+    for (const word of ["matrix [options] <file>", "--keep-lease", "--out <folder>", "matrix.png", "matrix.html", "matrix.json"]) expect(help).toContain(word);
+    // The options of `run` that compare or change how steps run are not part of a matrix.
+    for (const word of ["--baseline", "--continue-on-failure"]) expect(help).not.toContain(word);
+    // A bad scenario is refused with exit 2 before any device, as `run` does.
+    expect(tapdance(["--json", "matrix", join(mkdtempSync(join(tmpdir(), "td-mx-")), "missing.yaml")]).code).toBe(2);
+  });
+
   it("the first-proof scenario in docs/agents.md parses and would not end UNSURE for lack of an app or a checkpoint", () => {
     const section = readFileSync(join(root, "docs/agents.md"), "utf8").split("### A first proof")[1];
     expect(section, "docs/agents.md has a section 'A first proof'").toBeDefined();

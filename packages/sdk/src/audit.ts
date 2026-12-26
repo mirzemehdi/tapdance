@@ -43,7 +43,7 @@ const BAR_ID = /tab_?bar|bottom_?(nav|bar)|tool_?bar|app_?bar|top_?bar|nav_?bar/
 type Rect = { x: number; y: number; width: number; height: number };
 
 /** Each element's parent index from the depth-ordered list (-1 for a root or when depth is missing). */
-function parents(elements: UiElement[]): number[] {
+export function parents(elements: UiElement[]): number[] {
   const stack: number[] = [];
   return elements.map((e, i) => {
     if (e.depth === undefined) return -1;

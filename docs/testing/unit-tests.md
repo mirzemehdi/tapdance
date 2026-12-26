@@ -120,6 +120,12 @@ result):
   `AUTH_FAILED`/`FORBIDDEN` for token and tenant problems, `NO_CAPACITY` for refused requests.
 - **Config and tokens** (`core.test.ts`, SDK tests): security keys ignored in a project file, and a
   token never sent to an endpoint it is not bound to.
+- **Screen matrix** (`sdk/src/matrix.test.ts`, `cli/src/matrix.test.ts`, `mcp.test.ts`): a
+  `FakeProvider` subclass that keeps the appearance and text size it was given and answers with a
+  screen and a screenshot that depend on them. Four runs in order with the settings set before each
+  first step, one lease and one release, the settings put back after a failed variant and after an
+  error, the "may be clipped" rules on UI trees, the three files, exit code 12 and the MCP tool's
+  arguments. No device: whether a real device reports a clipped text this way is not tested.
 - **Worker guard** (`guard.test.ts`): physical devices refused by default, concurrent allocates against
   the session limit, status filtered per client, an allocate answered with an error leaves no
   ownership, and the guard's exec allowlist accepts exactly what the provider sends.

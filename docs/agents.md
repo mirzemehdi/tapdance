@@ -285,6 +285,10 @@ and each checkpoint's screenshot. Notes for the agent:
   or the whole folder of the run.
 - After a fix, run the same file again. `--baseline <folder>` (MCP: `baseline`) compares the new run
   with an earlier one.
+- For the same flow in light and dark and at the largest text size, `tapdance matrix <file>` (MCP:
+  `run_screen_matrix`) runs it four times and writes `matrix.html` with the four last screens side by
+  side: see [a screen matrix](scenarios.md#a-screen-matrix). Unit-tested with fake providers; not run
+  on a real emulator or simulator.
 - What to send to a chat: the text of `proof-message.txt` (the verdict in a few lines,
   `proofMessagePath` in the report) as plain text, with no Markdown parse mode. With it,
   `proof-pairs.png` when the run had a baseline, and the recording when the scenario made one. The
