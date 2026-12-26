@@ -21,8 +21,9 @@ concurrency:
 
 jobs:
   release:
-    # macOS: the unit tests have only ever run on macOS, and the package is tested there.
-    runs-on: macos-latest
+    # The package is plain JavaScript, the same file for every system. A macOS runner was often not
+    # there when a tag was pushed.
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
