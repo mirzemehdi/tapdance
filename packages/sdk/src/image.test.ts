@@ -123,5 +123,7 @@ describe("PNG read, write and downscale", () => {
     expect(diff).toMatchObject({ compared: 12, changed: 1 });
     expect([...diff.picture.data.subarray((3 * 4 + 2) * 4, (3 * 4 + 2) * 4 + 4)]).toEqual([255, 0, 64, 255]);
     expect([...diff.picture.data.subarray(0, 4)]).not.toEqual([255, 0, 64, 255]);
+    // Rows can be left out at the bottom too: the changed pixel is in the last row.
+    expect(diffPixels(before, now, { skipTop: 1, skipBottom: 1, tolerance: 32 })).toMatchObject({ compared: 8, changed: 0 });
   });
 });
