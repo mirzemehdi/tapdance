@@ -658,17 +658,18 @@ tapdance matrix <file> [--keep-lease] [--out <folder>]
 Runs a scenario file once per variant on one device: light and dark, each at the default text size
 (`large`) and the largest of the standard range (`extra-extra-extra-large`), four runs in that order.
 It prints one line per variant (its verdict and the path of its `proof.html`), the texts that may be
-clipped, the error when the matrix stopped early, then PASS, FAIL or UNSURE, what appearance and text size were put back to, and the paths of
-`matrix.html` and `matrix.png`. The matrix folder (`<artifacts>/<session>/runs/<time>-<name>-matrix/`,
-or the folder `--out` names) holds `matrix.png`, `matrix.html`, `matrix.json` and one run folder per
-variant; see [a screen matrix](scenarios.md#a-screen-matrix) for the files, the "may be clipped" note
-and its limits. The device is leased and released as `run` does it, with the same waits;
+clipped, the error when the matrix stopped early, then PASS, FAIL or UNSURE, what appearance and
+text size were put back to, and the paths of `matrix.html` and `matrix.png`. The matrix folder
+(`<artifacts>/<session>/runs/<time>-<name>-matrix/`, or the folder `--out` names) holds
+`matrix.png`, `matrix.html`, `matrix.json` and one run folder per variant; see
+[a screen matrix](scenarios.md#a-screen-matrix) for the files, the "may be clipped" note and its
+limits. The device is leased and released as `run` does it, with the same waits;
 `--keep-lease` keeps it and renews it in the background. Appearance and text size are put back at the
 end, also after a failure. With `--json` the content of `matrix.json` goes to stdout and the variant
 lines to stderr. Exit code 0 on PASS and on UNSURE, 12 on FAIL (a variant's run failed, or the matrix
 stopped early; a "may be clipped" note never changes it), 2 for an invalid scenario file, and the
 usual codes when the first run cannot start. When a later run cannot start, or the device was lost
-and a run used another lease, the matrix stops there: it writes the three files from the variants
+and a run holds another lease, the matrix stops there: it writes the three files from the variants
 finished before it, prints `stopped at <variant>` with the error, and exits with 12. A "may be
 clipped" note can be wrong: a text whose box keeps its height with room to spare (a toolbar or tab
 label) is noted, the system's own texts are left out, and a one-line text that ends in an ellipsis is

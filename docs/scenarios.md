@@ -574,11 +574,14 @@ checkpoint for the matrix. The matrix folder is the one `--out` names, else
 
 **A matrix that stops early.** The four runs are only comparable on one device. When the second,
 third or fourth run cannot start (an error before its first step, such as a setting the device
-refuses), or ran on another lease than the first (the device was lost and a new one was leased), the
-matrix stops there. It still writes the three files, from the variants finished before that one,
+refuses), or holds another lease than the first (the device was lost and the run leased a new one),
+the matrix stops there, before a setting is changed or a step is made on the new device. It still
+writes the three files, from the variants finished before that one,
 with `status` `fail` and `error`: the error's `code` and `message`, a `hint` when there is one, and
-the `variant` it happened in. The settings are put back and the device is released as usual, and
-`tapdance matrix` prints the error and exits with 12. An error in the first run is an error of the
+the `variant` it happened in. The settings are put back and the device is released as usual; when
+the device at the end is not the first one, nothing is put back on it (`done` is `false` in
+`restored`), and a device that a later run leased is released. `leased` says whether the first run
+leased its device. `tapdance matrix` prints the error and exits with 12. An error in the first run is an error of the
 command, as with `tapdance run`: nothing is written.
 
 **May be clipped.** `flags` lists texts to look at. A flag is a note and never changes `status`. It
@@ -595,9 +598,9 @@ is read from the full UI trees, by two rules:
 There is one flag per id, else per label, with the label, the id when there is one, the reason and
 the variants it was seen in. Not flagged: the system's own texts (ids that start with
 `com.android.systemui:`, such as the status bar clock), a text with no rectangle or not found on the
-other screen, and by the first rule a rectangle with no width or height or one that touches an edge
-of the screen at the largest size (the tree reports only the visible part of a text pushed off
-screen).
+other screen, and by the first rule a rectangle with no width or height or one that touches the top
+or bottom of the screen at the largest size (the tree reports only the visible part of a text pushed
+off screen; a text as wide as the screen is still checked).
 
 Known false flags of the first rule: a text whose box has room and keeps its height, such as a
 minimum height, a row that fills its parent, or a tab or toolbar label.

@@ -221,24 +221,59 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     }
   });
 
-  it("a device that is lost stops the matrix at the next variant: its runs are only comparable on one lease", async () => {
-    const { t, provider } = await setup();
-    // The lease ends under the second run's tap: that run fails, and the third would lease another device.
+  it("a run that throws in the second or the fourth variant leaves a sheet and a page with one and with three screens", async () => {
+    for (const [refuseAt, finished, variant, size] of [
+      [3, 1, "light-largest", { width: 16 + 100 + 16, height: 16 + 200 + 16 }],
+      [7, 3, "dark-largest", { width: 16 + 2 * (100 + 16), height: 16 + 2 * (200 + 16) }],
+    ] as const) {
+      const { t, provider } = await setup();
+      provider.refuseAt = refuseAt;
+      const m = await runMatrix(t, SCENARIO);
+      expect(m).toMatchObject({ status: "fail", error: { code: "DEVICE_ERROR", variant } });
+      expect(m.variants).toHaveLength(finished);
+      expect(pngSize(readFileSync(m.sheetPath))).toEqual(size);
+      expect(readFileSync(m.pagePath, "utf8").match(/src="data:image\/png;base64,/g)).toHaveLength(finished);
+    }
+  });
+
+  /** The lease ends under the second run's tap: that run fails, and the third run leases another device. */
+  const loseDeviceAtSecondTap = (provider: FakeMatrixProvider): void => {
     let taps = 0;
     const tap = provider.tap.bind(provider);
     provider.tap = async (...args) => {
       if (++taps === 2) provider.active.clear();
       return tap(...args);
     };
+  };
+  const settingChanges = (provider: FakeProvider): number => provider.calls.filter((c) => c.method === "device" && (c.args[0] as DeviceOperation).kind === "setting" && (c.args[0] as { change: { value?: string } }).change.value !== undefined).length;
+
+  it("a device that is lost stops the matrix at the next variant, before anything is done on the device leased in its place", async () => {
+    const { t, provider } = await setup();
+    loseDeviceAtSecondTap(provider);
     const m = await runMatrix(t, SCENARIO);
     expect(m.variants.map((v) => [v.name, v.status])).toEqual([["light-default", "pass"], ["light-largest", "fail"]]);
-    expect(m).toMatchObject({ status: "fail", device: { leaseId: "lease-1" }, error: { code: "LEASE_LOST", variant: "dark-default" } });
+    expect(m).toMatchObject({ status: "fail", device: { leaseId: "lease-1" }, leased: true, released: true, error: { code: "LEASE_LOST", variant: "dark-default" } });
     expect(m.error!.message).toMatch(/lease-2.*lease-1/);
     expect(provider.calls.filter((c) => c.method === "lease")).toHaveLength(2);
+    // Two runs set two settings each. Nothing was set on the second device: not by the third run, and not by the put-back.
+    expect(settingChanges(provider)).toBe(4);
+    expect(provider.calls.filter((c) => c.method === "launchApp")).toHaveLength(2);
+    expect(m.restored).toEqual({ textSize: { value: "large", source: "read", done: false }, appearance: { value: "light", source: "read", done: false } });
     // The device the third run leased went back.
     expect(provider.active.size).toBe(0);
     expect(await t.current()).toBeUndefined();
     for (const f of [m.reportPath, m.sheetPath, m.pagePath]) expect(existsSync(f), f).toBe(true);
+  });
+
+  it("a matrix on a device the session held does not say it leased it when a later run leased another in its place, and gives that one back", async () => {
+    const { t, provider } = await setup();
+    await t.lease({ platform: "android" });
+    loseDeviceAtSecondTap(provider);
+    const m = await runMatrix(t, SCENARIO);
+    expect(m).toMatchObject({ status: "fail", device: { leaseId: "lease-1" }, leased: false, released: true, error: { code: "LEASE_LOST", variant: "dark-default" } });
+    expect(settingChanges(provider)).toBe(4);
+    expect(provider.active.size).toBe(0);
+    expect(await t.current()).toBeUndefined();
   });
 
   it("is unsure when no variant failed and one is unsure", async () => {
@@ -351,7 +386,7 @@ describe("clipFlags (pure: UI trees in, flags out)", () => {
     expect(flags).toEqual([]);
   });
 
-  it("the height rule needs a rectangle with a size on both screens, and leaves out a text that touches the screen's edge at the largest size", () => {
+  it("the height rule needs a rectangle with a size on both screens, and leaves out a text that touches the screen's top or bottom at the largest size", () => {
     const flags = clipFlags(
       variants((size) =>
         screenOf(
@@ -361,14 +396,27 @@ describe("clipFlags (pure: UI trees in, flags out)", () => {
           // Pushed down to the bottom edge at the largest size: the tree reports only the part on screen.
           text("At the bottom", 63, { identifier: "d", rect: { x: 40, y: size === "large" ? 2000 : 2337, width: 1000, height: 63 } }),
           text("At the top", 63, { identifier: "e", rect: { x: 40, y: 0, width: 1000, height: 63 } }),
+          // The left and right edges do not count: a text as wide as the screen is still checked.
           text("At the left", 63, { identifier: "f", rect: { x: 0, y: 300, width: 500, height: 63 } }),
           text("At the right", 63, { identifier: "g", rect: { x: 580, y: 400, width: 500, height: 63 } }),
+          text("As wide as the screen", 63, { identifier: "w", rect: { x: 0, y: 500, width: 1080, height: 63 } }),
           // One unit from each edge is not at an edge.
           text("Inside", 63, { identifier: "h", rect: { x: 1, y: 1, width: 1078, height: 63 } }),
         ),
       ),
     );
-    expect(flags.map((f) => f.identifier)).toEqual(["h"]);
+    expect(flags.map((f) => f.identifier)).toEqual(["f", "g", "w", "h"]);
+  });
+
+  it("a viewport with no size leaves no text out", () => {
+    const flags = clipFlags(variants(() => ({ ...screenOf(text("At the top", 63, { identifier: "e", rect: { x: 40, y: 0, width: 1000, height: 63 } })), viewport: { width: 0, height: 0 } })));
+    expect(flags.map((f) => f.identifier)).toEqual(["e"]);
+  });
+
+  it("one text that breaks both rules has one flag with both reasons", () => {
+    // The same height at both sizes, and 40 units over its parent's right edge at the largest size.
+    const flags = clipFlags(variants((size) => screenOf(text("Total", 63, { identifier: "total", rect: { x: size === "large" ? 40 : 120, y: 200, width: 1000, height: 63 } }))));
+    expect(flags).toEqual([{ label: "Total", identifier: "total", reason: `${GROW} It also reaches outside its parent.`, variants: ["light-largest", "dark-largest"] }]);
   });
 
   it("matches by identifier first, and by label only when the label is unique on both screens", () => {

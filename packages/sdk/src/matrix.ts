@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { redactObject, toTapdanceError, type DeviceOperationResult, type ErrorCode, type ScreenInspection, type UiElement } from "@tapdance/core";
+import { TapdanceError, redactObject, toTapdanceError, type DeviceOperationResult, type ErrorCode, type ScreenInspection, type UiElement } from "@tapdance/core";
 import { parents } from "./audit.js";
 import type { VerdictStatus } from "./baseline.js";
 import { decodePng, downscale, encodePng } from "./image.js";
@@ -64,13 +64,13 @@ export interface MatrixReport {
   file?: string;
   /** fail when a variant's run failed or the matrix stopped early (`error`); unsure when none failed and one is unsure; else pass. Flags never change it. */
   status: VerdictStatus;
-  /** Why the matrix stopped before its last variant: a run that threw before its first step, or a run on another lease than the first. `variants` holds the ones finished before it. */
+  /** Why the matrix stopped before its last variant: a run that threw before its first step, also because it held another lease than the first run's (the device was lost). `variants` holds the ones finished before it. */
   error?: { code: ErrorCode; message: string; hint?: string; variant: string };
   startedAt: string;
   finishedAt: string;
   durationMs: number;
   device: ScenarioReport["device"];
-  /** The first run leased the device, and whether the matrix released it at the end. */
+  /** The first run leased the device, and whether the matrix released a device at the end: that one, or one a later run leased after the first was lost. */
   leased: boolean;
   released: boolean;
   variants: MatrixVariant[];
@@ -112,8 +112,8 @@ const outside = (r: Rect, p: Rect): number => Math.max(p.x - r.x, p.y - r.y, r.x
 
 const sized = (r: Rect | undefined): r is Rect => r !== undefined && r.width > 0 && r.height > 0;
 
-/** At an edge of the screen the tree reports only the visible part of a text, so its height says nothing. */
-const atEdge = (r: Rect, vp: ScreenInspection["viewport"]): boolean => vp !== undefined && (r.x <= 0 || r.y <= 0 || r.x + r.width >= vp.width || r.y + r.height >= vp.height);
+/** At the top or bottom of the screen the tree reports only the visible part of a text, so its height says nothing. A text as wide as the screen is still judged. */
+const atEdge = (r: Rect, vp: ScreenInspection["viewport"]): boolean => vp !== undefined && vp.width > 0 && vp.height > 0 && (r.y <= 0 || r.y + r.height >= vp.height);
 
 const REASON = { grow: "Its height did not grow at the largest text size: it may be cut off, or it does not follow the text size.", outside: "reaches outside its parent." };
 
@@ -124,7 +124,7 @@ const REASON = { grow: "Its height did not grow at the largest text size: it may
  * one that does not follow the text size; and a text whose rectangle reaches outside its parent's by
  * more than 1 unit. One flag per identifier, else per label. Not flagged: the system's own texts, a
  * text with no rectangle or not found on the other screen, and by the first rule a rectangle with
- * no size or one that touches an edge of the screen at the larger size. Known false flags: a text
+ * no size or one that touches the screen's top or bottom at the larger size. Known false flags: a text
  * whose box has room and keeps its height (a minimum height, a row that fills its parent, a tab or
  * toolbar label). Known misses: a one-line text that ends in an ellipsis grows in height with the
  * font; a tree whose roles are class names (the fallback reader) has no `text` role; a text inside
@@ -212,16 +212,21 @@ async function captureLast(tapdance: Tapdance, dir: string, name: string): Promi
  * each run's first step and put back at the end, also when a run throws; then a device the first run
  * leased is released unless `keepLease`. A failed variant is a result. The first run throwing before
  * its first step (no device, a setting the device refuses) throws here too, after the settings are
- * put back. A later run that throws, or that ran on another lease than the first (the device was
- * lost), stops the matrix: the files are written from the variants finished before it, with status
- * fail and `error`.
+ * put back. A later run that throws stops the matrix: the files are written from the variants
+ * finished before it, with status fail and `error`. A later run that holds another lease than the
+ * first (the device was lost) is stopped that way before its first setting, and nothing is put back
+ * on a device that is not the first one; a device a later run leased is released like the first.
  */
 export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options: RunMatrixOptions = {}): Promise<MatrixReport> {
   const started = Date.now();
   const startedAt = new Date(started).toISOString();
   const dir = resolve(options.artifactsDir ?? join(tapdance.artifacts.sessionDir(tapdance.sessionId), "runs", `${startedAt.replace(/[:.]/g, "-")}-${slug(scenario.name)}-matrix`));
-  /** `before`: what the device had before the first change, once the first run holds the device. */
-  const state: { leased: boolean; before?: { textSize?: string; appearance?: MatrixAppearance } } = { leased: false };
+  /**
+   * `leaseId`, `leased`: the first run's lease, and whether that run leased it. `release`: a run leased a device, the first
+   * or a later one in place of a lost device. `before`: what the device had before the first change.
+   */
+  const state: { leaseId?: string; leased: boolean; release: boolean; before?: { textSize?: string; appearance?: MatrixAppearance } } = { leased: false, release: false };
+  const held = async (): Promise<string | undefined> => (await tapdance.current())?.handle.leaseId;
   const variants: MatrixVariant[] = [];
   const screens: Array<{ name: string; appearance: MatrixAppearance; screen?: ScreenInspection }> = [];
   let device: ScenarioReport["device"] | undefined;
@@ -241,7 +246,14 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
           artifactsDir: runDir,
           keepLease: true,
           beforeSteps: async (info) => {
-            state.leased ||= info.leased;
+            state.release ||= info.leased;
+            const leaseId = await held();
+            if (state.leaseId === undefined) {
+              state.leaseId = leaseId;
+              state.leased = info.leased;
+            } else if (leaseId !== state.leaseId) {
+              throw new TapdanceError("LEASE_LOST", `This run holds another lease (${leaseId}) than the first variant's (${state.leaseId}): the device was lost on the way`, { hint: "Run the matrix again: its screens are only comparable on one device." });
+            }
             if (!state.before) {
               const textSize = await tapdance.device({ kind: "setting", change: { name: "text-size" } }).then(readTextSize, () => undefined);
               const appearance = (await tapdance.current())?.handle.platform === "android" ? await readAppearance(tapdance) : undefined;
@@ -256,10 +268,6 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
         if (!device) throw e;
         const t = toTapdanceError(e);
         error = { code: t.code, message: t.message, ...(t.hint ? { hint: t.hint } : {}), variant: v.name };
-        break;
-      }
-      if (device && report.device.leaseId !== device.leaseId) {
-        error = { code: "LEASE_LOST", message: `This run used another lease (${report.device.leaseId}) than the first variant's (${device.leaseId}): the device was lost on the way`, hint: "Run the matrix again: its screens are only comparable on one device.", variant: v.name };
         break;
       }
       device ??= report.device;
@@ -277,9 +285,10 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
       options.onVariant?.(variant);
     }
   } finally {
-    // Best effort: a device that is gone, or that refuses, leaves `done` false and fails nothing.
+    // Best effort: a device that is gone, or that refuses, leaves `done` false and fails nothing. A device that is not the first run's is left alone.
     if (state.before) {
-      const put = (name: "appearance" | "text-size", value: string) => setSetting(tapdance, name, value).then(() => true, () => false);
+      const same = (await held()) === state.leaseId;
+      const put = async (name: "appearance" | "text-size", value: string) => same && (await setSetting(tapdance, name, value).then(() => true, () => false));
       const textSize = state.before.textSize ?? DEFAULT_TEXT_SIZE;
       const appearance = state.before.appearance ?? "light";
       restored = {
@@ -287,7 +296,7 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
         appearance: { value: appearance, source: state.before.appearance ? "read" : "assumed", done: await put("appearance", appearance) },
       };
     }
-    if (state.leased && !options.keepLease) released = (await tapdance.release().catch(() => ({ released: false }))).released;
+    if (state.release && !options.keepLease) released = (await tapdance.release().catch(() => ({ released: false }))).released;
   }
 
   const status: VerdictStatus = error || variants.some((v) => v.status === "fail") ? "fail" : variants.some((v) => v.verdictStatus === "unsure") ? "unsure" : "pass";
