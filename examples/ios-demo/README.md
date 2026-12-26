@@ -49,7 +49,7 @@ scenario's steps do not see: the welcome text is still set and still in the UI t
 | --- | --- | --- |
 | `breaks/invisible-welcome.patch` | The result text is drawn in the background colour, so nobody can read the welcome. | The comparison of the checkpoint's screenshot with a baseline run. |
 | `breaks/crash-after-sign-in.patch` | The app crashes five seconds after a successful sign-in. | The `crashes` and `fault_logs` checks every run makes. |
-| `breaks/fixed-text-size.patch` | The result text gets a fixed font size, so the welcome does not follow the device's text size. | Meant for the "may be clipped" note of `tapdance matrix` ([a screen matrix](../../docs/scenarios.md#a-screen-matrix)), which is expected to note a text whose height did not grow. Not built or run yet: only checked to apply. |
+| `breaks/fixed-text-size.patch` | The result text gets a fixed font size, so the welcome does not follow the device's text size. | Meant for the "may be clipped" note of `tapdance matrix` ([a screen matrix](../../docs/scenarios.md#a-screen-matrix)), which noted the welcome text, and only it, as one whose height did not grow ([evidence](../../docs/testing/evidence/2026-12-26-screen-matrix-ios.md)). |
 
 The first two ran on an iPhone 16 simulator on 2026-12-14
 ([evidence](../../docs/testing/evidence/2026-12-14-proof-broken-builds-ios.md)): the unit test printed

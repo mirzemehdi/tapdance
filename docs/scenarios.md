@@ -544,7 +544,10 @@ variant on one device and puts the last screen of each run side by side. It ran 
 emulator inside a GitHub-hosted runner (Android 14, the Android demo app as it is and with
 `breaks/clipped-label.patch`: [evidence](testing/evidence/2026-12-26-screen-matrix-android.md)). A
 matrix that stops early was not seen there. Only the command line ran there: MCP `run_screen_matrix`
-was not run on a device. It was not run on iOS. It is in release 0.13.0 and later.
+was not run on a device. It also ran on an iOS simulator (iPhone 16, iOS 26.5, the iOS demo app as it
+is and with `breaks/fixed-text-size.patch`:
+[evidence](testing/evidence/2026-12-26-screen-matrix-ios.md)); there the first variant on a simulator
+that had just booted failed its fault-log check once. It is in release 0.13.0 and later.
 
 The variants are fixed, four runs in this order:
 
