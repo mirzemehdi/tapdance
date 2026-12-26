@@ -30,6 +30,7 @@ Read these before changing anything, in this order:
 | `packages/cli/src` | The `tapdance` commands (`commands-*.ts`), the browser viewer, `tapdance report`, and the worker guard for device-only mode (`guard/`: `policy.ts`, `rules.ts`, `server.ts`, `guard.test.ts`). |
 | `scripts/gen-cli-index.mjs` | Generates the command index at the end of `docs/cli-reference.md` from `--help`. |
 | `scripts/pack-npm.mjs`, `.github/workflows/release.yml` | Build the npm package `tapdance-cli` (workspace packages and the patched Simlock and agent-device bundled) and publish it on a version tag ([releasing](docs/releasing.md)). |
+| `.github/workflows/ci.yml` | Runs `pnpm typecheck`, `pnpm test` and `pnpm docs:check` on every pull request and every push to `main`. It leases no device and uses no secret. |
 | `scripts/field-test/` | Dev tooling for field tests: the CLI and MCP checklist drivers and their JSON checklists. Not shipped. |
 | `scripts/host-setup.sh`, `scripts/host-setup.ps1` | One-command host setup, ending in `tapdance host up`. |
 | `patches/` | pnpm patches to upstream packages (Simlock 0.6.0, agent-device 0.21.36), listed in `NOTICE.md`. |
