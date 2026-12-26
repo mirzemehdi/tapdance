@@ -34,7 +34,9 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > 0.12.0. It is unit-tested with a fake `gh` and ran once on GitHub with the action
 > named at a commit: a comment started the push's ended run again and the pull request's checks
 > followed it, and a second comment while it ran got one line back and started nothing
-> ([evidence](../testing/evidence/2026-12-26-pull-request-command.md#later-the-same-day-the-pushs-run-started-again)).
+> ([evidence](../testing/evidence/2026-12-26-pull-request-command.md#later-the-same-day-the-pushs-run-started-again)),
+> and once with the action at `@v0.13.0`
+> ([evidence](../testing/evidence/2026-12-26-release-0.13.0.md#the-proof-run-and-the-command)).
 
 ## What you get
 
