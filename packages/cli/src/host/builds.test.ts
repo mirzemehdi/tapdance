@@ -3,12 +3,12 @@ import { normalizeRepo } from "@tapdance/provider-simlock";
 import { deployKeyState, describeDeployKeyState, removeFromAllowList } from "./builds.js";
 
 describe("host builds: allow-list removal and the deploy key column (#87)", () => {
-  const SSH = "git" + "@github.com:KAppMakerDeveloperApps/Pianolune-All.git";
-  const HTTPS = "https://github.com/KAppMakerDeveloperApps/Pianolune-All";
+  const SSH = "git" + "@github.com:Example-Org/Pianolune-All.git";
+  const HTTPS = "https://github.com/Example-Org/Pianolune-All";
   const key = (r: string) => normalizeRepo(r).toLowerCase();
 
   it("removes exactly the URL named, whatever its case or trailing .git, and keeps the other form", () => {
-    expect(removeFromAllowList([SSH, HTTPS], ["git@github.com:kappmakerdeveloperapps/pianolune-all"], key, "build allow-list")).toEqual({ kept: [HTTPS], removed: [SSH] });
+    expect(removeFromAllowList([SSH, HTTPS], ["git@github.com:example-org/pianolune-all"], key, "build allow-list")).toEqual({ kept: [HTTPS], removed: [SSH] });
     expect(removeFromAllowList([SSH, HTTPS], [`${HTTPS}.git/`], key, "build allow-list")).toEqual({ kept: [SSH], removed: [HTTPS] });
     expect(() => removeFromAllowList([SSH], ["https://github.com/acme/other"], key, "build allow-list")).toThrow(/not on the build allow-list/);
     try {

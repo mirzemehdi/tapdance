@@ -618,8 +618,8 @@ describe("tapdance CLI (built)", () => {
     // PATH without git or gh: --check reports that it could not run, and nothing reaches a network.
     const home = mkdtempSync(join(tmpdir(), "td-cli-"));
     const env = { TAPDANCE_HOME: home, PATH: "/nonexistent" };
-    const ssh = "git" + "@github.com:KAppMakerDeveloperApps/Pianolune-All.git";
-    const https = "https://github.com/KAppMakerDeveloperApps/Pianolune-All";
+    const ssh = "git" + "@github.com:Example-Org/Pianolune-All.git";
+    const https = "https://github.com/Example-Org/Pianolune-All";
     const builds = join(home, "worker", "builds");
     mkdirSync(join(builds, "keys"), { recursive: true, mode: 0o700 });
     writeFileSync(join(home, "worker", "policy.json"), JSON.stringify({ allow: { builds: true }, builds: { repos: [ssh, https], gitAuth: "gh" } }), { mode: 0o600 });
@@ -640,11 +640,11 @@ describe("tapdance CLI (built)", () => {
     const removed = tapdance(["host", "builds", "key", "--repo", https, "--remove"], env);
     expect(removed.code, removed.stderr).toBe(0);
     expect(removed.stdout).toContain(fingerprint);
-    expect(removed.stdout).toContain("https://github.com/KAppMakerDeveloperApps/Pianolune-All/settings/keys");
+    expect(removed.stdout).toContain("https://github.com/Example-Org/Pianolune-All/settings/keys");
     expect(existsSync(key) || existsSync(`${key}.pub`)).toBe(false);
     const removeMissing = tapdance(["--json", "host", "builds", "key", "--repo", ssh, "--remove"], env);
     expect(removeMissing.code).toBe(2);
-    expect(JSON.parse(removeMissing.stdout)).toMatchObject({ error: { code: "USAGE", message: expect.stringContaining("github.com/KAppMakerDeveloperApps/Pianolune-All") } });
+    expect(JSON.parse(removeMissing.stdout)).toMatchObject({ error: { code: "USAGE", message: expect.stringContaining("github.com/Example-Org/Pianolune-All") } });
     // Not on the list: refused before the policy changes or the guard restarts.
     expect(tapdance(["host", "builds", "disable", "--repo", "https://github.com/acme/other"], env).code).toBe(2);
     expect(JSON.parse(readFileSync(join(home, "worker", "policy.json"), "utf8"))).toMatchObject({ allow: { builds: true }, builds: { repos: [ssh, https] } });

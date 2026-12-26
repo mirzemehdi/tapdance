@@ -20,7 +20,7 @@ under [Not reached](#not-reached) and stay unverified. No code was changed durin
 | Terraform | 1.17.1, `infrastructure/terraform/google-cloud-n2` with `max_run_hours = 6`, `on_run_limit = "DELETE"`, `budget_amount_usd = 5`. `plan` 18 to add, `apply` 102 s. |
 | Simlock, agent-device | 0.5.0 with `patches/simlock@0.5.0.patch`, 0.21.35 |
 | Emulator image | `system-images;android-34;google_apis;x86_64` (the new default, not Play) |
-| App under test | Pianolune (`KAppMakerDeveloperApps/Pianolune-All`, CI artifact `android-debug-apk`, `com.measify.pianolune`, main at `2af7bdd49255`) |
+| App under test | Pianolune (`<org>/Pianolune-All`, CI artifact `android-debug-apk`, `com.measify.pianolune`, main at `2af7bdd49255`) |
 
 Note: `main` has moved on since this run. PR #115 (faster lease after a release: early busy exit,
 parallel warm-up, early notices) was merged after `ef1f4b5`, so **this run did not test #115**.

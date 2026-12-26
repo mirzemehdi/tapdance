@@ -81,7 +81,7 @@ the ones to use for warm spares.
 
 ## Host build of a private app
 
-Pianolune (`KAppMakerDeveloperApps/Pianolune-All`, Kotlin Multiplatform, `MobileApp/iosApp/iosApp.xcodeproj`,
+Pianolune (`<org>/Pianolune-All`, Kotlin Multiplatform, `MobileApp/iosApp/iosApp.xcodeproj`,
 scheme `iosApp`, bundle id `com.measify.pianolune`), allowed with `host builds enable --git-auth gh
 --protected-ref main` after `gh` was logged in on the Mac with a fine-grained read-only token.
 

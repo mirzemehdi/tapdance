@@ -153,7 +153,7 @@ Mac over the tunnel).
 | Step | iOS on `mac` | Android on `n2` |
 | --- | --- | --- |
 | lease | 84.6 s (cold boot) | 10.7 s |
-| get the app | `app build --git https://github.com/KAppMakerDeveloperApps/Pianolune-All --ref main --project MobileApp/iosApp/iosApp.xcodeproj --scheme iosApp`: 226 s, "Built Pianolune.app from 495ef95ec5be (main) in 216 s and installed it" (cached clone and DerivedData; Gradle 2 min 27 s) | `app install` of the CI debug APK (77 MB upload): 2.9 s |
+| get the app | `app build --git https://github.com/<org>/Pianolune-All --ref main --project MobileApp/iosApp/iosApp.xcodeproj --scheme iosApp`: 226 s, "Built Pianolune.app from 495ef95ec5be (main) in 216 s and installed it" (cached clone and DerivedData; Gradle 2 min 27 s) | `app install` of the CI debug APK (77 MB upload): 2.9 s |
 | `app launch com.measify.pianolune` | 9.1 s | 9.5 s |
 | first `ui inspect` (welcome) | 14.4 s | 1.4 s |
 | `ui tap --id onb_welcome_cta` | 5.6 s ✓ | 5.7 s ✓ |
@@ -170,7 +170,7 @@ the key when the note lands". iOS left, Android right:
 
 | Item | Result |
 | --- | --- |
-| `host builds key --repo git@github.com:KAppMakerDeveloperApps/Pianolune-All.git` on the Mac | **PASS** (tool side): per-repository key created; printed the public key, fingerprint `SHA256:kyw8pLEyvMU4lq5w4pA/Iwd7k2e090sl58jCoq99JGY`, the deploy-key settings URL, read-only advice, the org-disabled fallback (`host gh-login`) and the `--remove` command. **Not added to GitHub** (owner step; the organization disables deploy keys), so no build used it. Removed at teardown. |
+| `host builds key --repo git@github.com:<org>/Pianolune-All.git` on the Mac | **PASS** (tool side): per-repository key created; printed the public key, fingerprint `SHA256:kyw8pLEyvMU4lq5w4pA/Iwd7k2e090sl58jCoq99JGY`, the deploy-key settings URL, read-only advice, the org-disabled fallback (`host gh-login`) and the `--remove` command. **Not added to GitHub** (owner step; the organization disables deploy keys), so no build used it. Removed at teardown. |
 | `host up --tailscale-ssh --skip-self-test --idle-stop off --yes` on N2 | **PASS** (tool side): kept the `field-agent` pairing (same fingerprint), left worker and guard as they were, `tailscale set --ssh` without sudo (operator set by `host-setup.sh`) → `RunSSH: true`, printed the policy / check-mode warning and the off command. An ssh login from the VPS then waited for the owner's check-mode approval in a browser (>25 s, not completed): connecting needs that approval. `n2` leases kept working. |
 | iOS `app install --from-ci` | **BLOCKED**: Pianolune-All's CI uploads only `android-debug-apk` and test reports, no simulator `.app` ([#121](https://github.com/mirzemehdi/tapdance/issues/121)). Not attempted. |
 
