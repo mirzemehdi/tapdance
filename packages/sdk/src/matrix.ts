@@ -287,7 +287,7 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
   } finally {
     // Best effort: a device that is gone, or that refuses, leaves `done` false and fails nothing. A device that is not the first run's is left alone.
     if (state.before) {
-      const same = (await held()) === state.leaseId;
+      const same = (await held().catch(() => undefined)) === state.leaseId;
       const put = async (name: "appearance" | "text-size", value: string) => same && (await setSetting(tapdance, name, value).then(() => true, () => false));
       const textSize = state.before.textSize ?? DEFAULT_TEXT_SIZE;
       const appearance = state.before.appearance ?? "light";
