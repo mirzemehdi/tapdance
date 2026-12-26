@@ -10,6 +10,8 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-26
+
 ### Added
 
 - `actions/command` and the workflow `examples/workflows/tapdance-command.yml`: a comment
