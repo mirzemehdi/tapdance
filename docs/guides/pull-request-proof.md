@@ -30,6 +30,8 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > workflow for the pull request's commit with the workflow's own token, and that run posted the
 > comment ([evidence](../testing/evidence/2026-12-26-pull-request-command.md)). Not seen: a refusal,
 > a commenter who is not the owner, a branch that moved on. It is in release 0.12.0 and later.
+> Starting the push's run again, in place of a second run, is not in release 0.12.0: it comes with
+> the release after it, and is unit-tested with a fake `gh` only.
 
 ## What you get
 
@@ -333,20 +335,27 @@ What the action does with a comment:
   started.
 - **Only an open pull request from a branch of the repository.** A fork's pull request and a closed
   one get one line back. A fork's code is not run.
-- **It starts the proof workflow** on the pull request's branch, with the pull request's number,
-  the commit the branch is at and the base commit, and puts a rocket reaction on the comment. The run then goes like one
-  started by a push, and its comment is the same one.
-- **The run is for that commit.** When the branch has moved on before the run checks it out, the run
-  stops at its second step and says so; comment again for the new commit.
-- **It builds the branch itself.** A run started by a push builds GitHub's merge of the branch with
-  its base branch; a run asked for by a comment builds the branch as it is.
+- **It starts the push's run again**, when a push started a proof run for the commit the branch is
+  at and that run has ended. It is the run the pull request's list of checks shows, so the list
+  follows it, and it builds what it built before. The comment gets a rocket reaction.
+- **While that run is still going, nothing is started.** The comment gets one line back, and the
+  run goes on.
+- **With no such run, it starts the proof workflow** on the pull request's branch, with the pull
+  request's number, the commit the branch is at and the base commit, and puts a rocket reaction on
+  the comment. Release 0.12.0 always does this. Such a run:
+  - is for that commit: when the branch has moved on before the run checks it out, it stops at its
+    second step and says so; comment again for the new commit;
+  - builds the branch itself, where a run started by a push builds GitHub's merge of the branch with
+    its base branch;
+  - is not in the pull request's list of checks: its checks are on the commit.
 
 The comment workflow builds nothing and checks nothing out, because it runs with a token that can
 write, from a comment anyone can leave. The comment's text reaches the script as an environment
 variable and is only compared with the command; it is never run.
 
-The proof workflow needs its `workflow_dispatch` block, as in [the workflow](#the-workflow), on the
-default branch and on the pull request's branch: GitHub starts the file as it is on that branch. A
+For that last way the proof workflow needs its `workflow_dispatch` block, as in
+[the workflow](#the-workflow), on the default branch and on the pull request's branch: GitHub starts
+the file as it is on that branch. A
 pull request opened before the block was added needs the default branch merged into it first;
 without it the comment gets one line back that says the workflow could not be started.
 
@@ -548,9 +557,11 @@ Tapdance Cloud device. The input is in release 0.11.0 and later.
   comment names one run, `01`.
 - **One `verify` job per workflow run.** The legs of a job matrix would share one Tapdance session and
   so one device, and the first to finish would release it. A `container:` job has not been tried.
-- **A run asked for by a comment does not change the pull request's list of checks.** The list
-  shows the checks of the run a push started. When the comment cancelled that run, the list shows
-  them as cancelled, while the proof comment under it is from the run that finished (seen once).
+- **With release 0.12.0, a run asked for by a comment does not change the pull request's list of
+  checks.** The list shows the checks of the run a push started. When the comment cancelled that
+  run, the list shows them as cancelled, while the proof comment under it is from the run that
+  finished (seen once). From the release after it the command starts the push's run again, and does
+  not start a second run while one is going.
 - **A comment that starts with `/tapdance` starts a short job**, whoever wrote it: a few seconds on
   a runner to read it, and one line back when it is not the command or the commenter may not use it.
   In a public repository anyone signed in to GitHub can leave such a comment.

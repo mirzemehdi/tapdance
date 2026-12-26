@@ -5,8 +5,9 @@ description: Start the Tapdance proof workflow of a pull request when someone wh
 # `actions: write` and `pull-requests: write`. Such a workflow is read from the default branch and its
 # token can write, so this action checks nothing out, installs nothing and builds nothing. It reads the
 # comment's first line, asks GitHub what the commenter may do and what the pull request is, and starts
-# the proof workflow on the pull request's branch with the pull request's number and the commit GitHub
-# named. That workflow runs the code, with the permissions it has on a pull request.
+# the proof again: the run a push started for the pull request's commit, when there is one, and
+# otherwise the proof workflow on the pull request's branch with the pull request's number and the
+# commit GitHub named. That workflow runs the code, with the permissions it has on a pull request.
 #
 # Refused, with one fixed line as an answer: a commenter without write access, a pull request from a
 # fork, a closed pull request. Ignored: a comment on an issue, and any comment whose first line does
@@ -109,7 +110,25 @@ runs:
           exit 1
         fi
 
-        # The proof workflow as it is on the pull request's branch, told which commit was asked for:
+        # The run a push started for this commit, when there is one, is started again: it is the run the
+        # pull request's list of checks shows. While it is still going, nothing is started.
+        runs="$api/actions/workflows/$WORKFLOW/runs?event=pull_request&head_sha=$sha&per_page=1"
+        read -r run status <<< "$(gh api "$runs" --jq '.workflow_runs[0] // empty | "\(.id) \(.status)"' || true)" || true
+        case "$run" in
+          "" | *[!0-9]*) ;;
+          *)
+            if [ "$status" != completed ]; then
+              answer "Tapdance did not start: a proof run for this commit is already going."
+              exit 0
+            fi
+            if gh api --silent --method POST "$api/actions/runs/$run/rerun"; then
+              gh api --silent --method POST "$api/issues/comments/$COMMENT_ID/reactions" -f content=rocket
+              exit 0
+            fi
+            ;;
+        esac
+
+        # No such run: the proof workflow as it is on the pull request's branch, told which commit was asked for:
         # it stops if the branch has moved on by the time it runs.
         if ! gh api --silent --method POST "$api/actions/workflows/$WORKFLOW/dispatches" -f "ref=$ref" -f "inputs[pr]=$ISSUE" -f "inputs[sha]=$sha" -f "inputs[base]=$base"; then
           answer "Tapdance did not start: the workflow \`$WORKFLOW\` on this pull request's branch could not be started. It needs \`workflow_dispatch\` with the inputs \`pr\`, \`sha\` and \`base\`."

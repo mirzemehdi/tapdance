@@ -629,7 +629,8 @@ describe("the pull request proof workflow and its actions", () => {
     });
     expect(action(COMMAND).inputs["github-token"]!.default).toBe("${{ github.token }}");
     const text = read(COMMAND_WORKFLOW) + read(COMMAND);
-    for (const word of ["actions/checkout", "secrets.", "pull_request_target", "workflow_run", "npm install", "git "]) expect(text).not.toContain(word);
+    // `workflow_run:` is the event; the word without the colon is in the name of a field of GitHub's answer.
+    for (const word of ["actions/checkout", "secrets.", "pull_request_target", "workflow_run:", "npm install", "git "]) expect(text).not.toContain(word);
   });
 
   it("the command starts the proof workflow only for `/tapdance verify` on a pull request of this repository by someone who can write to it, on the commit GitHub named; everything else gets one fixed line or nothing (FAKE gh)", () => {
@@ -637,7 +638,7 @@ describe("the pull request proof workflow and its actions", () => {
     const sha = "a".repeat(40);
     const base = "b".repeat(40);
     // FAKE gh: writes down its arguments and answers with what the test names. It calls nothing.
-    const gh = `#!/bin/bash\necho "$*" >> "$RUNNER_TEMP/gh-calls"\ncase "$*" in\n*collaborators/*) echo "\${FAKE_PERMISSION-write}" ;;\n*pulls/*) printf "%s\\n" "\${FAKE_STATE-open}" "\${FAKE_HEAD_REPO-owner/repo}" "\${FAKE_REF-feature/x}" "\${FAKE_SHA-${sha}}" "\${FAKE_BASE-${base}}" ;;\n*dispatches*) exit "\${FAKE_DISPATCH:-0}" ;;\nesac\n`;
+    const gh = `#!/bin/bash\necho "$*" >> "$RUNNER_TEMP/gh-calls"\ncase "$*" in\n*collaborators/*) echo "\${FAKE_PERMISSION-write}" ;;\n*pulls/*) printf "%s\\n" "\${FAKE_STATE-open}" "\${FAKE_HEAD_REPO-owner/repo}" "\${FAKE_REF-feature/x}" "\${FAKE_SHA-${sha}}" "\${FAKE_BASE-${base}}" ;;\n*/runs\\?*) echo "\${FAKE_RUN-}" ;;\n*/rerun) exit "\${FAKE_RERUN:-0}" ;;\n*dispatches*) exit "\${FAKE_DISPATCH:-0}" ;;\nesac\n`;
     const run = (env: Record<string, string> = {}) => {
       const temp = mkdtempSync(join(tmpdir(), "td-act-cmd-"));
       const r = runStep(script, gh, { RUNNER_TEMP: temp, GITHUB_REPOSITORY: "owner/repo", WORKFLOW: "tapdance-proof.yml", COMMENT_BODY: "/tapdance verify", COMMENT_ID: "99", COMMENTER: "alice", ISSUE: "7", IS_PULL_REQUEST: "true", ...env }, "gh");
@@ -646,11 +647,14 @@ describe("the pull request proof workflow and its actions", () => {
     };
     const permission = "api repos/owner/repo/collaborators/alice/permission --jq .permission";
     const pull = "api repos/owner/repo/pulls/7 --jq .state, .head.repo.full_name, .head.ref, .head.sha, .base.sha";
+    const runs = `api repos/owner/repo/actions/workflows/tapdance-proof.yml/runs?event=pull_request&head_sha=${sha}&per_page=1 --jq .workflow_runs[0] // empty | "\\(.id) \\(.status)"`;
+    const rerun = "api --silent --method POST repos/owner/repo/actions/runs/123/rerun";
     const dispatch = `api --silent --method POST repos/owner/repo/actions/workflows/tapdance-proof.yml/dispatches -f ref=feature/x -f inputs[pr]=7 -f inputs[sha]=${sha} -f inputs[base]=${base}`;
     const seen = "api --silent --method POST repos/owner/repo/issues/comments/99/reactions -f content=rocket";
     const answer = (line: string) => `api --silent --method POST repos/owner/repo/issues/7/comments -f body=${line}`;
     const noWrite = answer("Tapdance did not start: `/tapdance verify` needs write access to this repository.");
-    const started = { code: 0, calls: [permission, pull, dispatch, seen] };
+    // No run of a push for this commit: the workflow is started by `workflow_dispatch`.
+    const started = { code: 0, calls: [permission, pull, runs, dispatch, seen] };
 
     // The command, by someone who can write: the workflow is started on the branch, for the commit GitHub named.
     expect(run()).toMatchObject(started);
@@ -660,6 +664,15 @@ describe("the pull request proof workflow and its actions", () => {
     expect(more).toMatchObject(started);
     expect(existsSync(join(more.temp, "ran"))).toBe(false);
     expect(run({ COMMENT_BODY: "/tapdance verify  " })).toMatchObject(started);
+
+    // The run a push started for this commit is started again: it is the one the pull request's list of checks shows.
+    expect(run({ FAKE_RUN: "123 completed" })).toMatchObject({ code: 0, calls: [permission, pull, runs, rerun, seen] });
+    // While that run is still going, nothing is started and nothing is cancelled.
+    const going = answer("Tapdance did not start: a proof run for this commit is already going.");
+    for (const status of ["queued", "in_progress", "waiting"]) expect([status, run({ FAKE_RUN: `123 ${status}` })]).toMatchObject([status, { code: 0, calls: [permission, pull, runs, going] }]);
+    // A run that cannot be started again (too old), and an answer that names no run: the workflow is started as when there is none.
+    expect(run({ FAKE_RUN: "123 completed", FAKE_RERUN: "1" })).toMatchObject({ code: 0, calls: [permission, pull, runs, rerun, dispatch, seen] });
+    expect(run({ FAKE_RUN: "1/../../x completed" })).toMatchObject(started);
 
     // A comment on an issue, and a comment that only looks like the command: nothing, not even a call.
     expect(run({ IS_PULL_REQUEST: "false" })).toMatchObject({ code: 0, calls: [] });
@@ -679,7 +692,7 @@ describe("the pull request proof workflow and its actions", () => {
     // The branch's workflow file cannot be started (it has no `workflow_dispatch`, or is not there): said, and the job fails.
     expect(run({ FAKE_DISPATCH: "1" })).toMatchObject({
       code: 1,
-      calls: [permission, pull, dispatch, answer("Tapdance did not start: the workflow `tapdance-proof.yml` on this pull request's branch could not be started. It needs `workflow_dispatch` with the inputs `pr`, `sha` and `base`.")],
+      calls: [permission, pull, runs, dispatch, answer("Tapdance did not start: the workflow `tapdance-proof.yml` on this pull request's branch could not be started. It needs `workflow_dispatch` with the inputs `pr`, `sha` and `base`.")],
     });
 
     // A value that is not what it should be stops the step before it is used in a call.

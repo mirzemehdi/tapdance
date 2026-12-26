@@ -10,6 +10,16 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Fixed
+
+- `actions/command`: a comment `/tapdance verify` started a second proof run, which the pull
+  request's list of checks did not show, and cancelled a run that was going. It now starts the run
+  a push started for that commit again, the one the list shows; while that run is going it starts
+  nothing and says so; with no such run it starts the workflow as before.
+- A scenario run compared with a baseline on Android: the gesture bar's handle at the bottom edge
+  changes shade from one run to the next, and a checkpoint of the same app was "the screenshot
+  differs". As many rows as the status bar has are now left out at the bottom edge too.
+
 ## [0.12.0] - 2026-12-26
 
 ### Added
