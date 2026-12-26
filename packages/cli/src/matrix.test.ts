@@ -11,10 +11,18 @@ import { Output } from "./output.js";
 /** Still not a device: FakeProvider with device-level operations that keep the text size they were given. */
 class SettingsProvider extends FakeProvider {
   textSize = "large";
+  /** The setting change with this number fails (each run makes two). */
+  refuseAt?: number;
+  private changes = 0;
   async device(_handle: LeaseHandle, operation: DeviceOperation): Promise<DeviceOperationResult> {
     this.calls.push({ method: "device", args: [operation] });
     if (operation.kind !== "setting") return { ok: true, message: "done" };
     if (operation.change.value === undefined) return { ok: true, message: `Text size is ${this.textSize}` };
+    if (++this.changes === this.refuseAt) {
+      // The command's modules are loaded anew for each test (vi.resetModules), so the error has to be of their copy of the class.
+      const { TapdanceError } = await import("@tapdance/sdk");
+      throw new TapdanceError("DEVICE_ERROR", `${operation.change.name} ${operation.change.value} was refused`, { hint: "Try again." });
+    }
     if (operation.change.name === "text-size") this.textSize = operation.change.value;
     return { ok: true, message: "done" };
   }
@@ -92,6 +100,21 @@ describe("tapdance matrix (MOCKED provider)", () => {
     expect(json.variants.map((v) => v.status)).toEqual(["fail", "pass", "pass", "pass"]);
     expect(JSON.parse(readFileSync(join(out, "matrix.json"), "utf8"))).toMatchObject({ status: "fail" });
     expect(provider.calls.filter((c) => c.method === "release")).toHaveLength(0);
+    await t.close();
+  });
+
+  it("a matrix that stops in a later variant prints where and why, and exits 12", async () => {
+    const { t, provider, cwd, file } = await setup([{ checkpoint: { name: "home" } }]);
+    // The fifth change is the third run's first.
+    provider.refuseAt = 5;
+    const out = join(cwd, "matrix");
+    const r = await matrix(t, false, [file, "--out", out]);
+    expect(r.exitCode).toBe(ERROR_CODES.SCENARIO_FAILED);
+    expect(r.stdout).toContain("stopped at dark-default: DEVICE_ERROR appearance dark was refused");
+    expect(r.stdout).toContain("fix: Try again.");
+    expect(r.stdout).toMatch(/FAIL.* x .*0 failed, 0 unsure, 2 passed/);
+    expect(r.stdout).not.toContain("dark-largest");
+    expect(JSON.parse(readFileSync(join(out, "matrix.json"), "utf8"))).toMatchObject({ status: "fail", error: { variant: "dark-default" } });
     await t.close();
   });
 });

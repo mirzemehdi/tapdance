@@ -1,7 +1,8 @@
 A build broken on purpose: the result text gets a fixed height that fits one line at the default text
 size only, so at the largest text size the welcome is cut off at the bottom. The text is still in the UI
 tree, so every step of signin.scenario.yaml passes and the unit test passes. Meant for tapdance matrix:
-the text's height does not grow at the largest text size. Not built or run yet, only checked to apply.
+the text's height does not grow at the largest text size. On an Android 14 emulator the matrix flagged
+the welcome text in both variants with the largest text size.
 Apply from the repository root: git apply examples/android-demo/breaks/clipped-label.patch
 
 --- a/examples/android-demo/src/dev/tapdance/demo/MainActivity.java

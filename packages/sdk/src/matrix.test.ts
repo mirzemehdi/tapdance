@@ -11,6 +11,7 @@ import { clipFlags } from "./matrix.js";
 import { FakeProvider } from "./testing.js";
 
 const LARGEST = "extra-extra-extra-large";
+const GROW = "Its height did not grow at the largest text size: it may be cut off, or it does not follow the text size.";
 
 /** A screen of one full-size container with these elements inside it. */
 function screenOf(...inside: Array<Omit<UiElement, "ref" | "depth">>): ScreenInspection {
@@ -31,8 +32,9 @@ class FakeMatrixProvider extends FakeProvider {
   textSize = "large";
   /** A read of the text size fails, as when the backend cannot answer. */
   unreadable = false;
-  /** The next change of the appearance to this value fails (once). */
-  refuseAppearance?: string;
+  /** The setting change with this number fails (1 is the first change of the matrix; each run makes two). */
+  refuseAt?: number;
+  private changes = 0;
   /** The welcome text grows with the text size unless a test says otherwise. */
   screenFor: (textSize: string, appearance: string) => ScreenInspection = (size) => screenOf(text("Welcome, ada@example.com", size === "large" ? 63 : 85, { identifier: "result" }), { role: "button", label: "Sign in", rect: { x: 40, y: 400, width: 300, height: 126 } });
 
@@ -45,13 +47,8 @@ class FakeMatrixProvider extends FakeProvider {
       if (this.unreadable) throw new TapdanceError("DEVICE_ERROR", "The setting could not be read");
       return { ok: true, message: `Text size is ${this.textSize}`, data: { result: { setting: "text-size", category: this.textSize, platformValue: "1.0" } } };
     }
-    if (name === "appearance") {
-      if (this.refuseAppearance === value) {
-        delete this.refuseAppearance;
-        throw new TapdanceError("DEVICE_ERROR", `appearance ${value} was refused`);
-      }
-      this.appearance = value;
-    }
+    if (++this.changes === this.refuseAt) throw new TapdanceError("DEVICE_ERROR", `${name} ${value} was refused`);
+    if (name === "appearance") this.appearance = value;
     if (name === "text-size") this.textSize = value;
     return { ok: true, message: `${name} → ${value}` };
   }
@@ -164,8 +161,9 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
   it("puts the settings back to what was read, also when a variant fails", async () => {
     const { t, provider } = await setup();
     await t.lease({ platform: "android" });
+    // The last variant leaves dark and the largest size, so both values below have to be put back.
     provider.textSize = "small";
-    provider.appearance = "dark";
+    provider.appearance = "light";
     // The second run's tap fails: that variant is a FAIL, the other three still run.
     let taps = 0;
     const tap = provider.tap.bind(provider);
@@ -176,18 +174,80 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     const m = await runMatrix(t, SCENARIO);
     expect(m.variants.map((v) => v.status)).toEqual(["pass", "fail", "pass", "pass"]);
     expect(m.status).toBe("fail");
-    expect([provider.textSize, provider.appearance]).toEqual(["small", "dark"]);
-    expect(m.restored).toEqual({ textSize: { value: "small", source: "read", done: true }, appearance: { value: "dark", source: "read", done: true } });
+    expect([provider.textSize, provider.appearance]).toEqual(["small", "light"]);
+    expect(m.restored).toEqual({ textSize: { value: "small", source: "read", done: true }, appearance: { value: "light", source: "read", done: true } });
   });
 
-  it("puts the settings back and releases its device when a run throws before its first step", async () => {
-    const { t, provider } = await setup();
+  it("a run that throws in a later variant stops the matrix there: the files are written from the finished variants, with an error", async () => {
+    const { t, provider, cwd } = await setup();
     provider.textSize = "extra-large";
-    provider.refuseAppearance = "dark";
-    await expect(runMatrix(t, SCENARIO)).rejects.toThrow(/appearance dark was refused/);
-    expect([provider.textSize, provider.appearance]).toEqual(["extra-large", "light"]);
+    provider.appearance = "dark";
+    // The fifth change is the third run's first: its appearance (dark) is refused, with the device left in light.
+    provider.refuseAt = 5;
+    const out = join(cwd, "matrix");
+    const m = await runMatrix(t, SCENARIO, { artifactsDir: out });
+    expect(m.status).toBe("fail");
+    expect(m.error).toEqual({ code: "DEVICE_ERROR", message: "appearance dark was refused", variant: "dark-default" });
+    expect(m.variants.map((v) => [v.name, v.status])).toEqual([["light-default", "pass"], ["light-largest", "pass"]]);
+    // Put back from light and the largest size to what the device had, and the device given back.
+    expect([provider.textSize, provider.appearance]).toEqual(["extra-large", "dark"]);
+    expect(m.restored).toEqual({ textSize: { value: "extra-large", source: "read", done: true }, appearance: { value: "dark", source: "read", done: true } });
     expect(provider.calls.filter((c) => c.method === "release")).toHaveLength(1);
     expect(await t.current()).toBeUndefined();
+    // The three files hold the two finished variants: one row on the sheet, two pictures on the page.
+    const json = JSON.parse(readFileSync(join(out, "matrix.json"), "utf8")) as typeof m;
+    expect(json).toEqual(JSON.parse(JSON.stringify(m)));
+    expect(json.variants).toHaveLength(2);
+    expect(pngSize(readFileSync(m.sheetPath))).toEqual({ width: 16 + 2 * (100 + 16), height: 16 + 200 + 16 });
+    const html = readFileSync(m.pagePath, "utf8");
+    expect(html.match(/src="data:image\/png;base64,/g)).toHaveLength(2);
+    expect(html).toContain("Stopped at variant dark-default");
+    expect(html).toContain("appearance dark was refused");
+  });
+
+  it("a run that throws in the first variant throws, after the settings are put back; its device is released, or kept with keepLease", async () => {
+    for (const keepLease of [false, true]) {
+      const { t, provider, cwd } = await setup();
+      provider.textSize = "extra-large";
+      provider.appearance = "dark";
+      // The second change is the first run's text size, after its appearance (light) was set.
+      provider.refuseAt = 2;
+      const out = join(cwd, "matrix");
+      await expect(runMatrix(t, SCENARIO, { artifactsDir: out, keepLease })).rejects.toThrow(/text-size large was refused/);
+      expect([provider.textSize, provider.appearance]).toEqual(["extra-large", "dark"]);
+      expect(existsSync(join(out, "matrix.json"))).toBe(false);
+      expect(provider.calls.filter((c) => c.method === "release")).toHaveLength(keepLease ? 0 : 1);
+      expect((await t.current()) !== undefined).toBe(keepLease);
+    }
+  });
+
+  it("a device that is lost stops the matrix at the next variant: its runs are only comparable on one lease", async () => {
+    const { t, provider } = await setup();
+    // The lease ends under the second run's tap: that run fails, and the third would lease another device.
+    let taps = 0;
+    const tap = provider.tap.bind(provider);
+    provider.tap = async (...args) => {
+      if (++taps === 2) provider.active.clear();
+      return tap(...args);
+    };
+    const m = await runMatrix(t, SCENARIO);
+    expect(m.variants.map((v) => [v.name, v.status])).toEqual([["light-default", "pass"], ["light-largest", "fail"]]);
+    expect(m).toMatchObject({ status: "fail", device: { leaseId: "lease-1" }, error: { code: "LEASE_LOST", variant: "dark-default" } });
+    expect(m.error!.message).toMatch(/lease-2.*lease-1/);
+    expect(provider.calls.filter((c) => c.method === "lease")).toHaveLength(2);
+    // The device the third run leased went back.
+    expect(provider.active.size).toBe(0);
+    expect(await t.current()).toBeUndefined();
+    for (const f of [m.reportPath, m.sheetPath, m.pagePath]) expect(existsSync(f), f).toBe(true);
+  });
+
+  it("is unsure when no variant failed and one is unsure", async () => {
+    const { t } = await setup();
+    // No checkpoint: every run's accessibility check cannot decide, so every verdict is unsure.
+    const m = await runMatrix(t, validateScenario({ name: "Sign in", device: { platform: "android" }, app: { id: "dev.tapdance.demo" }, steps: [{ launch_app: { app_id: "dev.tapdance.demo", relaunch: true } }] }));
+    expect(m.variants.map((v) => [v.status, v.verdictStatus])).toEqual(Array.from({ length: 4 }, () => ["pass", "unsure"]));
+    expect(m.status).toBe("unsure");
+    expect(m).not.toHaveProperty("error");
   });
 
   it("says the text size was assumed when it cannot be read, and the appearance where it cannot be read (iOS)", async () => {
@@ -210,7 +270,7 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     const out = join(cwd, "matrix");
     const m = await runMatrix(t, SCENARIO, { artifactsDir: out });
     expect(m.status).toBe("pass");
-    expect(m.flags).toEqual([{ label: "Welcome, <ada@example.com>", identifier: "result", reason: "Its height did not grow at the largest text size.", variants: ["light-largest", "dark-largest"] }]);
+    expect(m.flags).toEqual([{ label: "Welcome, <ada@example.com>", identifier: "result", reason: GROW, variants: ["light-largest", "dark-largest"] }]);
 
     // matrix.json names the four variants, the flags, what was put back and the three files.
     expect([m.reportPath, m.sheetPath, m.pagePath]).toEqual([join(out, "matrix.json"), join(out, "matrix.png"), join(out, "matrix.html")]);
@@ -229,7 +289,7 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     expect(html).not.toContain("<ada@example.com>");
     expect(html.match(/src="data:image\/png;base64,/g)).toHaveLength(4);
     for (const v of m.variants) expect(html).toContain(`href="${v.name}/proof.html"`);
-    expect(html).toContain("Its height did not grow at the largest text size.");
+    expect(html).toContain(GROW);
 
     // The three files are artifacts of the session, as a run's proof.html is.
     const paths = (await t.listArtifacts()).map((a) => a.path);
@@ -261,7 +321,7 @@ describe("clipFlags (pure: UI trees in, flags out)", () => {
 
   it("flags a text whose height does not grow, and not one that grows", () => {
     const flags = clipFlags(variants((size) => screenOf(text("Welcome", 63, { identifier: "result" }), text("Hint", grows(size)))));
-    expect(flags).toEqual([{ label: "Welcome", identifier: "result", reason: "Its height did not grow at the largest text size.", variants: ["light-largest", "dark-largest"] }]);
+    expect(flags).toEqual([{ label: "Welcome", identifier: "result", reason: GROW, variants: ["light-largest", "dark-largest"] }]);
   });
 
   it("flags a text that reaches outside its parent by more than 1 unit, in the variants where it does", () => {
@@ -276,6 +336,39 @@ describe("clipFlags (pure: UI trees in, flags out)", () => {
       ),
     );
     expect(flags).toEqual([{ label: "Total", reason: "It reaches outside its parent.", variants: ["dark-largest"] }]);
+  });
+
+  it("does not flag the system's own texts: the status bar clock keeps its height at every text size", () => {
+    // The clock as an Android 14 emulator reported it at the default and the largest text size, and one away from the screen's edge.
+    const flags = clipFlags(
+      variants((size) =>
+        screenOf(
+          text("7:37\u202f", 63, { identifier: "com.android.systemui:id/clock", rect: { x: 21, y: 0, width: size === "large" ? 86 : 117, height: 63 } }),
+          text("Carrier", 63, { identifier: "com.android.systemui:id/carrier", rect: { x: 300, y: 10, width: 200, height: 63 } }),
+        ),
+      ),
+    );
+    expect(flags).toEqual([]);
+  });
+
+  it("the height rule needs a rectangle with a size on both screens, and leaves out a text that touches the screen's edge at the largest size", () => {
+    const flags = clipFlags(
+      variants((size) =>
+        screenOf(
+          text("No height", 0, { identifier: "a" }),
+          text("No width", 63, { identifier: "b", rect: { x: 40, y: 200, width: 0, height: 63 } }),
+          text("No height at the largest size", size === "large" ? 63 : 0, { identifier: "c" }),
+          // Pushed down to the bottom edge at the largest size: the tree reports only the part on screen.
+          text("At the bottom", 63, { identifier: "d", rect: { x: 40, y: size === "large" ? 2000 : 2337, width: 1000, height: 63 } }),
+          text("At the top", 63, { identifier: "e", rect: { x: 40, y: 0, width: 1000, height: 63 } }),
+          text("At the left", 63, { identifier: "f", rect: { x: 0, y: 300, width: 500, height: 63 } }),
+          text("At the right", 63, { identifier: "g", rect: { x: 580, y: 400, width: 500, height: 63 } }),
+          // One unit from each edge is not at an edge.
+          text("Inside", 63, { identifier: "h", rect: { x: 1, y: 1, width: 1078, height: 63 } }),
+        ),
+      ),
+    );
+    expect(flags.map((f) => f.identifier)).toEqual(["h"]);
   });
 
   it("matches by identifier first, and by label only when the label is unique on both screens", () => {

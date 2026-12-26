@@ -19,7 +19,11 @@ const GRID_STYLE = `
 
 const title = (v: MatrixVariant) => `${v.appearance === "dark" ? "Dark" : "Light"}, ${v.name.endsWith("-largest") ? "largest" : "default"} text size`;
 
-/** A variant's last screen for the page: scaled down and inlined, linked to the full-size file in the variant's folder. */
+/**
+ * A variant's last screen for the page: scaled down and inlined, linked to the full-size file in the
+ * variant's folder. Not the proof page's `pageImage`: that one takes a scenario report and names the
+ * file relative to the run's folder, and this page is one folder above it.
+ */
 async function pageImage(v: MatrixVariant): Promise<ProofImage | undefined> {
   if (!v.screenshot) return undefined;
   try {
@@ -64,6 +68,7 @@ ${SPRITE}
 <header class="verdict">
 <div class="verdict-top"><span class="badge b-${status}">${glyph(status)}${WORD[status]}</span><h1>${esc(report.scenario)}</h1></div>
 <p class="why">Screen matrix: one scenario run ${report.variants.length} times on one device, in light and dark, each at the default and the largest text size. ${count("fail")} failed, ${count("unsure")} unsure, ${count("pass")} passed.</p>
+${report.error ? `<ul><li>${chip("fail")}<p><b>Stopped at variant ${esc(report.error.variant)}.</b> ${esc(report.error.code)}: ${esc(report.error.message)}${report.error.hint ? ` ${esc(report.error.hint)}` : ""}</p></li></ul>` : ""}
 <dl>${meta.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
 </header>
 <section id="screens"><h2>Screens</h2>
@@ -73,7 +78,7 @@ ${SPRITE}
 <section id="variants"><h2>Variants</h2>${variants}</section>
 <section id="clipped"><h2>May be clipped</h2>
 ${flags || "<p>No text was flagged.</p>"}
-<p class="meta note">A note to look at, not a failure, read from the UI trees: a text whose height did not grow at the largest text size, or that reaches outside its parent. A one-line text that ends in an ellipsis grows with the font and is not flagged.</p>
+<p class="meta note">A note to look at, not a failure, read from the UI trees: a text whose height did not grow at the largest text size (it may be cut off, or it does not follow the text size), or that reaches outside its parent. It can be wrong for a text whose box keeps its height with room to spare: a minimum height, a row that fills its parent, a tab or toolbar label. A one-line text that ends in an ellipsis grows with the font and is not flagged.</p>
 </section>
 <section id="settings"><h2>Settings put back</h2>
 <p>${putBack("Text size", report.restored.textSize)} ${putBack("Appearance", report.restored.appearance)}</p>

@@ -255,7 +255,7 @@ describe("MCP agent flow", () => {
     expect(refused.json).toMatchObject({ error: { code: "NOT_SUPPORTED" } });
     expect((await call("get_device_status")).json).toMatchObject({ device: { platform: "android" } });
     const tool = TOOLS.find((t) => t.name === "run_screen_matrix")!;
-    for (const word of ["matrix.png", "matrix.html", "matrix.json", "flags", "restored", "keep_lease"]) expect(tool.description, word).toContain(word);
+    for (const word of ["matrix.png", "matrix.html", "matrix.json", "flags", "restored", "keep_lease", "error names the variant", "can keep its old text size"]) expect(tool.description, word).toContain(word);
     expect(tool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, openWorldHint: false });
   });
 

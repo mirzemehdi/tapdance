@@ -124,8 +124,10 @@ result):
   `FakeProvider` subclass that keeps the appearance and text size it was given and answers with a
   screen and a screenshot that depend on them. Four runs in order with the settings set before each
   first step, one lease and one release, the settings put back after a failed variant and after an
-  error, the "may be clipped" rules on UI trees, the three files, exit code 12 and the MCP tool's
-  arguments. No device: whether a real device reports a clipped text this way is not tested.
+  error, a matrix that stops at a later variant (an error, a lost device) and still writes its
+  files, the "may be clipped" rules on UI trees (one of them with the status bar clock as an Android
+  14 emulator reported it), the three files, exit code 12 and the MCP tool's arguments. No device
+  in these tests.
 - **Worker guard** (`guard.test.ts`): physical devices refused by default, concurrent allocates against
   the session limit, status filtered per client, an allocate answered with an error leaves no
   ownership, and the guard's exec allowlist accepts exactly what the provider sends.

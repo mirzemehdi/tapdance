@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { redactObject, type DeviceOperationResult, type ScreenInspection, type UiElement } from "@tapdance/core";
+import { redactObject, toTapdanceError, type DeviceOperationResult, type ErrorCode, type ScreenInspection, type UiElement } from "@tapdance/core";
 import { parents } from "./audit.js";
 import type { VerdictStatus } from "./baseline.js";
 import { decodePng, downscale, encodePng } from "./image.js";
@@ -62,8 +62,10 @@ export interface MatrixRestoredSetting<T extends string = string> {
 export interface MatrixReport {
   scenario: string;
   file?: string;
-  /** fail when a variant's run failed; unsure when none failed and one is unsure; else pass. Flags never change it. */
+  /** fail when a variant's run failed or the matrix stopped early (`error`); unsure when none failed and one is unsure; else pass. Flags never change it. */
   status: VerdictStatus;
+  /** Why the matrix stopped before its last variant: a run that threw before its first step, or a run on another lease than the first. `variants` holds the ones finished before it. */
+  error?: { code: ErrorCode; message: string; hint?: string; variant: string };
   startedAt: string;
   finishedAt: string;
   durationMs: number;
@@ -96,7 +98,8 @@ const SHEET_GAP = 16;
 
 type Rect = NonNullable<UiElement["rect"]>;
 
-const isText = (e: UiElement): boolean => e.role === "text" && Boolean(e.label);
+/** A text of the app: the system's own (the status bar clock) keep their size and are not judged, as in the audit. */
+const isText = (e: UiElement): boolean => e.role === "text" && Boolean(e.label) && !(e.identifier ?? "").startsWith("com.android.systemui:");
 
 /** The one text of `elements` that is `e`: by identifier when `e` has one, else by label. Nothing when none or several match. */
 function sameText(e: UiElement, elements: UiElement[]): UiElement | undefined {
@@ -107,15 +110,25 @@ function sameText(e: UiElement, elements: UiElement[]): UiElement | undefined {
 /** How far `r` reaches outside `p` on its worst side. */
 const outside = (r: Rect, p: Rect): number => Math.max(p.x - r.x, p.y - r.y, r.x + r.width - (p.x + p.width), r.y + r.height - (p.y + p.height));
 
-const REASON = { grow: "Its height did not grow at the largest text size", outside: "reaches outside its parent" };
+const sized = (r: Rect | undefined): r is Rect => r !== undefined && r.width > 0 && r.height > 0;
+
+/** At an edge of the screen the tree reports only the visible part of a text, so its height says nothing. */
+const atEdge = (r: Rect, vp: ScreenInspection["viewport"]): boolean => vp !== undefined && (r.x <= 0 || r.y <= 0 || r.x + r.width >= vp.width || r.y + r.height >= vp.height);
+
+const REASON = { grow: "Its height did not grow at the largest text size: it may be cut off, or it does not follow the text size.", outside: "reaches outside its parent." };
 
 /**
  * Texts that may be clipped, from the full UI trees of the variants' last screens. Two rules:
  * a text whose rectangle is no higher at the larger text size of the same appearance (matched by
- * identifier, else by a label that is unique on both screens), and a text whose rectangle reaches
- * outside its parent's by more than 1 unit. One flag per element. A text with no rectangle, or not
- * found on the other screen, is not flagged. Known miss: a one-line text that ends in an ellipsis
- * grows in height with the font and is not flagged.
+ * identifier, else by a label that is unique on both screens), which is a text that is cut off or
+ * one that does not follow the text size; and a text whose rectangle reaches outside its parent's by
+ * more than 1 unit. One flag per identifier, else per label. Not flagged: the system's own texts, a
+ * text with no rectangle or not found on the other screen, and by the first rule a rectangle with
+ * no size or one that touches an edge of the screen at the larger size. Known false flags: a text
+ * whose box has room and keeps its height (a minimum height, a row that fills its parent, a tab or
+ * toolbar label). Known misses: a one-line text that ends in an ellipsis grows in height with the
+ * font; a tree whose roles are class names (the fallback reader) has no `text` role; a text inside
+ * a scrolling area that moved.
  */
 export function clipFlags(variants: ReadonlyArray<{ name: string; appearance: MatrixAppearance; screen?: ScreenInspection }>): MatrixFlag[] {
   const found = new Map<string, { element: UiElement; rules: Set<keyof typeof REASON>; variants: Set<string> }>();
@@ -130,9 +143,9 @@ export function clipFlags(variants: ReadonlyArray<{ name: string; appearance: Ma
     const [small, large] = variants.filter((v) => v.appearance === appearance);
     if (!small?.screen || !large?.screen) continue;
     for (const e of small.screen.elements) {
-      if (!isText(e) || !e.rect || sameText(e, small.screen.elements) !== e) continue;
+      if (!isText(e) || !sized(e.rect) || sameText(e, small.screen.elements) !== e) continue;
       const other = sameText(e, large.screen.elements);
-      if (other?.rect && other.rect.height <= e.rect.height) flag(e, "grow", large.name);
+      if (sized(other?.rect) && !atEdge(other.rect, large.screen.viewport) && other.rect.height <= e.rect.height) flag(e, "grow", large.name);
     }
   }
   for (const v of variants) {
@@ -146,7 +159,7 @@ export function clipFlags(variants: ReadonlyArray<{ name: string; appearance: Ma
   return [...found.values()].map(({ element, rules, variants: seen }) => ({
     label: element.label!,
     ...(element.identifier ? { identifier: element.identifier } : {}),
-    reason: rules.size === 2 ? `${REASON.grow}, and it ${REASON.outside}.` : rules.has("grow") ? `${REASON.grow}.` : `It ${REASON.outside}.`,
+    reason: rules.size === 2 ? `${REASON.grow} It also ${REASON.outside}` : rules.has("grow") ? REASON.grow : `It ${REASON.outside}`,
     variants: variants.filter((v) => seen.has(v.name)).map((v) => v.name),
   }));
 }
@@ -197,8 +210,11 @@ async function captureLast(tapdance: Tapdance, dir: string, name: string): Promi
  * Runs the scenario once per variant on one kept device and writes the matrix folder: a run folder
  * per variant, `matrix.png`, `matrix.html` and `matrix.json`. Appearance and text size are set before
  * each run's first step and put back at the end, also when a run throws; then a device the first run
- * leased is released unless `keepLease`. A failed variant is a result; a run that throws before its
- * first step (no device, a setting the device refuses) throws here too, after the settings are put back.
+ * leased is released unless `keepLease`. A failed variant is a result. The first run throwing before
+ * its first step (no device, a setting the device refuses) throws here too, after the settings are
+ * put back. A later run that throws, or that ran on another lease than the first (the device was
+ * lost), stops the matrix: the files are written from the variants finished before it, with status
+ * fail and `error`.
  */
 export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options: RunMatrixOptions = {}): Promise<MatrixReport> {
   const started = Date.now();
@@ -211,27 +227,41 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
   let device: ScenarioReport["device"] | undefined;
   let restored: MatrixReport["restored"] | undefined;
   let released = false;
+  let error: MatrixReport["error"];
   try {
     for (const v of MATRIX_VARIANTS) {
       const runDir = join(dir, v.name);
-      const report = await runScenario(tapdance, scenario, {
-        ...(options.file !== undefined ? { file: options.file } : {}),
-        ...(options.resolvePath ? { resolvePath: options.resolvePath } : {}),
-        ...(options.machineWaitSeconds !== undefined ? { machineWaitSeconds: options.machineWaitSeconds } : {}),
-        ...(options.leaseRetry ? { leaseRetry: options.leaseRetry } : {}),
-        artifactsDir: runDir,
-        keepLease: true,
-        beforeSteps: async (info) => {
-          state.leased ||= info.leased;
-          if (!state.before) {
-            const textSize = await tapdance.device({ kind: "setting", change: { name: "text-size" } }).then(readTextSize, () => undefined);
-            const appearance = (await tapdance.current())?.handle.platform === "android" ? await readAppearance(tapdance) : undefined;
-            state.before = { ...(textSize ? { textSize } : {}), ...(appearance ? { appearance } : {}) };
-          }
-          await setSetting(tapdance, "appearance", v.appearance);
-          await setSetting(tapdance, "text-size", v.textSize);
-        },
-      });
+      let report: ScenarioReport;
+      try {
+        report = await runScenario(tapdance, scenario, {
+          ...(options.file !== undefined ? { file: options.file } : {}),
+          ...(options.resolvePath ? { resolvePath: options.resolvePath } : {}),
+          ...(options.machineWaitSeconds !== undefined ? { machineWaitSeconds: options.machineWaitSeconds } : {}),
+          ...(options.leaseRetry ? { leaseRetry: options.leaseRetry } : {}),
+          artifactsDir: runDir,
+          keepLease: true,
+          beforeSteps: async (info) => {
+            state.leased ||= info.leased;
+            if (!state.before) {
+              const textSize = await tapdance.device({ kind: "setting", change: { name: "text-size" } }).then(readTextSize, () => undefined);
+              const appearance = (await tapdance.current())?.handle.platform === "android" ? await readAppearance(tapdance) : undefined;
+              state.before = { ...(textSize ? { textSize } : {}), ...(appearance ? { appearance } : {}) };
+            }
+            await setSetting(tapdance, "appearance", v.appearance);
+            await setSetting(tapdance, "text-size", v.textSize);
+          },
+        });
+      } catch (e) {
+        // The first run throws as a scenario run does; a later one ends the matrix with what it has.
+        if (!device) throw e;
+        const t = toTapdanceError(e);
+        error = { code: t.code, message: t.message, ...(t.hint ? { hint: t.hint } : {}), variant: v.name };
+        break;
+      }
+      if (device && report.device.leaseId !== device.leaseId) {
+        error = { code: "LEASE_LOST", message: `This run used another lease (${report.device.leaseId}) than the first variant's (${device.leaseId}): the device was lost on the way`, hint: "Run the matrix again: its screens are only comparable on one device.", variant: v.name };
+        break;
+      }
       device ??= report.device;
       const last = await captureLast(tapdance, runDir, v.name);
       const variant: MatrixVariant = {
@@ -260,15 +290,16 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
     if (state.leased && !options.keepLease) released = (await tapdance.release().catch(() => ({ released: false }))).released;
   }
 
-  const status: VerdictStatus = variants.some((v) => v.status === "fail") ? "fail" : variants.some((v) => v.verdictStatus === "unsure") ? "unsure" : "pass";
+  const status: VerdictStatus = error || variants.some((v) => v.status === "fail") ? "fail" : variants.some((v) => v.verdictStatus === "unsure") ? "unsure" : "pass";
   const report: MatrixReport = redactObject({
     scenario: scenario.name,
     ...(options.file ? { file: resolve(options.file) } : {}),
     status,
+    ...(error ? { error } : {}),
     startedAt,
     finishedAt: new Date().toISOString(),
     durationMs: Date.now() - started,
-    // Every run got to its first step, so the first one set both.
+    // The first run got to its first step, or this was not reached: it set both.
     device: device!,
     leased: state.leased,
     released,

@@ -17,12 +17,17 @@ file means the code exists, not that it has been tested on every platform.
   largest of the standard range, and writes `matrix.png` (the four last screens in one picture),
   `matrix.html` (the same as one page, with each variant's verdict and a link to its `proof.html`)
   and `matrix.json`, beside a run folder per variant. Texts that may be clipped are listed as a
-  note that never changes the status: a text whose height did not grow at the largest text size, or
-  that reaches outside its parent. Appearance and text size are put back at the end, also after a
+  note that never changes the status: a text whose height did not grow at the largest text size (it
+  may be cut off, or it does not follow the text size), or that reaches outside its parent. The
+  system's own texts are left out. When a later run cannot start or the device is lost, the matrix
+  stops there and writes its files from the variants finished before it, with status fail and the
+  error. Appearance and text size are put back at the end, also after a
   failure; on iOS the appearance cannot be read and is set to light. `runScenario` has a new option
-  `beforeSteps`, called once the session holds the device and before the first step. Each demo app
-  has `breaks/clipped-label.patch`. Unit-tested with fake providers; not yet run on a real emulator
-  or simulator ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
+  `beforeSteps`, called once the session holds the device and before the first step. The Android
+  demo app has `breaks/clipped-label.patch` and the iOS demo app `breaks/fixed-text-size.patch`. It
+  ran once on an Android emulator inside a GitHub-hosted runner (Android 14, the Android demo app as
+  it is and with the patch, whose welcome text was flagged); iOS was not run
+  ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
 - Every scenario run also writes `proof-message.txt` beside `proof.md`: the verdict in a few lines of
   plain text, made to paste or post into a chat on a phone. Its first line is the verdict word; then
   the scenario's name, the device, how many criteria failed, are unsure and passed, the first three

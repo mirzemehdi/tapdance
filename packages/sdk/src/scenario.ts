@@ -337,7 +337,7 @@ export interface RunScenarioOptions {
     /** The wait itself; a timer when absent. */
     sleep?: (ms: number) => Promise<void>;
   };
-  /** Called once the session holds the device (`leased`: this run leased it) and before the first step; what it throws stops the run there. */
+  /** Called once the session holds the device (`leased`: this run leased it) and before the first step; what it throws stops the run there, and a device this run leased stays leased. */
   beforeSteps?: (info: { leased: boolean }) => Promise<void>;
 }
 

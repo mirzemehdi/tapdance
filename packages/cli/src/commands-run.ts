@@ -107,7 +107,7 @@ export function registerMatrixCommand(program: Command, globals: () => GlobalOpt
 Writes matrix.png (the four last screens), matrix.html (the same as a page, with each run's verdict
 and the texts that may be clipped) and matrix.json, and a run folder per variant. Appearance and text
 size are put back at the end. The scenario should start with a fresh launch of the app
-(launch_app with relaunch: true): a running app keeps its old text size.
+(launch_app with relaunch: true): a running app can keep its old text size.
 The scenario format: tapdance run --help`,
     )
     .action(async (file: string, o: { keepLease?: boolean; out?: string }) =>
@@ -141,6 +141,7 @@ The scenario format: tapdance run --help`,
             "",
             ...report.flags.map((f) => `${CHECK_MARK.info} may be clipped: "${f.label}"${f.identifier ? ` (id ${f.identifier})` : ""}: ${f.reason} ${dim(`Seen in ${f.variants.join(", ")}.`)}`),
             ...(report.flags.length ? [""] : []),
+            ...(report.error ? [`${red("✗")} stopped at ${report.error.variant}: ${red(report.error.code)} ${report.error.message}${report.error.hint ? `\n     ${bold("fix:")} ${report.error.hint}` : ""}`] : []),
             `${VERDICT[report.status]} ${report.scenario} ${dim(`· ${count("fail")} failed, ${count("unsure")} unsure, ${count("pass")} passed · ${(report.durationMs / 1000).toFixed(1)} s`)}`,
             `${dim("device:")} ${report.device.model} (${report.device.platform} ${report.device.osVersion})`,
             `${dim("settings put back:")} text size ${put(report.restored.textSize)}, appearance ${put(report.restored.appearance)}`,
