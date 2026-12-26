@@ -191,10 +191,14 @@ async function comparePixels(
     return unsure(`the screenshots have different sizes (${before.width} × ${before.height} and ${now.width} × ${now.height})`, files);
   }
   const skipTop = statusBarRows(platform, [mine.screen, theirs.screen], now.width);
-  const diff = diffPixels(before, now, { skipTop, tolerance: PIXEL_TOLERANCE });
+  // Android's gesture bar at the bottom edge is not in the UI tree, and its handle changes shade with
+  // what is behind it, from one run to the next. It is as tall as the plain status bar (24 dp), so
+  // that many rows are left out at the bottom too.
+  const skipBottom = platform === "android" ? skipTop : 0;
+  const diff = diffPixels(before, now, { skipTop, skipBottom, tolerance: PIXEL_TOLERANCE });
   const share = diff.compared ? diff.changed / diff.compared : 0;
   const counted = `${diff.changed} of ${diff.compared}`;
-  const left = skipTop ? `; the top ${skipTop} rows (the status bar) were not compared` : "";
+  const left = skipTop ? `; the top ${skipTop} rows (the status bar)${skipBottom ? ` and the bottom ${skipBottom} rows (the gesture bar)` : ""} were not compared` : "";
   if (share <= CHANGED_SHARE_LIMIT) {
     const reason = `The same UI tree as the baseline, and the same screenshot: ${percent(share)} of the pixels differ (${counted}), limit ${percent(CHANGED_SHARE_LIMIT)}${left}`;
     return { kind: "checkpoint", name, status: "pass", reason, files: [mine.tree, mine.screenshot] };

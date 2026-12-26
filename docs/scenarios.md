@@ -367,7 +367,9 @@ The comparison has two parts.
 2. **The screenshot,** only when the trees are equal. A pixel counts as changed when one of its
    colour channels differs by more than 32 of 255, and the checkpoint fails when more than 0.020 % of
    the compared pixels changed. The status bar is not compared: on Android the rows above the bottom
-   of the status-bar elements, on iOS the top 62 points of the screen. This catches what the tree
+   of the status-bar elements, on iOS the top 62 points of the screen. On Android as many rows are
+   left out at the bottom edge too: the gesture bar is not in the UI tree, and its handle changes
+   shade from one run to the next. This catches what the tree
    cannot see: a colour, a layout that moved, text drawn in its background colour.
 
 | Result | When |
@@ -394,7 +396,7 @@ A changed screenshot is drawn in `step-NN-diff.png`, this run's screenshot in gr
 pixels in red:
 
 ```text
-✗ checkpoint "signed in": The UI tree is the same as the baseline but the screenshot differs: 0.280 % of the pixels (6867 of 2449440, limit 0.020 %); the changed pixels are red in the last file; the top 132 rows (the status bar) were not compared
+✗ checkpoint "signed in": The UI tree is the same as the baseline but the screenshot differs: 0.298 % of the pixels (6867 of 2306880, limit 0.020 %); the changed pixels are red in the last file; the top 132 rows (the status bar) and the bottom 132 rows (the gesture bar) were not compared
 ```
 
 The run also writes `proof-pairs.png`, one picture to show what changed: a row per checkpoint that

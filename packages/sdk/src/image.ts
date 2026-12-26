@@ -194,11 +194,12 @@ export function downscale(image: RgbaImage, longSide: number): RgbaImage {
 
 /**
  * Two images of the same size, pixel by pixel. A pixel has changed when one of its channels differs
- * by more than `tolerance` (of 255). The rows above `skipTop` are not compared. The picture is the
- * current image dimmed to grey, with the changed pixels in red.
+ * by more than `tolerance` (of 255). The rows above `skipTop` and the last `skipBottom` rows are not
+ * compared. The picture is the current image dimmed to grey, with the changed pixels in red.
  */
-export function diffPixels(baseline: RgbaImage, current: RgbaImage, o: { skipTop: number; tolerance: number }): { compared: number; changed: number; picture: RgbaImage } {
+export function diffPixels(baseline: RgbaImage, current: RgbaImage, o: { skipTop: number; skipBottom?: number; tolerance: number }): { compared: number; changed: number; picture: RgbaImage } {
   const { width, height } = current;
+  const end = height - (o.skipBottom ?? 0);
   const data = new Uint8Array(width * height * 4);
   let changed = 0;
   for (let y = 0; y < height; y += 1) {
@@ -209,6 +210,7 @@ export function diffPixels(baseline: RgbaImage, current: RgbaImage, o: { skipTop
       const b = current.data[i + 2]!;
       const differs =
         y >= o.skipTop &&
+        y < end &&
         (Math.abs(r - baseline.data[i]!) > o.tolerance ||
           Math.abs(g - baseline.data[i + 1]!) > o.tolerance ||
           Math.abs(b - baseline.data[i + 2]!) > o.tolerance ||
@@ -228,7 +230,7 @@ export function diffPixels(baseline: RgbaImage, current: RgbaImage, o: { skipTop
       data[i + 3] = 255;
     }
   }
-  return { compared: width * Math.max(0, height - o.skipTop), changed, picture: { width, height, data } };
+  return { compared: width * Math.max(0, end - o.skipTop), changed, picture: { width, height, data } };
 }
 
 /**

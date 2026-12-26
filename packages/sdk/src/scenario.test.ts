@@ -747,12 +747,19 @@ describe("scenario files (FakeProvider)", () => {
       provider.screen = withBar("10:01");
       provider.shot = picture({ dot: [5, 23] });
       expect((await runScenario(t, scenario, { baseline: out })).verdict.criteria.at(-1)).toMatchObject({ status: "pass" });
+      // Android's gesture bar at the bottom edge is not in the tree, and its handle changes shade from
+      // run to run: as many rows as the status bar has are left out there too.
+      provider.shot = picture({ dot: [100, 376] });
+      expect((await runScenario(t, scenario, { baseline: out })).verdict.criteria.at(-1)).toMatchObject({ status: "pass", reason: expect.stringContaining("(0 of 70400)") });
       // One pixel below the bar is under the limit, and the reason gives the number.
       provider.shot = picture({ dot: [5, 24] });
       const stray = (await runScenario(t, scenario, { baseline: out })).verdict.criteria.at(-1)!;
-      expect(stray).toMatchObject({ status: "pass", reason: expect.stringContaining("0.001 % of the pixels differ (1 of 75200), limit 0.020 %") });
-      // The rows that were left out are named, so a reader knows the clock was not compared.
-      expect(stray.reason).toContain("the top 24 rows (the status bar) were not compared");
+      expect(stray).toMatchObject({ status: "pass", reason: expect.stringContaining("0.001 % of the pixels differ (1 of 70400), limit 0.020 %") });
+      // So is one pixel right above the gesture bar.
+      provider.shot = picture({ dot: [100, 375] });
+      expect((await runScenario(t, scenario, { baseline: out })).verdict.criteria.at(-1)).toMatchObject({ status: "pass", reason: expect.stringContaining("(1 of 70400)") });
+      // The rows that were left out are named, so a reader knows the clock and the handle were not compared.
+      expect(stray.reason).toContain("the top 24 rows (the status bar) and the bottom 24 rows (the gesture bar) were not compared");
 
       provider.shot = picture({ width: 100, height: 200, text: false });
       const other = (await runScenario(t, scenario, { baseline: out })).verdict.criteria.at(-1)!;
