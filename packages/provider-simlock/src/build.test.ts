@@ -482,8 +482,8 @@ describe("private repositories: per-repository deploy keys and host build files"
 });
 
 describe("git sign-in, repository keys and Gradle daemons on the host (#85, #86, #87, #90)", () => {
-  const SSH = "git" + "@github.com:KAppMakerDeveloperApps/Pianolune-All.git";
-  const HTTPS = "https://github.com/KAppMakerDeveloperApps/Pianolune-All";
+  const SSH = "git" + "@github.com:Example-Org/Pianolune-All.git";
+  const HTTPS = "https://github.com/Example-Org/Pianolune-All";
   // GitHub's published ed25519 host key and the fingerprint GitHub and ssh-keygen show for it.
   const PUB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl tapdance-builds@host";
   const FINGERPRINT = "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU";
@@ -497,9 +497,9 @@ describe("git sign-in, repository keys and Gradle daemons on the host (#85, #86,
   };
 
   it("keeps the repository's case for people and lower-cases only its identity; fingerprints a key like ssh-keygen", async () => {
-    expect(repoDisplay(SSH)).toBe("github.com/KAppMakerDeveloperApps/Pianolune-All");
-    expect(repoDisplay("https://GitHub.com/KAppMakerDeveloperApps/Pianolune-All.git/")).toBe("github.com/KAppMakerDeveloperApps/Pianolune-All");
-    expect(repoIdentity(SSH)).toBe("github.com/kappmakerdeveloperapps/pianolune-all");
+    expect(repoDisplay(SSH)).toBe("github.com/Example-Org/Pianolune-All");
+    expect(repoDisplay("https://GitHub.com/Example-Org/Pianolune-All.git/")).toBe("github.com/Example-Org/Pianolune-All");
+    expect(repoIdentity(SSH)).toBe("github.com/example-org/pianolune-all");
     expect(sshFingerprint(PUB)).toBe(FINGERPRINT);
     expect(sshFingerprint("not a key")).toBeUndefined();
     const root = await withKey();
@@ -531,13 +531,13 @@ describe("git sign-in, repository keys and Gradle daemons on the host (#85, #86,
   it("tailors the sign-in hint to gh, an https URL next to a deploy key, and ssh without a key", async () => {
     const root = await withKey();
     const gh = gitAuthHint("remote: Repository not found.\nfatal: repository 'https://github.com/x/y/' not found", HTTPS, gitAuthContext(root, HTTPS, { ...settings, gitAuth: "gh" }));
-    expect(gh).toContain("The host's gh could not read github.com/KAppMakerDeveloperApps/Pianolune-All");
+    expect(gh).toContain("The host's gh could not read github.com/Example-Org/Pianolune-All");
     expect(gh).toContain("gh auth status");
     const https = gitAuthHint("fatal: could not read Username for 'https://github.com': terminal prompts disabled", HTTPS, gitAuthContext(root, HTTPS, { ...settings, gitAuth: "deploy-key" }));
     expect(https).toContain("a deploy key works only over ssh");
     const keyless = await mkdtemp(join(tmpdir(), "td-build-"));
     const noKey = gitAuthHint(denied, SSH, gitAuthContext(keyless, SSH, settings));
-    expect(noKey).toContain("no deploy key for github.com/KAppMakerDeveloperApps/Pianolune-All");
+    expect(noKey).toContain("no deploy key for github.com/Example-Org/Pianolune-All");
     expect(noKey).toContain("tapdance host builds key --repo <url>");
     expect(gitAuthContext(root, HTTPS, { ...settings, gitAuth: "gh" })).toMatchObject({ mode: "gh", ssh: false });
     expect(gitAuthContext(root, SSH, settings)).toMatchObject({ mode: "repo-key", ssh: true, fingerprint: FINGERPRINT });

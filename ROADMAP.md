@@ -18,10 +18,6 @@ Where devices run, stage by stage (your Mac → a Google Cloud N2 VM for Android
 one agent across both → machines in your own cloud with one command), is planned in
 [docs/hosting-plan.md](docs/hosting-plan.md).
 
-The first public release is about three things: get a device from any supported worker, let the agent
-actually use the app, and return useful screenshots, recordings and evidence. Later phases wait until
-those are excellent.
-
 ## Phase 1 · Foundation (open-source MVP)
 
 | Item | State | Next step | IDs |
@@ -34,7 +30,7 @@ those are excellent.
 | Personal-Mac device-only mode | 🟡 | Guard proven over Tailscale from other machines (uploads and artifacts bound per client); the dedicated worker account is untested | H-01–H-12 |
 | One-command host setup (`host-setup.sh`, `host up`) and guard login service | 🟡 | Run on the owner's Mac, fresh N2 VMs and a fresh rented Mac; not yet: `host pause`/`resume`/`down --all` on Linux, the no-KVM branch | W-07, H-03 |
 | Simlock integration | ✅ | — | R-01 |
-| Android CLI integration | ✅ | Targets the leased emulator (`--device`); next: use it as an Android UI backend | U-04, U-05 |
+| Android CLI integration | ✅ | Targets the leased emulator (`--device`); not used as an Android UI backend | U-04, U-05 |
 | AXe integration | ✅ | Local Macs only (AXe must run beside the simulator) | U-02, Q-09 |
 | CLI and MCP | ✅ | — | C-*, S-* |
 | Device discovery and leasing | ✅ | — | P-01 |

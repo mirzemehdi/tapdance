@@ -17,7 +17,7 @@ problems are filed as issues. The 2d evidence is in PR #116 (open when this was 
 | Terraform | `infrastructure/terraform/google-cloud-n2` (same module as 2d) with `max_run_hours = 4`, `on_run_limit = "DELETE"`. `plan` 18 to add, `apply` 18 added. |
 | Simlock, agent-device | 0.5.0 with `patches/simlock@0.5.0.patch`, 0.21.35 |
 | Emulator image | `system-images;android-34;google_apis;x86_64` (the default); the Play image was added for item 5 |
-| App under test | Pianolune (`KAppMakerDeveloperApps/Pianolune-All`, CI artifact `android-debug-apk`, `com.measify.pianolune`, main at `2af7bdd49255`) |
+| App under test | Pianolune (`<org>/Pianolune-All`, CI artifact `android-debug-apk`, `com.measify.pianolune`, main at `2af7bdd49255`) |
 
 Setup gotchas (Terraform/gcloud, not Tapdance): setting the quota-project environment variables before the
 project exists makes `create`, billing link and `services enable` fail (set them only after); `services enable`
@@ -57,7 +57,7 @@ fails without a user bus and leaves no login service).
 - PASS pairing from the VPS (`tapdance connect`, token piped over ssh and never printed), `doctor` all
   checks passed, one warm Android spare.
 - PASS `gh` login on the host (token piped by stdin), allow-lists for artifacts and builds enabled for
-  `KAppMakerDeveloperApps/Pianolune-All`, `host up --idle-stop off --skip-self-test`.
+  `<org>/Pianolune-All`, `host up --idle-stop off --skip-self-test`.
 
 ## Item 2: lease timing (#115)
 

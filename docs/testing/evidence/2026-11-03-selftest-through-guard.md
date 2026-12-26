@@ -11,7 +11,7 @@ agent uses (only the network hop differs).
   agent-device 0.21.35. Host at c31bcd1 for the guard and worker; the client ran the working tree as
   the fixes below landed (up to acd285d).
 - **Devices:** iPhone 17, iOS 26.5 simulator; Pixel, API 34 emulator (`google_apis`).
-- **App:** Pianolune 4ac08b4 (`KAppMakerDeveloperApps/Pianolune-All` `main`), built on the host with
+- **App:** Pianolune 4ac08b4 (`<org>/Pianolune-All` `main`), built on the host with
   `app build`.
 
 ## Results
