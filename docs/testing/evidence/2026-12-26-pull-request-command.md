@@ -75,7 +75,53 @@ is a limit of the comparison with a base commit, seen here because nothing else 
 - A comment by someone who is not the owner: a collaborator with write access, one with read access,
   someone with none.
 - The commit check stopping a run whose branch moved on.
-- A comment after the push's run had finished, and the proof comment updated in place by the started
-  run.
+- With release 0.12.0: a comment after the push's run had finished, and the proof comment updated in
+  place by the started run. Both were seen later the same day with the command of the next release
+  ([below](#later-the-same-day-the-pushs-run-started-again)).
 - A private repository, where the workflow's token and the runner differ.
 - The proof workflow without the run on the base commit, and with a Tapdance Cloud device.
+
+## Later the same day: the push's run started again
+
+The two things this record found (the pull request's list of checks showed the cancelled run, and a
+second run was started beside the push's) were changed in the command after release 0.12.0: it starts
+the run a push started for the commit again, and starts nothing while that run is going. This part
+is that command run on the same pull request, before a release has it.
+
+**What this is not.** Two comments from the repository owner's account, minutes apart, on the same
+pull request. The command was used at a commit of this repository, not at a release tag; the proof
+workflow and the client were still those of release 0.12.0. The path with no run of a push to start
+again (the one release 0.12.0 always takes) was not taken here, and no start was refused by GitHub.
+
+| | |
+| --- | --- |
+| Command workflow | The same file on the default branch, with one line changed: `mirzemehdi/tapdance/actions/command@431b66ad7175650a5a310ba187b1779e629030f5` |
+| Proof workflow, client, runner, device | Unchanged: the actions and the client of release 0.12.0, the runner's own Android emulator |
+| State before | The run a push started ([run 51983921020](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/51983921020)) had ended at 17:48:48, cancelled. The pull request's list of checks showed `verify` and `comment` as cancelled. The proof comment was the one the run of 17:48 had posted: UNSURE |
+| Window | 2026-12-26 18:32 to 18:47 UTC |
+
+| Time (UTC) | What |
+| --- | --- |
+| 18:32:44 | A comment `/tapdance verify` |
+| 18:32:47 | The command workflow started ([run 51990449287](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/51990449287)); green 15 seconds later |
+| 18:32:58 | The push's run started again as its second attempt, by `github-actions[bot]`. No new run of the proof workflow appeared |
+| 18:32:59 | A rocket reaction on the comment, by `github-actions[bot]` |
+| 18:33:32 | A second comment `/tapdance verify`, while that attempt was going |
+| 18:33:35 | The command workflow started again ([run 51990545165](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/51990545165)); green 15 seconds later. Nothing was started and nothing was cancelled |
+| 18:33:48 | One comment back, by `github-actions[bot]`: `Tapdance did not start: a proof run for this commit is already going.` The second comment got no reaction |
+| 18:46:51 | The `comment` job of the second attempt changed the proof comment in place (the comment of 17:59:51, posted by the other run), and six seconds later the comment with the pictures and the recording |
+| 18:47:00 | The second attempt ended, green: 14 minutes 2 seconds |
+
+What the pull request shows after it:
+
+- **The list of checks follows the run.** `verify` and `comment` are green and `fork` is skipped, all
+  three of run 51983921020. Nothing in the list is cancelled.
+- **One proof comment, changed in place.** The comment a run started by `workflow_dispatch` had
+  posted was updated by a run started by `pull_request`; there is still one proof comment and one
+  comment with the pictures.
+- **The proof says PASS** this time: both checkpoints the same as the base commit's, 14 of 14 steps,
+  no crash, no fault-level log line. It is the same app, the same two commits and the same client
+  (0.12.0) as the run that said UNSURE two hours before. So the difference in the `home` screenshot
+  does not show in every run, and this PASS says nothing about the change that leaves Android's
+  gesture bar out of the comparison: that change was not in the client of this run.
+

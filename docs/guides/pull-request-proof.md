@@ -31,7 +31,10 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > comment ([evidence](../testing/evidence/2026-12-26-pull-request-command.md)). Not seen: a refusal,
 > a commenter who is not the owner, a branch that moved on. It is in release 0.12.0 and later.
 > Starting the push's run again, in place of a second run, is not in release 0.12.0: it comes with
-> the release after it, and is unit-tested with a fake `gh` only.
+> the release after it. It is unit-tested with a fake `gh` and ran once on GitHub with the action
+> named at a commit: a comment started the push's ended run again and the pull request's checks
+> followed it, and a second comment while it ran got one line back and started nothing
+> ([evidence](../testing/evidence/2026-12-26-pull-request-command.md#later-the-same-day-the-pushs-run-started-again)).
 
 ## What you get
 
