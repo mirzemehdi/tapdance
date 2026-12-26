@@ -21,6 +21,16 @@ file means the code exists, not that it has been tested on every platform.
   are unchanged and still have their advisories (GHSA-37g9-w4hg-h9qr, GHSA-jpvv-r467-5p4w,
   GHSA-qv5m-9pm6-hqp3). Unit-tested only: no device has run on `ws` 8.23.4 yet.
 
+### Fixed
+
+- A scenario run on an iOS simulator that had just booted failed its `fault_logs` check with every
+  step passing, through one line that UIKit's keyboard writes in the app's process when the
+  simulator is slow (`[com.apple.UIKit:KeyboardTaskQueue]`, "Keyboard queue task timeout
+  detected"). That line no longer counts; the check's summary says how many such lines were left
+  out, and they stay in `checks-fault-logs.txt`. Other fault lines of Apple's frameworks count as
+  before, and `tapdance logs --level fault` still shows the line. Unit-tested with the line of that
+  run; not seen again on a device.
+
 ## [0.13.0] - 2026-12-26
 
 ### Added
