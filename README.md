@@ -202,7 +202,7 @@ When the setup is done, ask your agent something from [the table above](#what-yo
 
 ## Project status
 
-Tapdance is an early release, 0.8.x on npm. What has run for real:
+Tapdance is an early release on npm. What has run for real:
 
 - The whole test loop on a Mac, with iPhone simulators and Android emulators.
 - An agent on one machine testing a real app on phones on another machine: the owner's Mac, Google
@@ -211,6 +211,9 @@ Tapdance is an early release, 0.8.x on npm. What has run for real:
 - `tapdance machine`: one command made an Android machine in a Google Cloud account and set up an iPhone
   machine on a Scaleway Mac mini, each connected in under 10 minutes; Android's auto mode started and
   stopped its machine by itself. Version 0.2.x (Simlock 0.6.0) passed the Android and iOS checklists there.
+- Proof on a pull request: a GitHub Actions workflow ran saved scenarios on pull requests of one test
+  repository, on an Android emulator, and posted the verdict as a comment
+  ([guide](docs/guides/pull-request-proof.md)).
 
 Not yet: a recorded run with Codex or Cursor as the MCP client, or with any agent as the MCP client
 on iOS. Claude Code has been the MCP client in one recorded run, on an Android emulator

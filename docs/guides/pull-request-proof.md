@@ -254,8 +254,10 @@ as no result, and every text from a report
 goes into the comment as code, so it cannot add a link, a mention, a picture or markup. Nothing else
 the first job says is used: the verdict in the comment is read from the reports again.
 
-The workflow has no trigger but `pull_request`. It does not use `pull_request_target`,
-`issue_comment` or `workflow_run`. Actions that are not Tapdance's are pinned to a full commit.
+The workflow's triggers are `pull_request` and `workflow_dispatch`. It does not use
+`pull_request_target`, `issue_comment` or `workflow_run`. The
+[command workflow](#a-run-asked-for-by-a-comment) runs on `issue_comment` and checks nothing out.
+Actions that are not Tapdance's are pinned to a full commit.
 
 What this protects against is code that does not control the workflow file: a dependency, a build
 script or the app under test gets no token that can write, and no text in a report can change what
@@ -645,7 +647,7 @@ Builder does not take `text`.
   checks.** The list shows the checks of the run a push started. When the comment cancelled that
   run, the list shows them as cancelled, while the proof comment under it is from the run that
   finished (seen once). From the release after it the command starts the push's run again, and does
-  not start a second run while one is going.
+  not start a second run while that run is going.
 - **A comment that starts with `/tapdance` starts a short job**, whoever wrote it: a few seconds on
   a runner to read it, and one line back when it is not the command or the commenter may not use it.
   In a public repository anyone signed in to GitHub can leave such a comment.

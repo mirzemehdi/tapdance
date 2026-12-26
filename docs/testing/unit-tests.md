@@ -128,6 +128,11 @@ result):
   files, the "may be clipped" rules on UI trees (one of them with the status bar clock as an Android
   14 emulator reported it), the three files, exit code 12 and the MCP tool's arguments. No device
   in these tests.
+- **Proof on a pull request** (`sdk/src/proof-comment.test.ts`, `cli/src/actions.test.ts`,
+  `sdk/src/scenario.test.ts`): the comment and the media text written from reports the tests make,
+  with every text from a report kept inactive; the action files, the two workflows and the guide
+  read as text and as YAML, with the command action's script run against a fake `gh`; and
+  `proof-message.txt` from a `FakeProvider` run. Nothing in these tests runs on GitHub.
 - **Worker guard** (`guard.test.ts`): physical devices refused by default, concurrent allocates against
   the session limit, status filtered per client, an allocate answered with an error leaves no
   ownership, and the guard's exec allowlist accepts exactly what the provider sends.

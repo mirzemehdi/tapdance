@@ -39,8 +39,10 @@ file means the code exists, not that it has been tested on every platform.
   server's instructions say what to send to a chat: this text, with `proof-pairs.png` and the
   recording when the run has them. Tapdance sends nothing itself and holds no bot token; the
   [guide](docs/guides/pull-request-proof.md#the-verdict-in-a-chat) has a workflow step that posts
-  the text to Telegram or Slack, as text that was not run. Unit-tested with a fake provider; not yet
-  written by a run on a real emulator or simulator.
+  the text to Telegram or Slack, as text that was not run. Unit-tested with a fake provider, and
+  written by runs on an Android emulator
+  ([evidence](docs/testing/evidence/2026-12-26-screen-matrix-android.md#the-message-for-a-chat)); not sent to a
+  chat.
 
 ### Fixed
 

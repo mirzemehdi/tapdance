@@ -384,7 +384,8 @@ With `--baseline-changes unsure` (SDK `baselineChanges: "unsure"`) a checkpoint 
 `unsure` instead of `fail`: for a baseline that is an earlier state and not the expected result, such
 as a pull request's base commit, where a person decides whether the change was meant. The reason, the
 listed differences, `step-NN-diff.json`, `step-NN-diff.png` and `proof-pairs.png` are the same.
-Unit-tested; not yet run on a device.
+Unit-tested, and run on an Android emulator by the verify action, in runs on GitHub
+([evidence](testing/evidence/2026-12-24-pictures-on-pull-request.md)).
 
 A failed comparison lists the differences in the output and in `report.md`. Changed elements are also
 in `step-NN-diff.json`:
@@ -526,8 +527,8 @@ baseline has one) and the recording (only when the scenario made one), it is wha
 the text, the picture and the video. Tapdance sends nothing itself and holds no bot token: the agent
 or a workflow step of your own sends them
 ([a step for a pull request workflow](guides/pull-request-proof.md#the-verdict-in-a-chat)).
-Unit-tested with a fake provider; not yet written by a run on a real emulator or simulator, and not
-in a release.
+Unit-tested with a fake provider, and written by runs on an Android emulator
+([evidence](testing/evidence/2026-12-26-screen-matrix-android.md#the-message-for-a-chat)); not in a release.
 
 Not built: a link that serves the page to someone without the folder, posting the comment for you,
 and pictures or video in the comment.
