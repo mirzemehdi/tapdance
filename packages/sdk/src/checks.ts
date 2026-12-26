@@ -51,6 +51,8 @@ const LOG_LINES = 500;
 const REPORT_WAIT_MS = 15_000;
 /** A provider's own remark at the end of a log, not a line of the log. */
 const NOTE = /^Note: /;
+/** Fault lines Apple's UIKit writes in the app's process, not the app: the keyboard's time-out, seen on an iOS simulator that had just booted (2026-12-27). */
+const SYSTEM_LINES: RegExp[] = [/\] \[com\.apple\.UIKit:KeyboardTaskQueue\] .*Keyboard queue task timeout/];
 
 async function crashReports(t: Tapdance, appId?: string): Promise<CrashReport[]> {
   const r = await t.device({ kind: "crash-list", ...(appId ? { appId } : {}) });
@@ -126,7 +128,9 @@ async function faultLogs(t: Tapdance, appId: string, before: ChecksBefore, dir: 
     return { status: "unsure", summary: `The log of ${appId} was not read before the first step, so the run's own lines cannot be told apart; name the app in the scenario (app: { id: ${appId} })` };
   }
   const r = await t.logs({ level: "fault", appId, lines: LOG_LINES });
-  const fresh = r.lines.filter((l) => !NOTE.test(l) && !before.faults!.has(l));
+  const added = r.lines.filter((l) => !NOTE.test(l) && !before.faults!.has(l));
+  const fresh = added.filter((l) => !SYSTEM_LINES.some((s) => s.test(l)));
+  const leftOut = added.length > fresh.length ? ` (${plural(added.length - fresh.length, "line")} of the system's keyboard left out)` : "";
   // Android filters by the running app's process; with the app gone the lines are every process's.
   if (/all processes/.test(r.source)) {
     // After a crash the crash lines name the app's process, so its lines can still be told apart.
@@ -141,8 +145,8 @@ async function faultLogs(t: Tapdance, appId: string, before: ChecksBefore, dir: 
     };
   }
   const files = await keep(r.artifact?.path, dir, "checks-fault-logs.txt");
-  if (fresh.length === 0) return { status: "pass", summary: `No fault-level log line of ${appId} during the run`, ...files };
-  return { status: "fail", summary: `${plural(fresh.length, "fault-level log line")} of ${appId} during the run`, details: fresh.slice(0, MAX_DETAILS), ...files };
+  if (fresh.length === 0) return { status: "pass", summary: `No fault-level log line of ${appId} during the run${leftOut}`, ...files };
+  return { status: "fail", summary: `${plural(fresh.length, "fault-level log line")} of ${appId} during the run${leftOut}`, details: fresh.slice(0, MAX_DETAILS), ...files };
 }
 
 function accessibility(audits: CheckpointAudit[]): Omit<CheckResult, "id"> {

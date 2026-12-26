@@ -566,6 +566,43 @@ describe("scenario files (FakeProvider)", () => {
     expect(reads).toBe(2);
   });
 
+  // MOCKED (FakeChecksProvider). The first line is the one of a run on an iOS simulator that had just
+  // booted (2026-12-27): every step passed, and that line of UIKit alone failed the run.
+  it("checks on iOS: a time-out line of the system's keyboard is left out of fault_logs and said; a fault line of the app beside it still fails", async () => {
+    const keyboard = "2026-12-27 00:00:52.009 F  TapdanceDemo[82041:563742] [com.apple.UIKit:KeyboardTaskQueue] -[UIKeyboardTaskQueue _lockWhenReadyForMainThread] Keyboard queue task timeout detected";
+    const provider = new FakeChecksProvider();
+    provider.afterTap = () => provider.logLines.push(keyboard);
+    let reads = 0;
+    provider.onCrashList = (call) => (reads = call);
+    const { t } = await setup(provider);
+    await t.lease({ platform: "ios" });
+    const scenario = validateScenario({ name: "iOS keyboard", app: { id: "dev.tapdance.demo" }, steps: [{ tap: { text: "Sign in" } }] });
+    const slow = await runScenario(t, scenario);
+    expect(slow.checks.find((c) => c.id === "fault_logs")).toMatchObject({
+      status: "pass",
+      summary: "No fault-level log line of dev.tapdance.demo during the run (1 line of the system's keyboard left out)",
+      files: [join(slow.evidenceDir, "checks-fault-logs.txt")],
+    });
+    expect(slow.status).toBe("pass");
+    // The line is not hidden: the saved log is the whole read. And no crash report is waited for.
+    expect(readFileSync(join(slow.evidenceDir, "checks-fault-logs.txt"), "utf8")).toContain(keyboard);
+    expect(reads).toBe(2);
+
+    // The same line of the keyboard, later, beside a fault line of the app: only the app's counts.
+    const later = keyboard.replace("00:00:52.009", "00:05:10.120");
+    const fault = "2026-12-27 00:05:10.300 Df TapdanceDemo[82041:563742] Fatal error: Demo break";
+    provider.afterTap = () => provider.logLines.push(later, fault);
+    // Reads 3 and 4 are this run's before and after; the report is there from read 5 on, so the wait ends at once.
+    provider.onCrashList = (call) => {
+      if (call === 5) provider.reports.unshift({ name: "TapdanceDemo-late.ips", bundleId: "dev.tapdance.demo", exception: "EXC_BREAKPOINT", time: "2026-12-27 00:05:16" });
+    };
+    const broken = await runScenario(t, scenario);
+    expect(broken.status).toBe("fail");
+    const faults = broken.checks.find((c) => c.id === "fault_logs")!;
+    expect(faults).toMatchObject({ status: "fail", summary: "1 fault-level log line of dev.tapdance.demo during the run (1 line of the system's keyboard left out)", details: [fault] });
+    expect(readFileSync(faults.files![0]!, "utf8")).toContain(later);
+  });
+
   // MOCKED (FakeChecksProvider): the comparison's rules on trees a test sets, not on a device's screens.
   describe("baseline", () => {
     const screenOf = (welcome: string, clock = "10:00") => ({
