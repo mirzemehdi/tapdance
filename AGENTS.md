@@ -167,7 +167,11 @@ in a tracked file, an issue or a pull request. Public files say what is built an
 
 ## Ask before you
 
-- start Simlock daemons, boot simulators or emulators, or run the integration test;
+- start Simlock daemons, boot simulators or emulators, or run the integration test. Commands that look
+  like reads start a stopped worker too, because Simlock starts its daemon whenever a command needs
+  it: `tapdance worker status`, `tapdance host status`, `tapdance host warm`,
+  `tapdance devices install` and anything through `tapdance simlock`. `tapdance doctor` and
+  `tapdance devices` do not;
 - run `terraform plan/apply` or anything that touches a real cloud account;
 - add a dependency (check its license and maintenance, pin an exact version, and add it to
   `NOTICE.md`);
