@@ -268,6 +268,11 @@ What it does not protect:
   for changes under `.github/workflows/`, and keeping the key as a secret of an
   [environment](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
   with required reviewers.
+- **A message sent to a chat** ([the verdict in a chat](#the-verdict-in-a-chat)). The step posts a
+  file that the job running the pull request's code wrote, so that code decides the text: a link, an
+  `@name`, a first line that says PASS. And anyone who can push a branch can read the chat's secrets
+  (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SLACK_WEBHOOK_URL`) through a change to a workflow
+  file, as with any repository secret.
 
 ## Pull requests from forks
 
@@ -523,6 +528,82 @@ Between the two calls the device is free: with Tapdance Cloud another pull reque
 and the second call then waits for it ([limits](#limits)). Run once on GitHub, on the runner's own
 emulator ([evidence](../testing/evidence/2026-12-24-pictures-on-pull-request.md)); not with a
 Tapdance Cloud device. The input is in release 0.11.0 and later.
+
+## The verdict in a chat
+
+> Not run: this section is text only. Neither step below was run on GitHub, and no test reads them.
+> `proof-message.txt` is unit-tested with a fake provider and is not in release 0.12.0: it comes with
+> the release after it, and until then the steps find no file and send nothing.
+
+Every run's folder holds `proof-message.txt`: the verdict in a few lines of plain text, under 700
+characters ([scenarios](../scenarios.md#the-proof-page)). Tapdance sends nothing itself and holds no
+bot token. To get the verdict on a phone, add one step of your own to the `comment` job, after the
+comment action, which has already downloaded the runs' folders.
+
+To a Telegram chat, with your own bot's token and the chat's id as the repository secrets
+`TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Telegram answers 403 until the person has sent the bot
+`/start`, or until the bot is in the group:
+
+```yaml
+      - name: Send the verdict to Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          # No secret, nothing to send to.
+          [ -n "$TELEGRAM_BOT_TOKEN" ] || exit 0
+          for file in "$RUNNER_TEMP"/tapdance-proof/runs/[0-9][0-9]/proof-message.txt; do
+            [ -f "$file" ] || continue
+            # curl prints nothing, so the token in the address stays out of the log.
+            curl --fail --silent --output /dev/null \
+              --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
+              --data-urlencode "text=$(head -c 3000 "$file")" \
+              "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" ||
+              echo "::warning::The verdict was not sent to Telegram (curl exit code $?)"
+          done
+```
+
+Or to a Slack channel, with an incoming webhook's address as the repository secret
+`SLACK_WEBHOOK_URL`. It has to be the incoming webhook of a Slack app: a webhook made in Workflow
+Builder does not take `text`.
+
+```yaml
+      - name: Send the verdict to Slack
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          # No secret, nothing to send to.
+          [ -n "$SLACK_WEBHOOK_URL" ] || exit 0
+          for file in "$RUNNER_TEMP"/tapdance-proof/runs/[0-9][0-9]/proof-message.txt; do
+            [ -f "$file" ] || continue
+            # Slack reads &, < and > as markup, so they are written the way it asks for.
+            # curl prints nothing, so the webhook's address stays out of the log.
+            head -c 3000 "$file" |
+              jq --raw-input --slurp '{mrkdwn: false, text: (gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;"))}' |
+              curl --fail --silent --output /dev/null \
+                --header "Content-Type: application/json" --data-binary @- "$SLACK_WEBHOOK_URL" ||
+              echo "::warning::The verdict was not sent to Slack (curl exit code $?)"
+          done
+```
+
+- **The step posts a file that the first job wrote, and that job runs the pull request's code.** So
+  the pull request's code can put any text into the chat: a link, an `@name`, a first line that says
+  PASS. As a run writes it, the file has the scenario's name and the reasons of the failed criteria,
+  which can quote text from your app's screens. Nothing here checks that the file is still that.
+- **The text is sent as data.** With `--data-urlencode "text=..."` a text that starts with `@` is
+  not taken as a file's name, and the Slack step gives the text to `curl` on its standard input,
+  with `mrkdwn: false`. Telegram gets no `parse_mode`, so it shows the text as it is. At most 3000
+  bytes of a file are sent; a file a run wrote is shorter.
+- **The secrets** reach the script through `env:`, as variables of the shell. They are not written
+  into the script as `${{ secrets.NAME }}`. Anyone who can push a branch to the repository can read
+  them through a change to a workflow file, as with any repository secret
+  ([what it does not protect](#why-two-jobs)).
+- **Without the secret the step does nothing.** A send that fails is a warning on the run with
+  `curl`'s exit code, not a failed `comment` job.
+- **One message per scenario**, in the order of the `scenarios` input. A run that left no report has
+  no file and sends nothing.
+- **The message leaves GitHub.** Everyone in the chat can read it.
+- **Pictures and recordings are not sent** by these steps.
 
 ## Limits
 

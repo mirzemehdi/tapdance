@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { Tapdance, TapdanceError, describeStep, loadScenario, parseScenario, runScenario, scenarioFromToolCalls, stringifyScenario, validateScenario, type DeviceOperation, type DeviceOperationResult, type LeaseHandle, type StepReport } from "./index.js";
 import { decodePng, encodePng, pngSize } from "./image.js";
+import { renderProofMessage } from "./proof-page.js";
 import { FakeProvider } from "./testing.js";
 
 /** FakeProvider has no device-level operations; this one records them. Still not a device. */
@@ -948,6 +949,78 @@ describe("scenario files (FakeProvider)", () => {
       expect(html).toContain("Skipped");
       const md = await readFile(report.proofMarkdownPath, "utf8");
       expect(md).toContain("[step-01-failure.png](step-01-failure.png)");
+    });
+
+    // MOCKED (FakeProvider): what the file holds, not how a chat on a phone shows it.
+    it("message: every run writes proof-message.txt, plain text with the verdict word on its first line, and names it in the report", async () => {
+      const { t, provider } = await setup();
+      provider.visibleText = ["Invalid email or password"];
+      await t.lease({ platform: "android" });
+      const report = await runScenario(t, validateScenario({ name: "broken", steps: [{ expect_visible: { text: "Nowhere", timeout_ms: 100 } }, { sleep: { ms: 1 } }] }));
+      expect(report.proofMessagePath).toBe(join(report.evidenceDir, "proof-message.txt"));
+      expect(JSON.parse(readFileSync(report.reportPath, "utf8"))).toMatchObject({ proofMessagePath: report.proofMessagePath });
+      const text = await readFile(report.proofMessagePath, "utf8");
+      expect(text).toBe(renderProofMessage(report));
+      const count = (status: string) => report.verdict.criteria.filter((c) => c.status === status).length;
+      const lines = text.trimEnd().split("\n");
+      expect(lines.slice(0, 4)).toEqual(["FAIL", "broken", `${report.device.model} (Android API ${report.device.osVersion})`, `${count("fail")} failed, ${count("unsure")} unsure, ${count("pass")} passed`]);
+      expect(lines[4]).toMatch(/^Failed: Step 1\. .*Nowhere/);
+      expect(lines[5]).toBe("Not decided: Step 2. sleep 1 ms: Not run: an earlier step failed");
+      expect((await t.artifacts.list(t.sessionId)).some((a) => a.path === report.proofMessagePath)).toBe(true);
+      // Nothing failed and something could not be decided (no app named, no checkpoint): UNSURE.
+      const unsure = await runScenario(t, validateScenario({ name: "no app", steps: [{ sleep: { ms: 1 } }] }));
+      expect(unsure.verdict.status).toBe("unsure");
+      const unsureLines = (await readFile(unsure.proofMessagePath, "utf8")).split("\n");
+      expect(unsureLines[0]).toBe("UNSURE");
+      expect(unsureLines[4]).toMatch(/^Not decided: /);
+    });
+
+    it("message: the Markdown characters it names are removed, secrets are taken out before the cut, and it stays under 700 characters with twenty failed criteria", async () => {
+      const { first } = await baselineRun();
+      const passed = renderProofMessage(first);
+      expect(passed.split("\n")[0]).toBe("PASS");
+      expect(passed).not.toMatch(/Failed:|Not decided:|more/);
+      // A run outside a git checkout: no commit line.
+      const noGit = renderProofMessage({ ...first, environment: { tapdance: first.environment.tapdance, node: first.environment.node, host: first.environment.host } });
+      expect(noGit).not.toMatch(/^git /m);
+      expect(noGit.trimEnd().split("\n").at(-1)).toMatch(/^0 failed, 0 unsure, \d+ passed$/);
+      // A fake token, built from parts so no secret scanner flags this file.
+      const secret = ["slk", "d2FybS1wb29sLWFnZW50"].join("_");
+      const failed = (name: string, reason: string) => ({ kind: "step" as const, name, status: "fail" as const, reason });
+      // The first criterion's token starts four characters before the cut: a cut before the redaction would leave its start.
+      const lead = "Failed: Step 1. tap: USAGE: ";
+      const pad = `${"x".repeat(124 - lead.length)} `;
+      const many: typeof first = {
+        ...first,
+        scenario: `# *Sign* in \`now\` | ~~old~~ [docs](https://example.test/x) ${"x".repeat(300)}`,
+        // The cut falls inside the emoji: no half of it stays.
+        device: { ...first.device, model: `${"P".repeat(58)}\u{1F600} phone` },
+        environment: { ...first.environment, git: { commit: "a".repeat(40), branch: "b".repeat(200) } },
+        verdict: {
+          status: "fail",
+          criteria: [
+            failed("1. tap", `USAGE: ${pad}${secret} was refused`),
+            // A name that ends in a word a secret is named by does not take the start of the reason with it.
+            failed('2. expect_visible text "Password"', 'ASSERTION_FAILED: "Password" is not on screen (waited 100 ms)'),
+            ...Array.from({ length: 18 }, (_, i) => failed(`${i + 3}. tap **Sign in** | \`go\``, `USAGE: the token ${secret}\nwas refused ${"again ".repeat(80)}`)),
+          ],
+        },
+      };
+      const text = renderProofMessage(many);
+      const lines = text.trimEnd().split("\n");
+      expect(text.length).toBeLessThan(700);
+      expect(lines[0]).toBe("FAIL");
+      expect(text).not.toMatch(/[#*`|~]|\]\(/);
+      expect(text).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+      expect(lines[2]).toBe(`${"P".repeat(58)}…`);
+      expect(text).not.toContain("slk_");
+      expect(lines[4]).toBe(`${lead}${pad}[RED…`);
+      expect(lines[5]).toBe('Failed: Step 2. expect_visible text "Password": ASSERTION_FAILED: "Password" is not on screen (waited 100 ms)');
+      expect(lines[6]).toContain("Step 3. tap Sign in go: USAGE: the token [REDACTED] was refused");
+      expect(lines[3]).toBe("20 failed, 0 unsure, 0 passed");
+      expect(text.match(/^Failed: /gm)?.length).toBe(3);
+      expect(lines[7]).toBe("and 17 more failed or not decided");
+      expect(lines.at(-1)).toMatch(/^git a{12} \(b+…$/);
     });
   });
 

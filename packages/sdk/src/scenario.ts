@@ -23,7 +23,7 @@ import { auditScreen } from "./audit.js";
 import { buildVerdict, compareCheckpoints, loadBaseline, writePairsSheet, type Verdict } from "./baseline.js";
 import { checksBefore, runChecks, type CheckResult, type CheckpointAudit } from "./checks.js";
 import { renewIfDue } from "./keepalive.js";
-import { proofData, renderProofHtml, renderProofMarkdown } from "./proof-page.js";
+import { proofData, renderProofHtml, renderProofMarkdown, renderProofMessage } from "./proof-page.js";
 import { leaseCommand, type Tapdance } from "./tapdance.js";
 
 /**
@@ -302,6 +302,8 @@ export interface ScenarioReport {
   proofPath: string;
   /** proof.md: the verdict as Markdown for a pull request. */
   proofMarkdownPath: string;
+  /** proof-message.txt: the verdict in a few lines of plain text, to paste or post into a chat. */
+  proofMessagePath: string;
 }
 
 export interface RunScenarioOptions {
@@ -616,7 +618,7 @@ function slug(name: string): string {
 
 /**
  * Replays a scenario on the session's device and writes an evidence folder with report.json,
- * report.md, proof.html and proof.md.
+ * report.md, proof.html, proof.md and proof-message.txt.
  * Leases the scenario's `device` when the session holds none (and releases it at the end
  * unless `keepLease`). Steps run in order; a failed step gets a screenshot and the UI tree, and stops
  * the run unless it (or the options) say continue_on_failure. Problems before the first step (no
@@ -791,17 +793,20 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
     summaryPath: join(dir, "report.md"),
     proofPath: join(dir, "proof.html"),
     proofMarkdownPath: join(dir, "proof.md"),
+    proofMessagePath: join(dir, "proof-message.txt"),
   } satisfies ScenarioReport);
 
   await writeFile(report.reportPath, `${JSON.stringify(report, null, 2)}\n`);
   await writeFile(report.summaryPath, renderScenarioMarkdown(report));
   await writeFile(report.proofPath, renderProofHtml(await proofData(report, baseline)));
   await writeFile(report.proofMarkdownPath, renderProofMarkdown(report));
+  await writeFile(report.proofMessagePath, renderProofMessage(report));
   const base = { kind: "other" as const, sessionId: tapdance.sessionId, leaseId: h.leaseId };
   await tapdance.artifacts.record({ ...base, path: report.reportPath, note: `scenario "${scenario.name}" ${report.status.toUpperCase()}: report.json` });
   await tapdance.artifacts.record({ ...base, path: report.summaryPath, note: `scenario "${scenario.name}" ${report.status.toUpperCase()}: report.md` });
   await tapdance.artifacts.record({ ...base, path: report.proofPath, note: `scenario "${scenario.name}" ${report.verdict.status.toUpperCase()}: proof.html` });
   await tapdance.artifacts.record({ ...base, path: report.proofMarkdownPath, note: `scenario "${scenario.name}" ${report.verdict.status.toUpperCase()}: proof.md` });
+  await tapdance.artifacts.record({ ...base, path: report.proofMessagePath, note: `scenario "${scenario.name}" ${report.verdict.status.toUpperCase()}: proof-message.txt` });
   if (report.pairs) await tapdance.artifacts.record({ ...base, path: report.pairs.path, note: `scenario "${scenario.name}": proof-pairs.png, before and after of ${report.pairs.rows.length} checkpoint(s)` });
   for (const c of compared.filter((x) => /-diff\.(png|json)$/.test(x.files?.at(-1) ?? ""))) await tapdance.artifacts.record({ ...base, path: c.files!.at(-1)!, note: `differences from the baseline at checkpoint: ${c.name}` });
   return report;
