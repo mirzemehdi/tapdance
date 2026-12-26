@@ -4,7 +4,7 @@ import { dirname, isAbsolute, relative, resolve } from "node:path";
 import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { DEVICE_SETTINGS, TOOL_REGISTRY, TapdanceError, downscalePng, loadScenario, runMatrix, runScenario, validateScenario, parseTarget, redactObject, toTapdanceError, toolStatus, withInstallHintFor, type ArtifactRef, type DeviceSettingName, type ElementTarget, type IntentSpec, type Tapdance } from "@tapdance/sdk";
+import { DEVICE_SETTINGS, MATRIX_VARIANT_NAMES, TOOL_REGISTRY, TapdanceError, downscalePng, loadScenario, runMatrix, runScenario, validateScenario, parseTarget, redactObject, toTapdanceError, toolStatus, withInstallHintFor, type ArtifactRef, type DeviceSettingName, type ElementTarget, type IntentSpec, type Tapdance } from "@tapdance/sdk";
 
 /**
  * Tool definitions, kept apart from transport so tests can check every schema and handler without
@@ -617,13 +617,19 @@ export const TOOLS: ToolDefinition[] = [
     name: "run_screen_matrix",
     title: "Run a screen matrix",
     description:
-      "Run a scenario once per variant on this session's device and put the last screens side by side: light and dark, each at the default and the largest text size (four runs, in that order). Give path (a file inside the project) or scenario (the same shape inline), as for run_scenario. Appearance and text size are set before each run's first step and put back at the end: restored says to what, and whether each value was read from the device or assumed. A device the first run leased is released at the end unless keep_lease. Start the scenario with launch_app and relaunch: true, since a running app can keep its old text size; the scenario's app is installed once per variant. The answer names matrix.png (the four screens in one picture: rows light and dark, columns default and largest text), matrix.html (the same as a page for a person, with each variant's verdict and a link to its proof.html) and matrix.json, and variants[] with each run's folder, verdict, last screen and full UI tree. status is fail when a variant's run failed and unsure when none failed and one is unsure. When a later run cannot start or the device is lost, the matrix stops there: status is fail, error names the variant and the reason, and the files hold the variants finished before it. flags lists texts to look at: a text whose height did not grow at the largest text size (it may be cut off, or it does not follow the text size), or that reaches outside its parent. A flag is a note and never changes status; it can be wrong for a text whose box keeps its height with room to spare (a toolbar or tab label, a minimum height), and a one-line text that ends in an ellipsis is not caught. out writes the matrix to a folder you name.",
+      "Run a scenario once per variant on this session's device and put the last screens side by side: light and dark, each at the default and the largest text size (four runs, in that order), or the variants you name in variants, in your order. landscape and reduced-motion (Android only: animations off) are light at the default text size with that one setting more; when one is named, the other variants run with the orientation and the animations the device had, both are put back too, and a landscape variant whose last screen stayed portrait has a note. Give path (a file inside the project) or scenario (the same shape inline), as for run_scenario. Appearance and text size are set before each run's first step and put back at the end: restored says to what, and whether each value was read from the device or assumed. A device the first run leased is released at the end unless keep_lease. Start the scenario with launch_app and relaunch: true, since a running app can keep its old text size; the scenario's app is installed once per variant. The answer names matrix.png (the last screens in one picture, two to a row: with the four default variants, rows light and dark, columns default and largest text), matrix.html (the same as a page for a person, with each variant's verdict and a link to its proof.html) and matrix.json, and variants[] with each run's folder, verdict, last screen and full UI tree. status is fail when a variant's run failed and unsure when none failed and one is unsure. When a later run cannot start or the device is lost, the matrix stops there: status is fail, error names the variant and the reason, and the files hold the variants finished before it. flags lists texts to look at: a text whose height did not grow at the largest text size (it may be cut off, or it does not follow the text size), or that reaches outside its parent. A flag is a note and never changes status; it can be wrong for a text whose box keeps its height with room to spare (a toolbar or tab label, a minimum height), and a one-line text that ends in an ellipsis is not caught. out writes the matrix to a folder you name.",
     input: z
       .object({
         path: z.string().min(1).max(4096).optional().describe("Scenario file (.yaml, .yml or .json) inside the project directory."),
         scenario: z.record(z.string(), z.unknown()).optional().describe('The scenario inline, in the file\'s shape: { name, device?, app?, steps: [{ tap: { text: "Sign in" } }, ...] }.'),
         keep_lease: z.boolean().optional().describe("Keep a device the scenario leased instead of releasing it at the end."),
         out: z.string().min(1).max(4096).optional().describe("Folder inside the project directory for the matrix; default: the session's artifacts."),
+        variants: z
+          .array(z.enum(MATRIX_VARIANT_NAMES as [string, ...string[]]))
+          .min(1)
+          .max(MATRIX_VARIANT_NAMES.length)
+          .optional()
+          .describe("The variants to run, each once, in this order; default: light-default, light-largest, dark-default, dark-largest."),
       })
       .strict(),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
@@ -638,6 +644,7 @@ export const TOOLS: ToolDefinition[] = [
         resolvePath: (p) => confinePath(resolve(baseDir, p)),
         ...(a["keep_lease"] ? { keepLease: true } : {}),
         ...(a["out"] !== undefined ? { artifactsDir: confinePath(a["out"] as string) } : {}),
+        ...(a["variants"] ? { variants: a["variants"] as string[] } : {}),
       });
       return json(report);
     },

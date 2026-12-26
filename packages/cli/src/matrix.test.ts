@@ -103,6 +103,20 @@ describe("tapdance matrix (MOCKED provider)", () => {
     await t.close();
   });
 
+  it("--variants runs the named variants in that order and says what else was put back; a name that is no variant is a usage error", async () => {
+    const { t, cwd, file } = await setup([{ checkpoint: { name: "home" } }]);
+    const out = join(cwd, "matrix");
+    const r = await matrix(t, false, [file, "--out", out, "--variants", "light-default, landscape, reduced-motion"]);
+    expect(r.stderr).toContain('Running "x" as a screen matrix (3 variants)');
+    expect(r.stdout).toContain("landscape PASS");
+    expect(r.stdout).not.toContain("dark-default");
+    // This provider answers neither the orientation nor the animations, so portrait and on are assumed.
+    expect(r.stdout).toContain("text size large (read), appearance light (assumed), orientation portrait (assumed), animations on (assumed)");
+    expect((JSON.parse(readFileSync(join(out, "matrix.json"), "utf8")) as { variants: Array<{ name: string }> }).variants.map((v) => v.name)).toEqual(["light-default", "landscape", "reduced-motion"]);
+    await expect(matrix(t, false, [file, "--variants", "sideways"])).rejects.toMatchObject({ code: "USAGE" });
+    await t.close();
+  });
+
   it("a matrix that stops in a later variant prints where and why, and exits 12", async () => {
     const { t, provider, cwd, file } = await setup([{ checkpoint: { name: "home" } }]);
     // The fifth change is the third run's first.

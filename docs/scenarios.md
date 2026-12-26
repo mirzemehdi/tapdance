@@ -551,7 +551,7 @@ that had just booted failed its fault-log check once, through a time-out line of
 keyboard; in releases after 0.13.0 that line is left out
 ([the checks](#checks-every-run-makes)). The matrix is in release 0.13.0 and later.
 
-The variants are fixed, four runs in this order:
+With no `--variants`, four runs in this order:
 
 | Variant | Appearance | Text size |
 | --- | --- | --- |
@@ -559,6 +559,46 @@ The variants are fixed, four runs in this order:
 | `light-largest` | light | `extra-extra-extra-large`, the largest of the standard range |
 | `dark-default` | dark | `large` |
 | `dark-largest` | dark | `extra-extra-extra-large` |
+
+**Variants by name.** `--variants <names>` (SDK `variants`, MCP `variants`) runs the variants you
+name, each once, in your order:
+
+```bash
+tapdance matrix examples/android-demo/signin.scenario.yaml --variants light-default,landscape,reduced-motion
+```
+
+The names are the four above and two more. Each of the two is light at the default text size with
+one more setting:
+
+| Variant | The one more setting | Devices |
+| --- | --- | --- |
+| `landscape` | the orientation `landscape` | Android, iOS |
+| `reduced-motion` | animations `off`: by the code, Android's three animation scales set to 0 | Android |
+
+`landscape` and `reduced-motion` are unit-tested with a fake provider only: neither has run on a
+device ([STATUS](../STATUS.md) Y-27), and they are in no release yet. What is said below about
+the device is read from the code.
+
+- A name that is no variant, a name given twice, and `reduced-motion` on iOS (the simulator has no
+  switch for animations) are refused before a device is leased.
+- The orientation and the animations are touched only when `landscape` or `reduced-motion` is among
+  the variants. The other variants then run with what the device had before the first change:
+  the orientation as the screen's shape says it, and on Android the animations as the emulator's
+  shell answers them (`settings get global animator_duration_scale`; through a worker guard that
+  read needs `allow.deviceShell`). `portrait` and `on` are assumed when the device does not answer.
+- The animations are read from one of Android's three animation scales, the animator duration: any
+  value but 0 counts as `on`, and all three are set to 1 or to 0. A device with other scales (half
+  speed, or only one scale at 0) is therefore not left as it was.
+- A `landscape` variant whose last screen is still higher than wide has a `note`: "The last screen
+  is portrait: the app did not turn." A note never changes `status`.
+- Not known from a device: what happens when the screen in front cannot turn. On Android the
+  device may refuse the turn (`DEVICE_ERROR`) while the Home Screen or an app locked to one
+  orientation is in front. The Home Screen is in front before the first run on a device just
+  leased; after that, the app of the run before is. A refusal in the first run is an error of the
+  command; in a later run the matrix stops there.
+- `landscape` is `landscape-left`. A device that was in landscape before the matrix is put back to
+  `landscape-left`, whichever way it was turned. On Android, setting an orientation also turns
+  auto-rotate off, and the matrix does not turn it on again.
 
 The device is leased once (or the one the session holds is used) and kept between the runs.
 Appearance and text size are set before each run's first step. Each run is a normal run folder
@@ -568,20 +608,22 @@ screen (`matrix-screen.png`, `matrix-tree.json` in the variant's folder), so the
 checkpoint for the matrix. The matrix folder is the one `--out` names, else
 `<artifacts>/<session>/runs/<time>-<name>-matrix/`. It holds:
 
-- `matrix.png`: the four last screens in one picture, rows light and dark, columns the default and
-  the largest text size. A screenshot that cannot be read leaves its place empty.
+- `matrix.png`: the last screens in one picture, two to a row in the order the variants ran. With
+  the four default variants: rows light and dark, columns the default and the largest text size. A
+  screenshot that cannot be read leaves its place empty.
 - `matrix.html`: the same as one page to open in a browser, with the status, each variant's verdict
   and a link to its `proof.html`, the texts that may be clipped, and what the settings were put back
   to. The screenshots are inside the file and it loads nothing from a network.
 - `matrix.json`: the scenario's name, the device, `status`, `variants` (name, appearance, text size,
-  the run's status and verdict, its folder, the screenshot and the tree), `flags`, `restored` and the
-  paths of the three files.
+  `orientation` or `animations` on the variant that sets one, the run's status and verdict, its
+  folder, the screenshot and the tree, a `note` when there is one), `flags`, `restored` and the paths
+  of the three files.
 
 `status` is `fail` when a variant's run failed, `unsure` when none failed and one is unsure, else
 `pass`. `tapdance matrix` exits with 12 on `fail`, as `tapdance run` does.
 
-**A matrix that stops early.** The four runs are only comparable on one device. When the second,
-third or fourth run cannot start (an error before its first step, such as a setting the device
+**A matrix that stops early.** The runs are only comparable on one device. When a run after the
+first cannot start (an error before its first step, such as a setting the device
 refuses), or holds another lease than the first (the device was lost and the run leased a new one),
 the matrix stops there, before a setting is changed or a step is made on the new device. It still
 writes the three files, from the variants finished before that one,
@@ -596,7 +638,8 @@ command, as with `tapdance run`: nothing is written.
 is read from the full UI trees, by two rules:
 
 - a text whose rectangle is no higher at the largest text size than at the default one, in the same
-  appearance. The two are matched by their id, else by a label that only one text has on both
+  appearance. It needs both variants of that appearance among the ones that ran; `landscape` and
+  `reduced-motion` are never one of the two. The two are matched by their id, else by a label that only one text has on both
   screens. The reason reads "Its height did not grow at the largest text size: it may be cut off, or
   it does not follow the text size." The note covers both cases: a text with a fixed font size is
   flagged on purpose;
@@ -627,6 +670,9 @@ iOS the appearance cannot be read, so it is set to `light`. `restored` says for 
 it was set to, whether that value was `read` or `assumed`, and whether the device took it (`done`).
 On Android the text size that is read is the nearest category, so a custom font scale is put back to
 that category, and a device in automatic night mode is put back to `light`.
+When a variant changed the orientation or the animations, they are put back the same way, to what
+was read before the first change (`portrait` or `landscape`, `on` or `off`), else to `portrait` and
+`on`; `restored` then also has `orientation` or `animations`.
 Then a device the first run leased is released, unless `--keep-lease`.
 
 Two things to know when you write the scenario:
@@ -657,8 +703,9 @@ console.log(report.verdict.status, report.proofPath);
 `--baseline` names). `beforeSteps` is called once the session holds the device and before the first
 step, with `{ leased }` (whether this run leased it); what it throws stops the run there, and a
 device this run leased stays leased.
-`runMatrix(tapdance, scenario, { artifactsDir, keepLease, onVariant })` runs
-[a screen matrix](#a-screen-matrix) and returns what `matrix.json` holds.
+`runMatrix(tapdance, scenario, { artifactsDir, keepLease, onVariant, variants })` runs
+[a screen matrix](#a-screen-matrix) and returns what `matrix.json` holds; `MATRIX_VARIANT_NAMES`
+lists the names `variants` takes.
 
 `parseScenario(text, { filename })` and `validateScenario(object)` check a scenario without running
 it. `scenarioFromToolCalls(calls)` turns a list of MCP tool calls (`{ tool, arguments, isError? }`) into

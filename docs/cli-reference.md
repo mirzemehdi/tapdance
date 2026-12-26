@@ -652,11 +652,18 @@ start (3 when there is no device and nothing to lease).
 ### `matrix`
 
 ```text
-tapdance matrix <file> [--keep-lease] [--out <folder>]
+tapdance matrix <file> [--keep-lease] [--out <folder>] [--variants <names>]
 ```
 
 Runs a scenario file once per variant on one device: light and dark, each at the default text size
 (`large`) and the largest of the standard range (`extra-extra-extra-large`), four runs in that order.
+`--variants <names>` runs the variants named, separated by commas, each once and in that order:
+`light-default`, `light-largest`, `dark-default`, `dark-largest`, `landscape` and `reduced-motion`
+(Android only: animations off). The last two are light at the default text size with that one
+setting more, and are unit-tested only: neither has run on a device. When one of them is named, the
+other variants run with the orientation and the animations the device had, and both are put back at
+the end. A name that is no variant, a name given twice and `reduced-motion` on iOS are refused
+before a device is leased.
 It prints one line per variant (its verdict and the path of its `proof.html`), the texts that may be
 clipped, the error when the matrix stopped early, then PASS, FAIL or UNSURE, what appearance and
 text size were put back to, and the paths of `matrix.html` and `matrix.png`. The matrix folder
@@ -2485,20 +2492,28 @@ Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main
 ```text
 Usage: tapdance matrix [options] <file>
 
-Run a scenario file once per variant (light and dark, each at the default and
-the largest text size) on one device and put the last screens side by side
+Run a scenario file once per variant (by default light and dark, each at the
+default and the largest text size) on one device and put the last screens side
+by side
 
 Options:
-  --keep-lease    keep a device the scenario leased instead of releasing it at
-                  the end
-  --out <folder>  write the matrix to this folder instead of the session's
-                  artifacts
-  -h, --help      display help for command
+  --keep-lease        keep a device the scenario leased instead of releasing it
+                      at the end
+  --out <folder>      write the matrix to this folder instead of the session's
+                      artifacts
+  --variants <names>  the variants to run, separated by commas, in the order
+                      given; the names: light-default, light-largest,
+                      dark-default, dark-largest, landscape, reduced-motion
+                      (default: the first 4)
+  -h, --help          display help for command
 
-Writes matrix.png (the four last screens), matrix.html (the same as a page, with each run's verdict
+Writes matrix.png (the last screens), matrix.html (the same as a page, with each run's verdict
 and the texts that may be clipped) and matrix.json, and a run folder per variant. Appearance and text
 size are put back at the end. The scenario should start with a fresh launch of the app
 (launch_app with relaunch: true): a running app can keep its old text size.
+landscape and reduced-motion (Android only: animations off) are light at the default text size with
+that one setting more. When one is named, the other variants run with the orientation and the
+animations the device had, and both are put back at the end.
 The scenario format: tapdance run --help
 ```
 

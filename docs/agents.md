@@ -287,7 +287,9 @@ and each checkpoint's screenshot. Notes for the agent:
   with an earlier one.
 - For the same flow in light and dark and at the largest text size, `tapdance matrix <file>` (MCP:
   `run_screen_matrix`) runs it four times and writes `matrix.html` with the four last screens side by
-  side: see [a screen matrix](scenarios.md#a-screen-matrix). Its "may be clipped" list is a note to
+  side: see [a screen matrix](scenarios.md#a-screen-matrix). `--variants` (MCP: `variants`) names
+  the variants to run and adds `landscape` and, on Android, `reduced-motion`; these two are
+  unit-tested only. Its "may be clipped" list is a note to
   look at and can be wrong. Run with the CLI on an Android 14 emulator
   ([evidence](testing/evidence/2026-12-26-screen-matrix-android.md)) and on an iOS 26.5 simulator
   ([evidence](testing/evidence/2026-12-26-screen-matrix-ios.md)).
