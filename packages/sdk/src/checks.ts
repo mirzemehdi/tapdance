@@ -51,7 +51,7 @@ const LOG_LINES = 500;
 const REPORT_WAIT_MS = 15_000;
 /** A provider's own remark at the end of a log, not a line of the log. */
 const NOTE = /^Note: /;
-/** Fault lines Apple's UIKit writes in the app's process when the simulator is slow, not the app: the keyboard's time-out, seen on an iOS simulator that had just booted (2026-12-27). */
+/** Fault lines Apple's UIKit writes in the app's process, not the app: the keyboard's time-out, seen on an iOS simulator that had just booted (2026-12-27). */
 const SYSTEM_LINES: RegExp[] = [/\] \[com\.apple\.UIKit:KeyboardTaskQueue\] .*Keyboard queue task timeout/];
 
 async function crashReports(t: Tapdance, appId?: string): Promise<CrashReport[]> {

@@ -24,8 +24,8 @@ file means the code exists, not that it has been tested on every platform.
 ### Fixed
 
 - A scenario run on an iOS simulator that had just booted failed its `fault_logs` check with every
-  step passing, through one line that UIKit's keyboard writes in the app's process when the
-  simulator is slow (`[com.apple.UIKit:KeyboardTaskQueue]`, "Keyboard queue task timeout
+  step passing, through one line that UIKit's keyboard wrote in the app's process
+  (`[com.apple.UIKit:KeyboardTaskQueue]`, "Keyboard queue task timeout
   detected"). That line no longer counts; the check's summary says how many such lines were left
   out, and they stay in `checks-fault-logs.txt`. Other fault lines of Apple's frameworks count as
   before, and `tapdance logs --level fault` still shows the line. Unit-tested with the line of that
