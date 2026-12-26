@@ -10,6 +10,21 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Added
+
+- Every scenario run also writes `proof-message.txt` beside `proof.md`: the verdict in a few lines of
+  plain text, made to paste or post into a chat on a phone. Its first line is the verdict word; then
+  the scenario's name, the device, how many criteria failed, are unsure and passed, the first three
+  failed or undecided criteria and the git commit when one is known. It stays under 700 characters.
+  From the report's texts the characters `#`, `*`, the backtick, `|` and `~` are removed and a
+  link's `](` is split; underscores of step names, bare URLs and an `@name` stay, so it is to be
+  sent as plain text, with no Markdown parse mode. `report.json` has `proofMessagePath`, and the MCP
+  server's instructions say what to send to a chat: this text, with `proof-pairs.png` and the
+  recording when the run has them. Tapdance sends nothing itself and holds no bot token; the
+  [guide](docs/guides/pull-request-proof.md#the-verdict-in-a-chat) has a workflow step that posts
+  the text to Telegram or Slack, as text that was not run. Unit-tested with a fake provider; not yet
+  written by a run on a real emulator or simulator.
+
 ### Fixed
 
 - `actions/command`: a comment `/tapdance verify` started a second proof run, which the pull

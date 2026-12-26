@@ -149,7 +149,10 @@ describe("MCP tool surface", () => {
     }
     // A page sent alone does not play its recording, and a wait_for step needs no expect_visible after it.
     expect(SERVER_INSTRUCTIONS).toContain("send that file with it");
+    // What goes to a chat: the text, and the picture and the recording of a run that has them.
+    expect(SERVER_INSTRUCTIONS).toContain("send proof-message.txt (proofMessagePath) as plain text, with proof-pairs.png and the recording when the run has them");
     expect(TOOLS.find((t) => t.name === "run_scenario")!.description).toContain("A wait_for step whose text does not appear in time fails");
+    expect(TOOLS.find((t) => t.name === "run_scenario")!.description).toContain("proofMessagePath is proof-message.txt");
   });
 });
 

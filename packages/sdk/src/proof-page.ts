@@ -1,12 +1,14 @@
 import { access, readFile } from "node:fs/promises";
 import { basename } from "node:path";
+import { redactSecrets } from "@tapdance/core";
 import type { Baseline, Criterion, VerdictStatus } from "./baseline.js";
 import { downscalePng } from "./image.js";
 import type { ScenarioReport, StepReport } from "./scenario.js";
 
 /**
  * The proof of a scenario run, written beside its report: `proof.html`, one page a person opens from
- * disk, and `proof.md`, the same verdict as Markdown for a pull request. The page holds the
+ * disk, `proof.md`, the same verdict as Markdown for a pull request, and `proof-message.txt`, the
+ * verdict in a few lines of plain text for a chat. The page holds the
  * checkpoints' screenshots inside it (scaled down) and plays the recording from the file beside it;
  * it loads nothing from a network and points at nothing outside its folder.
  */
@@ -198,6 +200,37 @@ export function renderProofMarkdown(report: ScenarioReport): string {
   lines.push("", `The run's folder: [proof.html](proof.html) · [report.json](report.json) · [report.md](report.md)${report.pairs ? " · [proof-pairs.png](proof-pairs.png)" : ""}${recordings.length ? ` · ${recordings.join(" · ")}` : ""}`);
   lines.push("", "Replayed by Tapdance from a scenario file. A replay repeats the steps; it does not restore app data, accounts, network, location or time.", "");
   return lines.join("\n");
+}
+
+/**
+ * proof-message.txt: the verdict in a few lines of plain text, to paste or post into a chat on a
+ * phone. A text from the report has its secrets taken out before it is cut and stays on one line.
+ * The characters # * ` | ~ are removed from it and a link's `](` is split; underscores (step names
+ * such as expect_visible), bare URLs and @names stay, so the file is to be sent as plain text, with
+ * no Markdown parse mode. Every part has a largest length, and together they stay under 700
+ * characters.
+ */
+export function renderProofMessage(report: ScenarioReport): string {
+  // Each text is redacted by itself: a criterion's name that ends in "Password" must not make its reason look like that password.
+  const plain = (max: number, ...texts: string[]) => {
+    const t = texts.map(redactSecrets).join("").replace(/[#*`|~]/g, "").replace(/\]\(/g, "] (").replace(/\s+/g, " ").trim();
+    // A cut inside an emoji leaves no half of it.
+    return t.length > max ? `${t.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…` : t;
+  };
+  const n = counts(report);
+  const git = gitLine(report);
+  const notPassed = report.verdict.criteria.filter((c) => c.status === "fail").concat(report.verdict.criteria.filter((c) => c.status === "unsure"));
+  const shown = notPassed.slice(0, 3);
+  const lines = [
+    WORD[report.verdict.status],
+    plain(80, report.scenario),
+    plain(60, `${report.device.model} (${osName(report)} ${report.device.osVersion})`),
+    `${n.failed} failed, ${n.unsure} unsure, ${n.passed} passed`,
+    ...shown.map((c) => plain(130, `${c.status === "fail" ? "Failed" : "Not decided"}: ${criterionTitle(c)}`, `: ${c.reason}`)),
+    ...(notPassed.length > shown.length ? [`and ${notPassed.length - shown.length} more failed or not decided`] : []),
+    ...(git ? [plain(60, git)] : []),
+  ];
+  return `${lines.join("\n")}\n`;
 }
 
 // ------------------------------------------------------------------ the page

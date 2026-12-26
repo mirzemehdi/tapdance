@@ -285,6 +285,12 @@ and each checkpoint's screenshot. Notes for the agent:
   or the whole folder of the run.
 - After a fix, run the same file again. `--baseline <folder>` (MCP: `baseline`) compares the new run
   with an earlier one.
+- What to send to a chat: the text of `proof-message.txt` (the verdict in a few lines,
+  `proofMessagePath` in the report) as plain text, with no Markdown parse mode. With it,
+  `proof-pairs.png` when the run had a baseline, and the recording when the scenario made one. The
+  agent sends them with its own chat tool: Tapdance sends nothing and holds no bot token. The file is
+  unit-tested with a fake provider; it is not yet written by a run on a real emulator or simulator,
+  and not in a release.
 - Over MCP the agent does not start from an empty file. The server keeps the session's successful
   actions as `session.scenario.yaml` in the session's artifacts folder, with refs written as id or
   text where it can, and comments on what will not replay. Typed text is in it as typed, so a

@@ -230,6 +230,7 @@ Each run writes an evidence folder in the session's artifacts folder (`artifacts
 | `report.md` | A short summary: device, app, environment, one table row per step, and the failures. |
 | `proof.html` | The run as one page to open in a browser: the verdict, the checkpoints' screenshots, the recording with its steps, the checks. See [The proof page](#the-proof-page). |
 | `proof.md` | The verdict as Markdown for a pull request. |
+| `proof-message.txt` | The verdict in a few lines of plain text, to paste or post into a chat. See [The proof page](#the-proof-page). |
 | `proof-pairs.png` | Only with `--baseline`: one picture with a row per checkpoint, the baseline's screenshot, this run's and the changed pixels. See [Compare with a baseline run](#compare-with-a-baseline-run). |
 | `step-NN-failure.png` | The screen when step NN failed. |
 | `step-NN-tree.json` | The full UI tree (all elements, not only interactive ones) when step NN failed. |
@@ -274,7 +275,8 @@ Every file is also recorded in the session's artifact manifest, so `tapdance art
   "checks": [ … ],
   "verdict": { "status": "fail", "criteria": [ … ] },
   "evidenceDir": "…", "reportPath": "…/report.json", "summaryPath": "…/report.md",
-  "proofPath": "…/proof.html", "proofMarkdownPath": "…/proof.md"
+  "proofPath": "…/proof.html", "proofMarkdownPath": "…/proof.md",
+  "proofMessagePath": "…/proof-message.txt"
 }
 ```
 
@@ -499,6 +501,33 @@ open runs/after/proof.html          # macOS; any browser opens the file
 tapdance proof comment runs/after --out comment.md
 gh pr comment --body-file comment.md
 ```
+
+`proof-message.txt` is the same verdict as a few lines of plain text, made to paste or post into a
+chat on a phone. Its first line is the verdict word. Then come the scenario's name, the device, how
+many criteria failed, are unsure and passed, the first three failed or undecided criteria with their
+reasons, and the git commit when the run was inside a repository:
+
+```text
+FAIL
+Android demo sign-in
+Pixel 8 (Android API 34)
+1 failed, 1 unsure, 9 passed
+Failed: Step 7. expect_visible text "Welcome, ada@example.com": ASSERTION_FAILED: "Welcome, ada@example.com" is not on screen (wa…
+Not decided: Step 8. take_screenshot "signed in": Not run: an earlier step failed
+git 0123456789ab (main)
+```
+
+It stays under 700 characters: a long name or reason is cut, and each text from the report has its
+secrets taken out first. From those texts the characters `#`, `*`, the backtick, `|` and `~` are
+removed, and a link's `](` is split. Underscores (step names such as `expect_visible`), bare URLs
+and an `@name` stay as they are, so send the file as plain text, with no Markdown parse mode.
+`report.json` names the file as `proofMessagePath`. With `proof-pairs.png` (only a run with a
+baseline has one) and the recording (only when the scenario made one), it is what to send to a chat:
+the text, the picture and the video. Tapdance sends nothing itself and holds no bot token: the agent
+or a workflow step of your own sends them
+([a step for a pull request workflow](guides/pull-request-proof.md#the-verdict-in-a-chat)).
+Unit-tested with a fake provider; not yet written by a run on a real emulator or simulator, and not
+in a release.
 
 Not built: a link that serves the page to someone without the folder, posting the comment for you,
 and pictures or video in the comment.

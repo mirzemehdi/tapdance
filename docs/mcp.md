@@ -206,7 +206,7 @@ first request keeps running, and once the device is granted the new call returns
 | `kill_app` | `app_id` | `{ok, message, data: {method, pidBefore?, pidAfter?}}`: ends the app the way a user does (Home, then `am stop-app` on Android 14+, or a memory trim and `am kill`), keeping alarms and jobs, and checks the process is gone; `ok: false` with `pidAfter` when something keeps it alive. iOS: the simulator's terminate. | blocked |
 | `uninstall_app` | `app_id` | `{ok, message, data: {wasInstalled}}` | blocked |
 | `clear_app_data` | `app_id` | `{ok, message, next}`: the app's data is cleared (first-launch state). On iOS the keychain is shared by every app; add `set_device_setting reset-keychain` for a signed-out start. For a whole clean device, release and lease again: every lease starts wiped. | blocked |
-| `run_scenario` | exactly one of `path` (a .yaml/.yml/.json file inside the project) or `scenario` (inline object); `continue_on_failure?`, `keep_lease?`, `out?`, `baseline?` (folders inside the project) | The scenario report: `{scenario, status, startedAt, durationMs, device, app?, leased, released, leaseMs?, environment, summary, steps: [{index, name, action, status, durationMs, error?, evidence?}], checks, verdict, evidenceDir, reportPath, summaryPath, proofPath, proofMarkdownPath}` (`proofPath` is `proof.html`, the run as one page a person opens in a browser; `proofMarkdownPath` is `proof.md`, the verdict as Markdown for a pull request). A failed step is reported, not raised. Format: [scenarios.md](scenarios.md). The same SDK replay passed on a real iOS simulator and Android emulator through `tapdance run` ([evidence](testing/evidence/2026-11-01-device-state-and-profiles.md)); the MCP tool itself ran on a device for the first time on 2026-12-15, three times in one agent's session on an Android emulator ([evidence](testing/evidence/2026-12-15-telegram-vps-agent-run.md)), and not on iOS. | blocked |
+| `run_scenario` | exactly one of `path` (a .yaml/.yml/.json file inside the project) or `scenario` (inline object); `continue_on_failure?`, `keep_lease?`, `out?`, `baseline?` (folders inside the project) | The scenario report: `{scenario, status, startedAt, durationMs, device, app?, leased, released, leaseMs?, environment, summary, steps: [{index, name, action, status, durationMs, error?, evidence?}], checks, verdict, evidenceDir, reportPath, summaryPath, proofPath, proofMarkdownPath, proofMessagePath}` (`proofPath` is `proof.html`, the run as one page a person opens in a browser; `proofMarkdownPath` is `proof.md`, the verdict as Markdown for a pull request; `proofMessagePath` is `proof-message.txt`, the verdict in a few lines of plain text for a chat, unit-tested with a fake provider only and not in a release). A failed step is reported, not raised. Format: [scenarios.md](scenarios.md). The same SDK replay passed on a real iOS simulator and Android emulator through `tapdance run` ([evidence](testing/evidence/2026-11-01-device-state-and-profiles.md)); the MCP tool itself ran on a device for the first time on 2026-12-15, three times in one agent's session on an Android emulator ([evidence](testing/evidence/2026-12-15-telegram-vps-agent-run.md)), and not on iOS. | blocked |
 
 `app_id` is an Android package or iOS bundle id (`^[A-Za-z][A-Za-z0-9_.-]{0,254}$`).
 
@@ -391,8 +391,9 @@ The server sends these instructions to the client:
 They also say how a session ends in a proof: save the flow as a scenario file in the project (the
 app's id, targets by text or id and not by ref, a `checkpoint` at each screen that matters), call
 `run_scenario` with its path before `release_device` so that it replays on the same device, run it
-again after a fix, and report its verdict and `proofPath`. See
-[a first proof](agents.md#a-first-proof).
+again after a fix, and report its verdict and `proofPath`. For a chat they say what to send: the
+text of `proof-message.txt` as plain text, with `proof-pairs.png` and the recording when the run has
+them. The server sends nothing itself. See [a first proof](agents.md#a-first-proof).
 
 ### The session as a scenario
 
