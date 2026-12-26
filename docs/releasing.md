@@ -45,7 +45,8 @@ Use a scratch `TAPDANCE_HOME` for anything beyond `--help`.
    git push origin v0.1.0
    ```
 
-3. The [release workflow](../.github/workflows/release.yml) runs on macOS: install, typecheck, tests,
+3. The [release workflow](../.github/workflows/release.yml) runs on a GitHub-hosted Linux runner:
+   install, typecheck, tests,
    `docs:check`, pack, a smoke test of the packed package (`--version`, the bundled Simlock, an exit
    code), then `npm publish` with provenance. It refuses a tag that does not match the package version.
 
