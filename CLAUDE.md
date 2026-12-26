@@ -16,7 +16,8 @@ repository, and they apply to Claude Code in full.
 - **Safe to run without asking:** `pnpm build`, `pnpm typecheck`, `pnpm test`, `pnpm docs:cli`,
   `pnpm docs:check`, and `node packages/cli/dist/main.js <command> --help`.
 - **Ask first:** anything that starts the Simlock daemon (`worker install/start/restart`,
-  `gateway setup`) or the worker guard (`worker guard start`), pairs a guard client
+  `gateway setup`, and the commands that look like reads but start a stopped worker: `worker status`,
+  `host status`, `host warm`, `devices install`, anything through `tapdance simlock`) or the worker guard (`worker guard start`), pairs a guard client
   (`worker guard pair`), leases or boots a device, `pnpm test:integration`, and anything that touches
   a real cloud account.
 - **After changing a command or flag,** run `pnpm build` and `pnpm docs:cli`, and update the hand-written

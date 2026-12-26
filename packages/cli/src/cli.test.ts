@@ -11,11 +11,16 @@ import { artifactsText, recordingNote, recordingText } from "./commands-device.j
 const cli = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 const root = fileURLToPath(new URL("../../..", import.meta.url));
 
+// A Simlock home in which no worker can start: Simlock opens <home>/daemon.log before it starts the
+// daemon, and a folder of that name makes that fail. Every command these tests run gets it.
+const noDaemonHome = mkdtempSync(join(tmpdir(), "td-simlock-"));
+mkdirSync(join(noDaemonHome, "daemon.log"));
+
 function tapdance(args: string[], env: Record<string, string> = {}, input?: string) {
   const home = env["TAPDANCE_HOME"] ?? mkdtempSync(join(tmpdir(), "td-cli-"));
   const r = spawnSync(process.execPath, [cli, ...args], {
     cwd: mkdtempSync(join(tmpdir(), "td-cwd-")),
-    env: { PATH: process.env["PATH"] ?? "", TAPDANCE_HOME: home, TAPDANCE_SESSION_ID: "cli-test", ...env },
+    env: { PATH: process.env["PATH"] ?? "", TAPDANCE_HOME: home, TAPDANCE_SESSION_ID: "cli-test", SIMLOCK_HOME: noDaemonHome, ...env },
     encoding: "utf8",
     ...(input !== undefined ? { input } : {}),
   });
@@ -76,6 +81,18 @@ describe("tapdance CLI (built)", () => {
     expect(tapdance(["--json", "device", "lease", "--platform", "windows"]).code).toBe(2);
     expect(tapdance(["ui", "tap"]).code).toBe(2);
     expect(tapdance(["nonsense-command"]).code).toBe(2);
+  });
+
+  // Seen on 2026-12-23: a red run of the test below reached Simlock with a temporary HOME, and Simlock
+  // started a real worker there, on the default port, that outlived the test run by three days.
+  it("a command run by these tests cannot start a Simlock worker, nor read the one on this computer", () => {
+    const r = tapdance(["--json", "worker", "status"]);
+    expect(r.code).not.toBe(0);
+    const error = (JSON.parse(r.stdout) as { error: { code: string; message: string } }).error;
+    expect(error.code).toBe("PROVIDER_UNAVAILABLE");
+    // Simlock stopped where it opens the log, before it starts the daemon.
+    expect(error.message).toContain("EISDIR");
+    expect(readdirSync(noDaemonHome)).toEqual(["daemon.log"]);
   });
 
   // Seen on a GitHub-hosted runner: with no emulator package Simlock's installer answered NO_DRIVER
