@@ -9,7 +9,7 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > pull request with the app broken on purpose got FAIL
 > ([evidence](../testing/evidence/2026-12-22-pull-request-proof-action.md)). The files are also checked
 > as text by unit tests (permissions, pinned actions, the commands and flags they call). The actions
-> are in release 0.9.0 and later; the tag in the example, `v0.11.0`, is the current release.
+> are in release 0.9.0 and later; the tag in the example, `v0.12.0`, is the current release.
 > An emulator inside the runner, with no account: `actions/android-emulator` ran once on a pull
 > request of the same test repository, named by its commit, and the scenario passed on the runner's
 > own emulator and the comment was posted; its steps ran three times before that, written out in a
@@ -26,7 +26,7 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > later.
 > A run asked for by a comment, `/tapdance verify` (`actions/command`): the script is run by unit
 > tests against a fake `gh`, and the two workflow files are checked as text. Not run on GitHub. It is
-> not in release 0.11.1; it comes with the release after it.
+> in release 0.12.0 and later.
 
 ## What you get
 
@@ -118,7 +118,7 @@ jobs:
       # Build the app your scenarios install (their `app.path`) here. For example:
       # - run: ./gradlew assembleDebug
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.11.1
+      - uses: mirzemehdi/tapdance/actions/verify@v0.12.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -135,7 +135,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/comment@v0.11.1
+      - uses: mirzemehdi/tapdance/actions/comment@v0.12.0
 
   # Says why nothing ran for a pull request from a fork.
   fork:
@@ -192,7 +192,7 @@ Off unless you switch it on. With `pictures: true` the comment action writes a s
       pull-requests: write
       contents: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/comment@v0.11.1
+      - uses: mirzemehdi/tapdance/actions/comment@v0.12.0
         with:
           pictures: true
 ```
@@ -310,15 +310,14 @@ jobs:
       # To answer on the pull request.
       pull-requests: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/command@v0.11.1
+      - uses: mirzemehdi/tapdance/actions/command@v0.12.0
         with:
           # The file name of your proof workflow in .github/workflows.
           workflow: tapdance-proof.yml
 ```
 
 The file is in the repository as `examples/workflows/tapdance-command.yml`. The action
-`actions/command` is not in release 0.11.1: it comes with the release after it, and until then the
-tag in this file has no such action.
+`actions/command` is in release 0.12.0 and later.
 
 What the action does with a comment:
 
@@ -355,9 +354,9 @@ Tapdance Cloud account, no machine of yours, and no secret in the job that runs 
 code. Put `actions/android-emulator` before `actions/verify` and remove that step's `env:`:
 
 ```yaml
-      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.11.1
+      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.12.0
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.11.1
+      - uses: mirzemehdi/tapdance/actions/verify@v0.12.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -446,7 +445,7 @@ of every scenario. It is off unless you write it: replace the steps of the `veri
 
       # Build the app of the base commit here.
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.11.1
+      - uses: mirzemehdi/tapdance/actions/verify@v0.12.0
         with:
           baseline-run: true
           scenarios: |
@@ -471,7 +470,7 @@ of every scenario. It is off unless you write it: replace the steps of the `veri
 
       # Build the app of the pull request here, the same way.
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.11.1
+      - uses: mirzemehdi/tapdance/actions/verify@v0.12.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
