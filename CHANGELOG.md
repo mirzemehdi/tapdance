@@ -10,6 +10,21 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Added
+
+- `actions/command` and the workflow `examples/workflows/tapdance-command.yml`: a comment
+  `/tapdance verify` on a pull request starts its proof workflow again, for the commit the branch is
+  at. The command is taken only as the first line of a comment, on an open pull request from a branch
+  of the repository, from someone GitHub says can write to it; a fork is refused. The comment
+  workflow checks nothing out and builds nothing. Unit-tested with a fake `gh`; not yet run on GitHub.
+
+### Changed
+
+- The example workflow `examples/workflows/pull-request-proof.yml` can be started by
+  `workflow_dispatch` with the inputs `pr`, `sha` and `base`, stops such a run when the branch is no longer
+  at that commit, and runs one proof per pull request at a time (`concurrency`). `actions/comment`
+  reads the pull request's number and commit from those inputs when the run was started that way.
+
 ## [0.11.1] - 2026-12-25
 
 ### Fixed

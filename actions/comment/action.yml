@@ -12,11 +12,11 @@ inputs:
     description: The name of the artifact the verify action uploaded.
     default: tapdance-proof
   pull-request:
-    description: The number of the pull request to comment on.
-    default: ${{ github.event.pull_request.number }}
+    description: "The number of the pull request to comment on. Default: the event's pull request, or the input `pr` of a run started by `workflow_dispatch`."
+    default: ${{ github.event.pull_request.number || github.event.inputs.pr }}
   commit:
-    description: The commit the scenarios ran on, shown in the comment.
-    default: ${{ github.event.pull_request.head.sha }}
+    description: "The commit the scenarios ran on, shown in the comment. Default: the pull request's head commit, or the input `sha` of a run started by `workflow_dispatch`."
+    default: ${{ github.event.pull_request.head.sha || github.event.inputs.sha }}
   github-token:
     description: "The workflow's own token, with `pull-requests: write`. With another token the comment is not found again and each run posts a new one."
     default: ${{ github.token }}

@@ -24,7 +24,9 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > copy of the repository ([evidence](../testing/evidence/2026-12-24-pictures-on-pull-request.md)).
 > Not seen: the private repository's comment in a signed-in browser. Both are in release 0.11.0 and
 > later.
-> Not built: a run asked for by a comment.
+> A run asked for by a comment, `/tapdance verify` (`actions/command`): the script is run by unit
+> tests against a fake `gh`, and the two workflow files are checked as text. Not run on GitHub. It is
+> not in release 0.11.1; it comes with the release after it.
 
 ## What you get
 
@@ -68,12 +70,24 @@ name: Tapdance proof
 
 on:
   pull_request:
+  # Started for a pull request by the command workflow, when someone comments `/tapdance verify`.
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The pull request's number
+        required: true
+      sha:
+        description: The commit of the pull request's branch to run
+        required: true
+      base:
+        description: The commit the pull request is compared with
+        required: true
 
 # No job gets a permission it does not name.
 permissions: {}
 
 concurrency:
-  group: tapdance-proof-${{ github.event.pull_request.number }}
+  group: tapdance-proof-${{ github.event.pull_request.number || inputs.pr }}
   cancel-in-progress: true
 
 jobs:
@@ -81,7 +95,7 @@ jobs:
   # It can read the repository and nothing else. Pull requests that get no secrets are skipped:
   # a fork's and Dependabot's.
   verify:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -90,6 +104,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # A run started by a comment was asked for one commit: it stops if the branch has moved on.
+      - if: github.event_name == 'workflow_dispatch'
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$SHA" ]; then
+            echo "::error::The branch is no longer at commit $SHA. Comment /tapdance verify again to run the new commit."
+            exit 1
+          fi
 
       # Build the app your scenarios install (their `app.path`) here. For example:
       # - run: ./gradlew assembleDebug
@@ -115,7 +139,7 @@ jobs:
 
   # Says why nothing ran for a pull request from a fork.
   fork:
-    if: github.event.pull_request.head.repo.full_name != github.repository
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -254,6 +278,76 @@ cannot use your Tapdance Cloud key. On a self-hosted runner there is no such wal
 To get a proof for a fork's change, a maintainer reads the change and pushes its branch to the
 repository. The pull request from that branch runs like any other.
 
+## A run asked for by a comment
+
+A comment `/tapdance verify` on a pull request runs the proof again for the commit the branch is at,
+without a push. It needs a second workflow file, `.github/workflows/tapdance-command.yml`, on the
+default branch:
+
+```yaml
+name: Tapdance command
+
+# A comment `/tapdance verify` on a pull request starts the proof workflow for it.
+# GitHub reads this file from the default branch, and its token can write. So it checks nothing out
+# and builds nothing: it asks GitHub who commented and what the pull request is, and starts the proof
+# workflow by its name.
+on:
+  issue_comment:
+    types: [created]
+
+# No job gets a permission it does not name.
+permissions: {}
+
+jobs:
+  command:
+    # Only a pull request's comment that starts with the command reaches a runner.
+    if: github.event.issue.pull_request && startsWith(github.event.comment.body, '/tapdance')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # To start the proof workflow.
+      actions: write
+      # To answer on the pull request.
+      pull-requests: write
+    steps:
+      - uses: mirzemehdi/tapdance/actions/command@v0.11.1
+        with:
+          # The file name of your proof workflow in .github/workflows.
+          workflow: tapdance-proof.yml
+```
+
+The file is in the repository as `examples/workflows/tapdance-command.yml`. The action
+`actions/command` is not in release 0.11.1: it comes with the release after it, and until then the
+tag in this file has no such action.
+
+What the action does with a comment:
+
+- **The command is the first line and nothing else**: `/tapdance verify`, with nothing before it and
+  only spaces after it. The lines below it are not read. Any other first line that is
+  `/tapdance` alone or starts with `/tapdance` and a space gets one line back that names the command; every other comment gets no
+  answer.
+- **Only someone who can write to the repository.** The action asks GitHub for the commenter's
+  permission and goes on for `write` and `admin`. Everyone else gets one line back and nothing is
+  started.
+- **Only an open pull request from a branch of the repository.** A fork's pull request and a closed
+  one get one line back. A fork's code is not run.
+- **It starts the proof workflow** on the pull request's branch, with the pull request's number,
+  the commit the branch is at and the base commit, and puts a rocket reaction on the comment. The run then goes like one
+  started by a push, and its comment is the same one.
+- **The run is for that commit.** When the branch has moved on before the run checks it out, the run
+  stops at its second step and says so; comment again for the new commit.
+- **It builds the branch itself.** A run started by a push builds GitHub's merge of the branch with
+  its base branch; a run asked for by a comment builds the branch as it is.
+
+The comment workflow builds nothing and checks nothing out, because it runs with a token that can
+write, from a comment anyone can leave. The comment's text reaches the script as an environment
+variable and is only compared with the command; it is never run.
+
+The proof workflow needs its `workflow_dispatch` block, as in [the workflow](#the-workflow), on the
+default branch and on the pull request's branch: GitHub starts the file as it is on that branch. A
+pull request opened before the block was added needs the default branch merged into it first;
+without it the comment gets one line back that says the workflow could not be started.
+
 ## A device inside the runner
 
 For Android, the GitHub-hosted Linux runner of the `verify` job can hold the device itself: no
@@ -347,7 +441,7 @@ of every scenario. It is off unless you write it: replace the steps of the `veri
 ```yaml
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.event.pull_request.base.sha || inputs.base }}
           persist-credentials: false
 
       # Build the app of the base commit here.
@@ -364,6 +458,16 @@ of every scenario. It is off unless you write it: replace the steps of the `veri
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # A run started by a comment was asked for one commit: it stops if the branch has moved on.
+      - if: github.event_name == 'workflow_dispatch'
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$SHA" ]; then
+            echo "::error::The branch is no longer at commit $SHA. Comment /tapdance verify again to run the new commit."
+            exit 1
+          fi
 
       # Build the app of the pull request here, the same way.
 
@@ -382,6 +486,10 @@ running. The second call runs the scenarios again and compares each one with the
 same place in the list, so both calls name the same files in the same order. Its artifact holds the
 base commit's runs too, under `base/`. The second checkout removes what the first build left in the
 workspace (`actions/checkout` cleans it by default), so the app is built again.
+
+In [a run asked for by a comment](#a-run-asked-for-by-a-comment) there is no pull request event: the
+base commit is the one the command read from GitHub (`inputs.base`), and the step after the second
+checkout stops the run when the branch has moved on.
 
 What changes in the comment:
 
@@ -438,6 +546,9 @@ Tapdance Cloud device. The input is in release 0.11.0 and later.
   comment names one run, `01`.
 - **One `verify` job per workflow run.** The legs of a job matrix would share one Tapdance session and
   so one device, and the first to finish would release it. A `container:` job has not been tried.
+- **A comment that starts with `/tapdance` starts a short job**, whoever wrote it: a few seconds on
+  a runner to read it, and one line back when it is not the command or the commenter may not use it.
+  In a public repository anyone signed in to GitHub can leave such a comment.
 - **Android only** on Tapdance Cloud and inside the runner; on your own runner, whatever its devices
   are. An iOS simulator inside a GitHub-hosted macOS runner is not built.
 - **An emulator inside the runner is one device, started from nothing in every job.** The system

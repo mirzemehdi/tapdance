@@ -18,9 +18,11 @@ const read = (path: string) => readFileSync(join(root, path), "utf8");
 const VERIFY = "actions/verify/action.yml";
 const COMMENT = "actions/comment/action.yml";
 const EMULATOR = "actions/android-emulator/action.yml";
+const COMMAND = "actions/command/action.yml";
 const WORKFLOW = "examples/workflows/pull-request-proof.yml";
+const COMMAND_WORKFLOW = "examples/workflows/tapdance-command.yml";
 const GUIDE = "docs/guides/pull-request-proof.md";
-const FILES = [VERIFY, COMMENT, EMULATOR, WORKFLOW];
+const FILES = [VERIFY, COMMENT, EMULATOR, COMMAND, WORKFLOW, COMMAND_WORKFLOW];
 
 interface Step {
   name?: string;
@@ -41,16 +43,44 @@ interface Job {
 }
 
 const action = (path: string) => parse(read(path)) as { inputs: Record<string, { default?: string }>; runs: { using: string; steps: Step[] } };
-const workflow = () => parse(read(WORKFLOW)) as { on: Record<string, unknown>; permissions: Record<string, string>; jobs: Record<string, Job> };
-const steps = (path: string): Step[] => (path === WORKFLOW ? Object.values(workflow().jobs).flatMap((j) => j.steps) : action(path).runs.steps);
+const workflow = (path = WORKFLOW) => parse(read(path)) as { on: Record<string, unknown>; permissions: Record<string, string>; concurrency?: { group: string }; jobs: Record<string, Job> };
+const steps = (path: string): Step[] => (path.startsWith("examples/workflows/") ? Object.values(workflow(path).jobs).flatMap((j) => j.steps) : action(path).runs.steps);
 const version = (JSON.parse(read("packages/cli/package.json")) as { version: string }).version;
 
 describe("the pull request proof workflow and its actions", () => {
-  it("the workflow starts with no permission and runs on pull_request only", () => {
+  it("the workflow starts with no permission and runs on pull_request, or when it is started for a pull request and a commit", () => {
     const w = workflow();
     expect(w.permissions).toEqual({});
-    expect(Object.keys(w.on)).toEqual(["pull_request"]);
+    expect(Object.keys(w.on)).toEqual(["pull_request", "workflow_dispatch"]);
+    // What a comment's command hands over: which pull request, the commit it read, and the commit to compare with.
+    const inputs = (w.on["workflow_dispatch"] as { inputs: Record<string, { required?: boolean }> }).inputs;
+    expect(Object.keys(inputs)).toEqual(["pr", "sha", "base"]);
+    for (const input of Object.values(inputs)) expect(input.required).toBe(true);
     for (const event of ["pull_request_target", "issue_comment", "workflow_run"]) expect(read(WORKFLOW)).not.toContain(event);
+    expect(w.concurrency!.group).toBe("tapdance-proof-${{ github.event.pull_request.number || inputs.pr }}");
+    // A started run has no pull request event: it is not taken for a fork's, and the fork job stays out of it.
+    expect(w.jobs["verify"]!.if).toContain("github.event_name == 'workflow_dispatch' ||");
+    expect(w.jobs["fork"]!.if).toContain("github.event_name == 'pull_request' &&");
+  });
+
+  it("a run started for a commit stops before the build when the branch is no longer at that commit (real git, a repository made for the test)", () => {
+    const job = workflow().jobs["verify"]!;
+    const at = job.steps.findIndex((x) => x.if === "github.event_name == 'workflow_dispatch'");
+    const check = job.steps[at]!;
+    // Right after the checkout, before anything of the pull request is built or run.
+    expect(job.steps[at - 1]!.uses).toMatch(/^actions\/checkout@/);
+    expect(check.env).toEqual({ SHA: "${{ inputs.sha }}" });
+    const repo = mkdtempSync(join(tmpdir(), "td-act-git-"));
+    const git = (...args: string[]) => spawnSync("git", ["-C", repo, "-c", "user.name=test", "-c", "user.email=test@example.com", ...args], { encoding: "utf8" }).stdout.trim();
+    git("init", "-q");
+    git("commit", "-q", "--allow-empty", "-m", "one");
+    const head = git("rev-parse", "HEAD");
+    expect(head).toMatch(/^[0-9a-f]{40}$/);
+    const run = (sha: string) => runStep(`cd "$REPO"\n${check.run!}`, "", { REPO: repo, SHA: sha }, "unused");
+    expect([run(head).code, run(head).stdout]).toEqual([0, ""]);
+    const moved = run("0".repeat(40));
+    expect(moved.code).toBe(1);
+    expect(moved.stdout).toContain("::error::");
   });
 
   it("the job that runs the pull request's code can only read, skips forks and leaves no credentials in the checkout", () => {
@@ -245,12 +275,15 @@ describe("the pull request proof workflow and its actions", () => {
     const block = [...read(GUIDE).matchAll(/```yaml\n([\s\S]*?)```/g)].map((m) => m[1]!).find((b) => b.includes("baseline-run: true"))!;
     const s = parse(block) as Step[];
     const checkout = workflow().jobs["verify"]!.steps.find((x) => x.uses?.startsWith("actions/checkout@"))!.uses;
-    expect(s.map((x) => x.uses)).toEqual([checkout, `mirzemehdi/tapdance/actions/verify@v${version}`, checkout, `mirzemehdi/tapdance/actions/verify@v${version}`]);
-    expect(s[0]!.with).toEqual({ ref: "${{ github.event.pull_request.base.sha }}", "persist-credentials": false });
+    expect(s.map((x) => x.uses)).toEqual([checkout, `mirzemehdi/tapdance/actions/verify@v${version}`, checkout, undefined, `mirzemehdi/tapdance/actions/verify@v${version}`]);
+    // A run started by a comment has no pull request event: the command handed the base commit over.
+    expect(s[0]!.with).toEqual({ ref: "${{ github.event.pull_request.base.sha || inputs.base }}", "persist-credentials": false });
     expect(s[2]!.with).toEqual({ "persist-credentials": false });
-    expect(s[1]!.with).toEqual({ "baseline-run": true, scenarios: s[3]!.with!["scenarios"] });
-    expect(Object.keys(s[3]!.with!)).toEqual(["scenarios"]);
-    expect(s[1]!.env).toEqual(s[3]!.env);
+    // The same check of the commit as in the workflow, after the checkout of the pull request.
+    expect(s[3]).toEqual(workflow().jobs["verify"]!.steps.find((x) => x.if === "github.event_name == 'workflow_dispatch'"));
+    expect(s[1]!.with).toEqual({ "baseline-run": true, scenarios: s[4]!.with!["scenarios"] });
+    expect(Object.keys(s[4]!.with!)).toEqual(["scenarios"]);
+    expect(s[1]!.env).toEqual(s[4]!.env);
   });
 
   it("the emulator action switches KVM on, brings the emulator package before the system image, and starts a worker, not a host (fake tapdance and sdkmanager)", () => {
@@ -565,8 +598,103 @@ describe("the pull request proof workflow and its actions", () => {
     expect(shown(dir, { FAKE_BLOB: "x -f ref=refs/heads/main" })).toEqual({ code: 1, calls: [list, objects[0]] });
   });
 
+  it("the comment action takes the pull request and the commit from the event, or from the inputs of a started run", () => {
+    expect(action(COMMENT).inputs["pull-request"]!.default).toBe("${{ github.event.pull_request.number || github.event.inputs.pr }}");
+    expect(action(COMMENT).inputs["commit"]!.default).toBe("${{ github.event.pull_request.head.sha || github.event.inputs.sha }}");
+  });
+
+  it("the command workflow starts on a new comment, with no permission of its own, and its one job checks nothing out, gets no secret and can only start a workflow and answer", () => {
+    const w = workflow(COMMAND_WORKFLOW);
+    expect(w.permissions).toEqual({});
+    expect(w.on).toEqual({ issue_comment: { types: ["created"] } });
+    expect(Object.keys(w.jobs)).toEqual(["command"]);
+    const job = w.jobs["command"]!;
+    expect(job.permissions).toEqual({ actions: "write", "pull-requests": "write" });
+    expect(job["runs-on"]).toBe("ubuntu-latest");
+    // Only a pull request's comment that starts with the command reaches a runner.
+    expect(job.if).toBe("github.event.issue.pull_request && startsWith(github.event.comment.body, '/tapdance')");
+    expect(job.steps).toEqual([{ uses: `mirzemehdi/tapdance/actions/command@v${version}`, with: { workflow: "tapdance-proof.yml" } }]);
+    // The action is one script: it installs nothing, checks nothing out, and every value of the event reaches it through env.
+    const s = steps(COMMAND);
+    expect(s).toHaveLength(1);
+    expect([s[0]!.uses, s[0]!.shell]).toEqual([undefined, "bash"]);
+    expect(s[0]!.env).toEqual({
+      GH_TOKEN: "${{ inputs.github-token }}",
+      WORKFLOW: "${{ inputs.workflow }}",
+      COMMENT_BODY: "${{ github.event.comment.body }}",
+      COMMENT_ID: "${{ github.event.comment.id }}",
+      COMMENTER: "${{ github.event.comment.user.login }}",
+      ISSUE: "${{ github.event.issue.number }}",
+      IS_PULL_REQUEST: "${{ github.event.issue.pull_request != null }}",
+    });
+    expect(action(COMMAND).inputs["github-token"]!.default).toBe("${{ github.token }}");
+    const text = read(COMMAND_WORKFLOW) + read(COMMAND);
+    for (const word of ["actions/checkout", "secrets.", "pull_request_target", "workflow_run", "npm install", "git "]) expect(text).not.toContain(word);
+  });
+
+  it("the command starts the proof workflow only for `/tapdance verify` on a pull request of this repository by someone who can write to it, on the commit GitHub named; everything else gets one fixed line or nothing (FAKE gh)", () => {
+    const script = steps(COMMAND)[0]!.run!;
+    const sha = "a".repeat(40);
+    const base = "b".repeat(40);
+    // FAKE gh: writes down its arguments and answers with what the test names. It calls nothing.
+    const gh = `#!/bin/bash\necho "$*" >> "$RUNNER_TEMP/gh-calls"\ncase "$*" in\n*collaborators/*) echo "\${FAKE_PERMISSION-write}" ;;\n*pulls/*) printf "%s\\n" "\${FAKE_STATE-open}" "\${FAKE_HEAD_REPO-owner/repo}" "\${FAKE_REF-feature/x}" "\${FAKE_SHA-${sha}}" "\${FAKE_BASE-${base}}" ;;\n*dispatches*) exit "\${FAKE_DISPATCH:-0}" ;;\nesac\n`;
+    const run = (env: Record<string, string> = {}) => {
+      const temp = mkdtempSync(join(tmpdir(), "td-act-cmd-"));
+      const r = runStep(script, gh, { RUNNER_TEMP: temp, GITHUB_REPOSITORY: "owner/repo", WORKFLOW: "tapdance-proof.yml", COMMENT_BODY: "/tapdance verify", COMMENT_ID: "99", COMMENTER: "alice", ISSUE: "7", IS_PULL_REQUEST: "true", ...env }, "gh");
+      const file = join(temp, "gh-calls");
+      return { code: r.code, calls: existsSync(file) ? readFileSync(file, "utf8").trimEnd().split("\n") : [], temp };
+    };
+    const permission = "api repos/owner/repo/collaborators/alice/permission --jq .permission";
+    const pull = "api repos/owner/repo/pulls/7 --jq .state, .head.repo.full_name, .head.ref, .head.sha, .base.sha";
+    const dispatch = `api --silent --method POST repos/owner/repo/actions/workflows/tapdance-proof.yml/dispatches -f ref=feature/x -f inputs[pr]=7 -f inputs[sha]=${sha} -f inputs[base]=${base}`;
+    const seen = "api --silent --method POST repos/owner/repo/issues/comments/99/reactions -f content=rocket";
+    const answer = (line: string) => `api --silent --method POST repos/owner/repo/issues/7/comments -f body=${line}`;
+    const noWrite = answer("Tapdance did not start: `/tapdance verify` needs write access to this repository.");
+    const started = { code: 0, calls: [permission, pull, dispatch, seen] };
+
+    // The command, by someone who can write: the workflow is started on the branch, for the commit GitHub named.
+    expect(run()).toMatchObject(started);
+    expect(run({ FAKE_PERMISSION: "admin" })).toMatchObject(started);
+    // Only the first line counts. What follows it is text: none of it runs, none of it is passed on.
+    const more = run({ COMMENT_BODY: '/tapdance verify\r\n$(touch "$RUNNER_TEMP/ran"); touch "$RUNNER_TEMP/ran" `touch ran`\n-f ref=main' });
+    expect(more).toMatchObject(started);
+    expect(existsSync(join(more.temp, "ran"))).toBe(false);
+    expect(run({ COMMENT_BODY: "/tapdance verify  " })).toMatchObject(started);
+
+    // A comment on an issue, and a comment that only looks like the command: nothing, not even a call.
+    expect(run({ IS_PULL_REQUEST: "false" })).toMatchObject({ code: 0, calls: [] });
+    for (const body of ["/tapdancer verify", " /tapdance verify", "please /tapdance verify", "/tapdanceverify"]) expect([body, run({ COMMENT_BODY: body }).calls]).toEqual([body, []]);
+    // Another word after `/tapdance`: one line that names the command, and nothing started.
+    const unknown = answer("Tapdance knows one command: `/tapdance verify`, alone on the first line of a comment.");
+    for (const body of ["/tapdance", "/tapdance verify now", "/tapdance screenshot home", "/tapdance verify; echo x"]) expect([body, run({ COMMENT_BODY: body })]).toMatchObject([body, { code: 0, calls: [unknown] }]);
+
+    // Someone who can only read, or not even that: refused before the pull request is looked at.
+    for (const level of ["read", "none", ""]) expect([level, run({ FAKE_PERMISSION: level })]).toMatchObject([level, { code: 0, calls: [permission, noWrite] }]);
+    // A name that is no user's login (a bot's, or text shaped like a path) is not put into a call.
+    for (const name of ["dependabot[bot]", "alice/../../actions", "alice --jq .", ""]) expect([name, run({ COMMENTER: name })]).toMatchObject([name, { code: 0, calls: [noWrite] }]);
+    // A fork's pull request (or one whose repository is gone), and a closed one.
+    const fork = answer("Tapdance did not start: this pull request comes from a fork, and a fork's code is not run.");
+    for (const repo of ["mallory/repo", "null"]) expect([repo, run({ FAKE_HEAD_REPO: repo })]).toMatchObject([repo, { code: 0, calls: [permission, pull, fork] }]);
+    expect(run({ FAKE_STATE: "closed" })).toMatchObject({ code: 0, calls: [permission, pull, answer("Tapdance did not start: this pull request is not open.")] });
+    // The branch's workflow file cannot be started (it has no `workflow_dispatch`, or is not there): said, and the job fails.
+    expect(run({ FAKE_DISPATCH: "1" })).toMatchObject({
+      code: 1,
+      calls: [permission, pull, dispatch, answer("Tapdance did not start: the workflow `tapdance-proof.yml` on this pull request's branch could not be started. It needs `workflow_dispatch` with the inputs `pr`, `sha` and `base`.")],
+    });
+
+    // A value that is not what it should be stops the step before it is used in a call.
+    expect(run({ ISSUE: "7 --repo other/repo" })).toMatchObject({ code: 1, calls: [] });
+    expect(run({ COMMENT_ID: "99/../x" })).toMatchObject({ code: 1, calls: [] });
+    expect(run({ WORKFLOW: "../../dispatches -f x" })).toMatchObject({ code: 1, calls: [] });
+    expect(run({ FAKE_SHA: "x -f ref=main" })).toMatchObject({ code: 1, calls: [permission, pull] });
+    expect(run({ FAKE_REF: "" })).toMatchObject({ code: 1, calls: [permission, pull] });
+    expect(run({ FAKE_BASE: "main -f ref=main" })).toMatchObject({ code: 1, calls: [permission, pull] });
+  });
+
   it("the guide holds the workflow file as it is, and the release steps name the files that carry the version", () => {
     expect(read(GUIDE)).toContain(read(WORKFLOW).trimEnd());
+    expect(read(GUIDE)).toContain(read(COMMAND_WORKFLOW).trimEnd());
+    expect(read("docs/releasing.md")).toContain(COMMAND_WORKFLOW);
     expect(read("docs/releasing.md")).toContain(WORKFLOW);
     expect(read("docs/releasing.md")).toContain(GUIDE);
     // The guide's own snippets name the actions at the same release as the workflow file.
