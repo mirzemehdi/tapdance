@@ -528,7 +528,7 @@ the text, the picture and the video. Tapdance sends nothing itself and holds no 
 or a workflow step of your own sends them
 ([a step for a pull request workflow](guides/pull-request-proof.md#the-verdict-in-a-chat)).
 Unit-tested with a fake provider, and written by runs on an Android emulator
-([evidence](testing/evidence/2026-12-26-screen-matrix-android.md#the-message-for-a-chat)); not in a release.
+([evidence](testing/evidence/2026-12-26-screen-matrix-android.md#the-message-for-a-chat)); in release 0.13.0 and later.
 
 Not built: a link that serves the page to someone without the folder, posting the comment for you,
 and pictures or video in the comment.
@@ -543,7 +543,7 @@ tapdance matrix examples/android-demo/signin.scenario.yaml --out runs/android-ma
 variant on one device and puts the last screen of each run side by side. It ran on an Android
 emulator inside a GitHub-hosted runner (Android 14, the Android demo app as it is and with
 `breaks/clipped-label.patch`: [evidence](testing/evidence/2026-12-26-screen-matrix-android.md)). A
-matrix that stops early was not seen there. It was not run on iOS, and it is not in a release.
+matrix that stops early was not seen there. It was not run on iOS. It is in release 0.13.0 and later.
 
 The variants are fixed, four runs in this order:
 

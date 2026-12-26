@@ -50,7 +50,7 @@ jobs:
       # Build the app your scenarios install (their `app.path`) here. For example:
       # - run: ./gradlew assembleDebug
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.12.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.13.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -67,7 +67,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/comment@v0.12.0
+      - uses: mirzemehdi/tapdance/actions/comment@v0.13.0
 
   # Says why nothing ran for a pull request from a fork.
   fork:

@@ -9,7 +9,7 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > pull request with the app broken on purpose got FAIL
 > ([evidence](../testing/evidence/2026-12-22-pull-request-proof-action.md)). The files are also checked
 > as text by unit tests (permissions, pinned actions, the commands and flags they call). The actions
-> are in release 0.9.0 and later; the tag in the example, `v0.12.0`, is the current release.
+> are in release 0.9.0 and later; the tag in the example, `v0.13.0`, is the current release.
 > An emulator inside the runner, with no account: `actions/android-emulator` ran once on a pull
 > request of the same test repository, named by its commit, and the scenario passed on the runner's
 > own emulator and the comment was posted; its steps ran three times before that, written out in a
@@ -30,8 +30,8 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > workflow for the pull request's commit with the workflow's own token, and that run posted the
 > comment ([evidence](../testing/evidence/2026-12-26-pull-request-command.md)). Not seen: a refusal,
 > a commenter who is not the owner, a branch that moved on. It is in release 0.12.0 and later.
-> Starting the push's run again, in place of a second run, is not in release 0.12.0: it comes with
-> the release after it. It is unit-tested with a fake `gh` and ran once on GitHub with the action
+> Starting the push's run again, in place of a second run, is in release 0.13.0 and later, not in
+> 0.12.0. It is unit-tested with a fake `gh` and ran once on GitHub with the action
 > named at a commit: a comment started the push's ended run again and the pull request's checks
 > followed it, and a second comment while it ran got one line back and started nothing
 > ([evidence](../testing/evidence/2026-12-26-pull-request-command.md#later-the-same-day-the-pushs-run-started-again)).
@@ -126,7 +126,7 @@ jobs:
       # Build the app your scenarios install (their `app.path`) here. For example:
       # - run: ./gradlew assembleDebug
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.12.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.13.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -143,7 +143,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/comment@v0.12.0
+      - uses: mirzemehdi/tapdance/actions/comment@v0.13.0
 
   # Says why nothing ran for a pull request from a fork.
   fork:
@@ -200,7 +200,7 @@ Off unless you switch it on. With `pictures: true` the comment action writes a s
       pull-requests: write
       contents: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/comment@v0.12.0
+      - uses: mirzemehdi/tapdance/actions/comment@v0.13.0
         with:
           pictures: true
 ```
@@ -325,7 +325,7 @@ jobs:
       # To answer on the pull request.
       pull-requests: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/command@v0.12.0
+      - uses: mirzemehdi/tapdance/actions/command@v0.13.0
         with:
           # The file name of your proof workflow in .github/workflows.
           workflow: tapdance-proof.yml
@@ -352,7 +352,7 @@ What the action does with a comment:
   run goes on.
 - **With no such run, it starts the proof workflow** on the pull request's branch, with the pull
   request's number, the commit the branch is at and the base commit, and puts a rocket reaction on
-  the comment. Release 0.12.0 always does this. Such a run:
+  the comment. Release 0.12.0 always does this, 0.13.0 and later only with no such run. Such a run:
   - is for that commit: when the branch has moved on before the run checks it out, it stops at its
     second step and says so; comment again for the new commit;
   - builds the branch itself, where a run started by a push builds GitHub's merge of the branch with
@@ -376,9 +376,9 @@ Tapdance Cloud account, no machine of yours, and no secret in the job that runs 
 code. Put `actions/android-emulator` before `actions/verify` and remove that step's `env:`:
 
 ```yaml
-      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.12.0
+      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.13.0
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.12.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.13.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -467,7 +467,7 @@ of every scenario. It is off unless you write it: replace the steps of the `veri
 
       # Build the app of the base commit here.
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.12.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.13.0
         with:
           baseline-run: true
           scenarios: |
@@ -492,7 +492,7 @@ of every scenario. It is off unless you write it: replace the steps of the `veri
 
       # Build the app of the pull request here, the same way.
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.12.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.13.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -537,8 +537,8 @@ Tapdance Cloud device. The input is in release 0.11.0 and later.
 ## The verdict in a chat
 
 > Not run: this section is text only. Neither step below was run on GitHub, and no test reads them.
-> `proof-message.txt` is unit-tested with a fake provider and is not in release 0.12.0: it comes with
-> the release after it, and until then the steps find no file and send nothing.
+> `proof-message.txt` is unit-tested with a fake provider and is in release 0.13.0 and later: with an
+> earlier release the steps find no file and send nothing.
 
 Every run's folder holds `proof-message.txt`: the verdict in a few lines of plain text, under 700
 characters ([scenarios](../scenarios.md#the-proof-page)). Tapdance sends nothing itself and holds no
@@ -646,7 +646,7 @@ Builder does not take `text`.
 - **With release 0.12.0, a run asked for by a comment does not change the pull request's list of
   checks.** The list shows the checks of the run a push started. When the comment cancelled that
   run, the list shows them as cancelled, while the proof comment under it is from the run that
-  finished (seen once). From the release after it the command starts the push's run again, and does
+  finished (seen once). From release 0.13.0 the command starts the push's run again, and does
   not start a second run while that run is going.
 - **A comment that starts with `/tapdance` starts a short job**, whoever wrote it: a few seconds on
   a runner to read it, and one line back when it is not the command or the commenter may not use it.

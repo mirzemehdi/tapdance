@@ -23,7 +23,7 @@ jobs:
       # To answer on the pull request.
       pull-requests: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/command@v0.12.0
+      - uses: mirzemehdi/tapdance/actions/command@v0.13.0
         with:
           # The file name of your proof workflow in .github/workflows.
           workflow: tapdance-proof.yml

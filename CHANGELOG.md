@@ -10,6 +10,8 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-26
+
 ### Added
 
 - `tapdance matrix <file>` (SDK `runMatrix`, MCP `run_screen_matrix`): a screen matrix. It runs one
