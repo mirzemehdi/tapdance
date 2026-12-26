@@ -10,9 +10,10 @@ import { runScenario, slug, type RunScenarioOptions, type Scenario, type Scenari
 import type { Tapdance } from "./tapdance.js";
 
 /**
- * A screen matrix: one scenario run once per variant (appearance by text size) on one kept device,
- * with the last screen of each run side by side in `matrix.png` and `matrix.html`, the result in
- * `matrix.json`, and a note for each text that may be clipped at the largest size.
+ * A screen matrix: one scenario run once per variant (appearance by text size, or a variant asked
+ * for by name) on one kept device, with the last screen of each run side by side in `matrix.png` and
+ * `matrix.html`, the result in `matrix.json`, and a note for each text that may be clipped at the
+ * largest size.
  */
 
 export type MatrixAppearance = "light" | "dark";
@@ -21,18 +22,39 @@ export type MatrixAppearance = "light" | "dark";
 const DEFAULT_TEXT_SIZE = "large";
 const LARGEST_TEXT_SIZE = "extra-extra-extra-large";
 
-/** The variants, in the order they run: the rows of the sheet are light and dark, its columns the default and the largest text size. */
+/** What a variant sets on the device. `orientation` and `animations` are set by the variants named for them only. */
+interface VariantSettings {
+  name: string;
+  appearance: MatrixAppearance;
+  textSize: string;
+  orientation?: "landscape";
+  animations?: "off";
+}
+
+/** The variants run when none are named, in the order they run: the rows of the sheet are light and dark, its columns the default and the largest text size. */
 export const MATRIX_VARIANTS = [
   { name: "light-default", appearance: "light", textSize: DEFAULT_TEXT_SIZE },
   { name: "light-largest", appearance: "light", textSize: LARGEST_TEXT_SIZE },
   { name: "dark-default", appearance: "dark", textSize: DEFAULT_TEXT_SIZE },
   { name: "dark-largest", appearance: "dark", textSize: LARGEST_TEXT_SIZE },
-] as const satisfies ReadonlyArray<{ name: string; appearance: MatrixAppearance; textSize: string }>;
+] as const satisfies ReadonlyArray<VariantSettings>;
 
-export interface MatrixVariant {
-  name: string;
-  appearance: MatrixAppearance;
-  textSize: string;
+/** The variants run only when named: light at the default text size, with one more setting. */
+const NAMED_VARIANTS = [
+  { name: "landscape", appearance: "light", textSize: DEFAULT_TEXT_SIZE, orientation: "landscape" },
+  { name: "reduced-motion", appearance: "light", textSize: DEFAULT_TEXT_SIZE, animations: "off" },
+] as const satisfies ReadonlyArray<VariantSettings>;
+
+const ALL_VARIANTS: ReadonlyArray<VariantSettings> = [...MATRIX_VARIANTS, ...NAMED_VARIANTS];
+
+/** Every name `variants` takes. */
+export const MATRIX_VARIANT_NAMES: readonly string[] = ALL_VARIANTS.map((v) => v.name);
+
+/** The settings only some variants change, with the value assumed when the device's own cannot be read. The other variants of a matrix run with the device's own. */
+const EXTRA = { orientation: "portrait", animations: "on" } as const;
+type Extra = keyof typeof EXTRA;
+
+export interface MatrixVariant extends VariantSettings {
   /** The status and the verdict of this variant's scenario run. */
   status: ScenarioReport["status"];
   verdictStatus: VerdictStatus;
@@ -41,6 +63,8 @@ export interface MatrixVariant {
   /** The last screen of the run, taken by the matrix: matrix-screen.png and the full UI tree, matrix-tree.json. Absent when it could not be taken. */
   screenshot?: string;
   tree?: string;
+  /** What a person should know about this variant's screen, such as a landscape variant whose last screen stayed portrait. Never a failure. */
+  note?: string;
 }
 
 /** A text that may be clipped. A note for a person to look at, never a failure. */
@@ -75,7 +99,8 @@ export interface MatrixReport {
   released: boolean;
   variants: MatrixVariant[];
   flags: MatrixFlag[];
-  restored: { textSize: MatrixRestoredSetting; appearance: MatrixRestoredSetting<MatrixAppearance> };
+  /** `orientation` and `animations` are there when a variant changed them. */
+  restored: { textSize: MatrixRestoredSetting; appearance: MatrixRestoredSetting<MatrixAppearance> } & Partial<Record<Extra, MatrixRestoredSetting>>;
   matrixDir: string;
   /** matrix.json, matrix.png and matrix.html in the matrix folder. */
   reportPath: string;
@@ -88,6 +113,8 @@ export interface RunMatrixOptions extends Pick<RunScenarioOptions, "file" | "res
   artifactsDir?: string;
   /** Keep a device the first run leased instead of releasing it at the end. */
   keepLease?: boolean;
+  /** The variants to run, by name (`MATRIX_VARIANT_NAMES`), in this order; default `MATRIX_VARIANTS`. */
+  variants?: string[];
   /** Called after each variant's run. */
   onVariant?: (variant: MatrixVariant) => void;
 }
@@ -119,10 +146,10 @@ const REASON = { grow: "Its height did not grow at the largest text size: it may
 
 /**
  * Texts that may be clipped, from the full UI trees of the variants' last screens. Two rules:
- * a text whose rectangle is no higher at the larger text size of the same appearance (matched by
- * identifier, else by a label that is unique on both screens), which is a text that is cut off or
- * one that does not follow the text size; and a text whose rectangle reaches outside its parent's by
- * more than 1 unit. One flag per identifier, else per label. Not flagged: the system's own texts, a
+ * a text whose rectangle is no higher at the largest text size than at the default one of the same
+ * appearance, among the variants that set nothing else (matched by identifier, else by a label that
+ * is unique on both screens), which is a text that is cut off or one that does not follow the text
+ * size; and a text whose rectangle reaches outside its parent's by more than 1 unit. One flag per identifier, else per label. Not flagged: the system's own texts, a
  * text with no rectangle or not found on the other screen, and by the first rule a rectangle with
  * no size or one that touches the screen's top or bottom at the larger size. Known false flags: a text
  * whose box has room and keeps its height (a minimum height, a row that fills its parent, a tab or
@@ -130,7 +157,7 @@ const REASON = { grow: "Its height did not grow at the largest text size: it may
  * font; a tree whose roles are class names (the fallback reader) has no `text` role; a text inside
  * a scrolling area that moved.
  */
-export function clipFlags(variants: ReadonlyArray<{ name: string; appearance: MatrixAppearance; screen?: ScreenInspection }>): MatrixFlag[] {
+export function clipFlags(variants: ReadonlyArray<Pick<VariantSettings, "name" | "appearance" | "textSize" | Extra> & { screen?: ScreenInspection }>): MatrixFlag[] {
   const found = new Map<string, { element: UiElement; rules: Set<keyof typeof REASON>; variants: Set<string> }>();
   const flag = (e: UiElement, rule: keyof typeof REASON, variant: string): void => {
     const key = e.identifier ? `id ${e.identifier}` : `label ${e.label}`;
@@ -140,7 +167,9 @@ export function clipFlags(variants: ReadonlyArray<{ name: string; appearance: Ma
     found.set(key, entry);
   };
   for (const appearance of new Set(variants.map((v) => v.appearance))) {
-    const [small, large] = variants.filter((v) => v.appearance === appearance);
+    const plain = variants.filter((v) => v.appearance === appearance && !v.orientation && !v.animations);
+    const small = plain.find((v) => v.textSize === DEFAULT_TEXT_SIZE);
+    const large = plain.find((v) => v.textSize === LARGEST_TEXT_SIZE);
     if (!small?.screen || !large?.screen) continue;
     for (const e of small.screen.elements) {
       if (!isText(e) || !sized(e.rect) || sameText(e, small.screen.elements) !== e) continue;
@@ -182,7 +211,21 @@ async function readAppearance(tapdance: Tapdance): Promise<MatrixAppearance | un
   }
 }
 
-const setSetting = (tapdance: Tapdance, name: "appearance" | "text-size", value: string) => tapdance.device({ kind: "setting", change: { name, value } });
+/** Best effort: the screen's shape, and on Android the animator scale the emulator's shell prints (0 is off). A refusal or another answer is "not known". */
+async function readExtra(tapdance: Tapdance, name: Extra): Promise<string | undefined> {
+  try {
+    if (name === "orientation") {
+      const said = (await tapdance.device({ kind: "setting", change: { name } })).data?.["orientation"];
+      return said === "portrait" || said === "landscape" ? said : undefined;
+    }
+    const scale = Number.parseFloat(String((await tapdance.device({ kind: "shell", command: "settings get global animator_duration_scale" })).data?.["stdout"] ?? ""));
+    return Number.isNaN(scale) ? undefined : scale === 0 ? "off" : "on";
+  } catch {
+    return undefined;
+  }
+}
+
+const setSetting = (tapdance: Tapdance, name: "appearance" | "text-size" | Extra, value: string) => tapdance.device({ kind: "setting", change: { name, value } });
 
 /** The last screen of a variant's run, taken while the device is still held: the screenshot and the full UI tree. Each part is best effort. */
 async function captureLast(tapdance: Tapdance, dir: string, name: string): Promise<{ screenshot?: string; tree?: string; screen?: ScreenInspection }> {
@@ -208,9 +251,12 @@ async function captureLast(tapdance: Tapdance, dir: string, name: string): Promi
 
 /**
  * Runs the scenario once per variant on one kept device and writes the matrix folder: a run folder
- * per variant, `matrix.png`, `matrix.html` and `matrix.json`. Appearance and text size are set before
- * each run's first step and put back at the end, also when a run throws; then a device the first run
- * leased is released unless `keepLease`. A failed variant is a result. The first run throwing before
+ * per variant, `matrix.png`, `matrix.html` and `matrix.json`. `variants` names the variants; a name
+ * that is none, a name given twice, an empty list, and `reduced-motion` on iOS are refused before a
+ * device is leased. Appearance and text size are set before each run's first step and put back at
+ * the end, also when a run throws; so are orientation and animations when a variant changes them,
+ * and the other variants then run with what the device had before the first change. Then a device
+ * the first run leased is released unless `keepLease`. A failed variant is a result. The first run throwing before
  * its first step (no device, a setting the device refuses) throws here too, after the settings are
  * put back. A later run that throws stops the matrix: the files are written from the variants
  * finished before it, with status fail and `error`. A later run that holds another lease than the
@@ -218,6 +264,15 @@ async function captureLast(tapdance: Tapdance, dir: string, name: string): Promi
  * on a device that is not the first one; a device a later run leased is released like the first.
  */
 export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options: RunMatrixOptions = {}): Promise<MatrixReport> {
+  const chosen: Array<VariantSettings | undefined> = options.variants ? options.variants.map((name) => ALL_VARIANTS.find((v) => v.name === name)) : [...MATRIX_VARIANTS];
+  if (chosen.length === 0 || chosen.includes(undefined) || new Set(chosen).size !== chosen.length) {
+    throw new TapdanceError("USAGE", `variants takes one or more of these names, each once: ${MATRIX_VARIANT_NAMES.join(", ")}`);
+  }
+  const variantsToRun = chosen as VariantSettings[];
+  const extras = (Object.keys(EXTRA) as Extra[]).filter((name) => variantsToRun.some((v) => v[name]));
+  if (extras.includes("animations") && ((await tapdance.current())?.handle.platform ?? scenario.device?.platform) === "ios") {
+    throw new TapdanceError("NOT_SUPPORTED", "The variant reduced-motion needs an Android emulator: the iOS simulator has no switch for animations", { hint: "Leave reduced-motion out of the variants on iOS." });
+  }
   const started = Date.now();
   const startedAt = new Date(started).toISOString();
   const dir = resolve(options.artifactsDir ?? join(tapdance.artifacts.sessionDir(tapdance.sessionId), "runs", `${startedAt.replace(/[:.]/g, "-")}-${slug(scenario.name)}-matrix`));
@@ -225,16 +280,16 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
    * `leaseId`, `leased`: the first run's lease, and whether that run leased it. `release`: a run leased a device, the first
    * or a later one in place of a lost device. `before`: what the device had before the first change.
    */
-  const state: { leaseId?: string; leased: boolean; release: boolean; before?: { textSize?: string; appearance?: MatrixAppearance } } = { leased: false, release: false };
+  const state: { leaseId?: string; leased: boolean; release: boolean; before?: { textSize?: string; appearance?: MatrixAppearance } & Partial<Record<Extra, string>> } = { leased: false, release: false };
   const held = async (): Promise<string | undefined> => (await tapdance.current())?.handle.leaseId;
   const variants: MatrixVariant[] = [];
-  const screens: Array<{ name: string; appearance: MatrixAppearance; screen?: ScreenInspection }> = [];
+  const screens: Array<VariantSettings & { screen?: ScreenInspection }> = [];
   let device: ScenarioReport["device"] | undefined;
   let restored: MatrixReport["restored"] | undefined;
   let released = false;
   let error: MatrixReport["error"];
   try {
-    for (const v of MATRIX_VARIANTS) {
+    for (const v of variantsToRun) {
       const runDir = join(dir, v.name);
       let report: ScenarioReport;
       try {
@@ -258,9 +313,14 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
               const textSize = await tapdance.device({ kind: "setting", change: { name: "text-size" } }).then(readTextSize, () => undefined);
               const appearance = (await tapdance.current())?.handle.platform === "android" ? await readAppearance(tapdance) : undefined;
               state.before = { ...(textSize ? { textSize } : {}), ...(appearance ? { appearance } : {}) };
+              for (const name of extras) {
+                const value = await readExtra(tapdance, name);
+                if (value) state.before[name] = value;
+              }
             }
             await setSetting(tapdance, "appearance", v.appearance);
             await setSetting(tapdance, "text-size", v.textSize);
+            for (const name of extras) await setSetting(tapdance, name, v[name] ?? state.before[name] ?? EXTRA[name]);
           },
         });
       } catch (e) {
@@ -272,6 +332,7 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
       }
       device ??= report.device;
       const last = await captureLast(tapdance, runDir, v.name);
+      const viewport = last.screen?.viewport;
       const variant: MatrixVariant = {
         ...v,
         status: report.status,
@@ -279,22 +340,27 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
         runDir: report.evidenceDir,
         ...(last.screenshot ? { screenshot: last.screenshot } : {}),
         ...(last.tree ? { tree: last.tree } : {}),
+        ...(v.orientation && viewport && viewport.width > 0 && viewport.height > viewport.width ? { note: "The last screen is portrait: the app did not turn." } : {}),
       };
       variants.push(variant);
-      screens.push({ name: v.name, appearance: v.appearance, ...(last.screen ? { screen: last.screen } : {}) });
+      screens.push({ ...v, ...(last.screen ? { screen: last.screen } : {}) });
       options.onVariant?.(variant);
     }
   } finally {
     // Best effort: a device that is gone, or that refuses, leaves `done` false and fails nothing. A device that is not the first run's is left alone.
     if (state.before) {
       const same = (await held().catch(() => undefined)) === state.leaseId;
-      const put = async (name: "appearance" | "text-size", value: string) => same && (await setSetting(tapdance, name, value).then(() => true, () => false));
+      const put = async (name: "appearance" | "text-size" | Extra, value: string) => same && (await setSetting(tapdance, name, value).then(() => true, () => false));
       const textSize = state.before.textSize ?? DEFAULT_TEXT_SIZE;
       const appearance = state.before.appearance ?? "light";
       restored = {
         textSize: { value: textSize, source: state.before.textSize ? "read" : "assumed", done: await put("text-size", textSize) },
         appearance: { value: appearance, source: state.before.appearance ? "read" : "assumed", done: await put("appearance", appearance) },
       };
+      for (const name of extras) {
+        const value = state.before[name] ?? EXTRA[name];
+        restored[name] = { value, source: state.before[name] ? "read" : "assumed", done: await put(name, value) };
+      }
     }
     if (state.release && !options.keepLease) released = (await tapdance.release().catch(() => ({ released: false }))).released;
   }
@@ -321,7 +387,7 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
     pagePath: join(dir, "matrix.html"),
   } satisfies MatrixReport);
 
-  // Rows light and dark, columns the default and the largest text size; a screenshot that cannot be read leaves its place empty.
+  // Two to a row, in the order they ran: with the default variants, rows light and dark, columns the default and the largest text size. A screenshot that cannot be read leaves its place empty.
   const cells = await Promise.all(
     report.variants.map(async (v) => {
       try {
@@ -331,7 +397,8 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
       }
     }),
   );
-  await writeFile(report.sheetPath, encodePng(rowsSheet([cells.slice(0, 2), cells.slice(2)], { gap: SHEET_GAP, background: [240, 240, 240] })));
+  const rows = Array.from({ length: Math.ceil(cells.length / 2) }, (_, r) => cells.slice(2 * r, 2 * r + 2));
+  await writeFile(report.sheetPath, encodePng(rowsSheet(rows, { gap: SHEET_GAP, background: [240, 240, 240] })));
   await writeFile(report.pagePath, await renderMatrixHtml(report));
   await writeFile(report.reportPath, `${JSON.stringify(report, null, 2)}\n`);
   const base = { kind: "other" as const, sessionId: tapdance.sessionId, leaseId: report.device.leaseId };

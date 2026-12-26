@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import type { Command } from "commander";
-import { ERROR_CODES, MATRIX_VARIANTS, STEP_ACTIONS, TapdanceError, loadScenario, runMatrix, runScenario, type CheckStatus, type MatrixVariant, type StepReport, type VerdictStatus } from "@tapdance/sdk";
+import { ERROR_CODES, MATRIX_VARIANTS, MATRIX_VARIANT_NAMES, STEP_ACTIONS, TapdanceError, loadScenario, runMatrix, runScenario, type CheckStatus, type MatrixVariant, type StepReport, type VerdictStatus } from "@tapdance/sdk";
 import { run, spawnKeepalive, type GlobalOptions } from "./context.js";
 import { bold, dim, green, red, yellow } from "./output.js";
 
@@ -98,27 +98,33 @@ Their arguments and the report: https://github.com/mirzemehdi/tapdance/blob/main
 export function registerMatrixCommand(program: Command, globals: () => GlobalOptions): void {
   program
     .command("matrix <file>")
-    .description("Run a scenario file once per variant (light and dark, each at the default and the largest text size) on one device and put the last screens side by side")
+    .description("Run a scenario file once per variant (by default light and dark, each at the default and the largest text size) on one device and put the last screens side by side")
     .option("--keep-lease", "keep a device the scenario leased instead of releasing it at the end")
     .option("--out <folder>", "write the matrix to this folder instead of the session's artifacts")
+    .option("--variants <names>", `the variants to run, separated by commas, in the order given; the names: ${MATRIX_VARIANT_NAMES.join(", ")} (default: the first ${MATRIX_VARIANTS.length})`)
     .addHelpText(
       "after",
       `
-Writes matrix.png (the four last screens), matrix.html (the same as a page, with each run's verdict
+Writes matrix.png (the last screens), matrix.html (the same as a page, with each run's verdict
 and the texts that may be clipped) and matrix.json, and a run folder per variant. Appearance and text
 size are put back at the end. The scenario should start with a fresh launch of the app
 (launch_app with relaunch: true): a running app can keep its old text size.
+landscape and reduced-motion (Android only: animations off) are light at the default text size with
+that one setting more. When one is named, the other variants run with the orientation and the
+animations the device had, and both are put back at the end.
 The scenario format: tapdance run --help`,
     )
-    .action(async (file: string, o: { keepLease?: boolean; out?: string }) =>
+    .action(async (file: string, o: { keepLease?: boolean; out?: string; variants?: string }) =>
       run(globals(), async (t, out) => {
         const scenario = await loadScenario(file);
-        out.progress(`Running "${scenario.name}" as a screen matrix (${MATRIX_VARIANTS.length} variants)`);
-        const variantLine = (v: MatrixVariant) => `${CHECK_MARK[v.verdictStatus]} ${v.name} ${v.verdictStatus.toUpperCase()} ${dim(join(v.runDir, "proof.html"))}`;
+        const variants = o.variants?.split(",").map((name) => name.trim());
+        out.progress(`Running "${scenario.name}" as a screen matrix (${(variants ?? MATRIX_VARIANTS).length} variants)`);
+        const variantLine = (v: MatrixVariant) => `${CHECK_MARK[v.verdictStatus]} ${v.name} ${v.verdictStatus.toUpperCase()} ${dim(join(v.runDir, "proof.html"))}${v.note ? ` ${v.note}` : ""}`;
         const report = await runMatrix(t, scenario, {
           file,
           ...(o.keepLease ? { keepLease: true } : {}),
           ...(o.out ? { artifactsDir: o.out } : {}),
+          ...(variants ? { variants } : {}),
           // The same waits as `tapdance run`: for a Tapdance Cloud machine, and for a refusal that passes by itself.
           machineWaitSeconds: 600,
           leaseRetry: {
@@ -144,7 +150,7 @@ The scenario format: tapdance run --help`,
             ...(report.error ? [`${red("✗")} stopped at ${report.error.variant}: ${red(report.error.code)} ${report.error.message}${report.error.hint ? `\n     ${bold("fix:")} ${report.error.hint}` : ""}`] : []),
             `${VERDICT[report.status]} ${report.scenario} ${dim(`· ${count("fail")} failed, ${count("unsure")} unsure, ${count("pass")} passed · ${(report.durationMs / 1000).toFixed(1)} s`)}`,
             `${dim("device:")} ${report.device.model} (${report.device.platform} ${report.device.osVersion})`,
-            `${dim("settings put back:")} text size ${put(report.restored.textSize)}, appearance ${put(report.restored.appearance)}`,
+            `${dim("settings put back:")} text size ${put(report.restored.textSize)}, appearance ${put(report.restored.appearance)}${report.restored.orientation ? `, orientation ${put(report.restored.orientation)}` : ""}${report.restored.animations ? `, animations ${put(report.restored.animations)}` : ""}`,
             `${dim("matrix:")} ${report.pagePath}`,
             `${dim("sheet:")} ${report.sheetPath}`,
             ...(keepalive ? [yellow(keepalive)] : []),

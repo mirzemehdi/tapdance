@@ -10,6 +10,22 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Added
+
+- `tapdance matrix <file> --variants <names>` (SDK `runMatrix` option `variants`, MCP
+  `run_screen_matrix` argument `variants`): the screen matrix runs the variants named, each once, in
+  that order. Two new variants, each light at the default text size with one more setting:
+  `landscape` (the orientation) and `reduced-motion` (animations off; Android only, refused on iOS
+  before a device is leased). When one of them is named, the other variants run with the
+  orientation and the animations the device had before the first change, and both are put back at
+  the end as `portrait` or `landscape` and as `on` or `off` (`restored.orientation`,
+  `restored.animations`). A `landscape` variant whose last screen stayed portrait has a `note`.
+  With no `--variants` the matrix runs its four variants as before. `matrix.png` and `matrix.html`
+  hold any number of variants, two to a row. The "may be clipped" rule that compares two text sizes
+  now pairs the two variants of an appearance by their text size and never takes `landscape` or
+  `reduced-motion`. Unit-tested with fake providers only: the two new variants have not run on a
+  device ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
+
 ### Changed
 
 - Dependencies moved to versions that fix published advisories. `ws` is 8.23.4 (was 8.22.1), the

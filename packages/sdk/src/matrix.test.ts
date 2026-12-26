@@ -30,7 +30,12 @@ const text = (label: string, height: number, more: Partial<UiElement> = {}): Omi
 class FakeMatrixProvider extends FakeProvider {
   appearance = "light";
   textSize = "large";
-  /** A read of the text size fails, as when the backend cannot answer. */
+  orientation = "portrait";
+  /** The emulator's animator scale, as its shell prints it. */
+  animatorScale = "1.0";
+  /** An app locked to portrait: the screen keeps its shape whatever the orientation is set to. */
+  lockedToPortrait = false;
+  /** A read of a setting fails, as when the backend cannot answer. */
   unreadable = false;
   /** The setting change with this number fails (1 is the first change of the matrix; each run makes two). */
   refuseAt?: number;
@@ -40,20 +45,27 @@ class FakeMatrixProvider extends FakeProvider {
 
   async device(_handle: LeaseHandle, operation: DeviceOperation): Promise<DeviceOperationResult> {
     this.calls.push({ method: "device", args: [operation] });
-    if (operation.kind === "shell") return { ok: true, message: "exit 0", data: { exitCode: 0, stdout: `Night mode: ${this.appearance === "dark" ? "yes" : "no"}\n`, stderr: "" } };
+    if (operation.kind === "shell") {
+      const stdout = operation.command.includes("animator_duration_scale") ? `${this.animatorScale}\n` : `Night mode: ${this.appearance === "dark" ? "yes" : "no"}\n`;
+      return { ok: true, message: "exit 0", data: { exitCode: 0, stdout, stderr: "" } };
+    }
     if (operation.kind !== "setting") return { ok: true, message: "done" };
     const { name, value } = operation.change;
     if (value === undefined) {
       if (this.unreadable) throw new TapdanceError("DEVICE_ERROR", "The setting could not be read");
+      if (name === "orientation") return { ok: true, message: `The screen is ${this.orientation}`, data: { orientation: this.orientation } };
       return { ok: true, message: `Text size is ${this.textSize}`, data: { result: { setting: "text-size", category: this.textSize, platformValue: "1.0" } } };
     }
     if (++this.changes === this.refuseAt) throw new TapdanceError("DEVICE_ERROR", `${name} ${value} was refused`);
     if (name === "appearance") this.appearance = value;
     if (name === "text-size") this.textSize = value;
+    if (name === "orientation") this.orientation = value;
+    if (name === "animations") this.animatorScale = value === "off" ? "0.0" : "1.0";
     return { ok: true, message: `${name} → ${value}` };
   }
   async inspect(handle: LeaseHandle) {
-    this.screen = this.screenFor(this.textSize, this.appearance);
+    const screen = this.screenFor(this.textSize, this.appearance);
+    this.screen = this.orientation === "landscape" && !this.lockedToPortrait ? { ...screen, viewport: { width: 2400, height: 1080 } } : screen;
     return super.inspect(handle);
   }
   /** 100 by 200 pixels, white in light and near black in dark. */
@@ -124,6 +136,8 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
       "appearance=dark", `text-size=${LARGEST}`, "launch",
       "text-size=large", "appearance=light",
     ]);
+    // The only thing asked of the emulator's shell is the appearance: orientation and animations are not read.
+    expect(provider.calls.flatMap((c) => ((c.args[0] as DeviceOperation | undefined)?.kind === "shell" ? [(c.args[0] as { command: string }).command] : []))).toEqual(["cmd uimode night"]);
     // Each variant is a normal run folder under the matrix folder, with the matrix's own last screen and full tree.
     for (const v of m.variants) {
       expect(v.runDir).toBe(join(out, v.name));
@@ -331,6 +345,123 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     for (const p of [m.reportPath, m.sheetPath, m.pagePath]) expect(paths).toContain(p);
   });
 
+  it("runs only the variants asked for, in the order given; a setting only some of them change is read first, set for every run and put back", async () => {
+    const { t, provider, cwd } = await setup();
+    const out = join(cwd, "matrix");
+    const m = await runMatrix(t, SCENARIO, { artifactsDir: out, variants: ["light-default", "landscape", "reduced-motion"] });
+    expect(m.variants.map((v) => [v.name, v.appearance, v.textSize, v.orientation, v.animations])).toEqual([
+      ["light-default", "light", "large", undefined, undefined],
+      ["landscape", "light", "large", "landscape", undefined],
+      ["reduced-motion", "light", "large", undefined, "off"],
+    ]);
+    // The variants that do not change orientation or animations run with what the device had.
+    expect(trace(provider)).toEqual([
+      "text-size=?", "orientation=?",
+      "appearance=light", "text-size=large", "orientation=portrait", "animations=on", "launch",
+      "appearance=light", "text-size=large", "orientation=landscape", "animations=on", "launch",
+      "appearance=light", "text-size=large", "orientation=portrait", "animations=off", "launch",
+      "text-size=large", "appearance=light", "orientation=portrait", "animations=on",
+    ]);
+    expect(m.restored).toEqual({
+      textSize: { value: "large", source: "read", done: true },
+      appearance: { value: "light", source: "read", done: true },
+      orientation: { value: "portrait", source: "read", done: true },
+      animations: { value: "on", source: "read", done: true },
+    });
+    expect(m.status).toBe("pass");
+    // The landscape screen turned, so no variant has a note.
+    expect(m.variants.map((v) => v.note)).toEqual([undefined, undefined, undefined]);
+    // Three screens, two to a row; the page names each variant and what was put back.
+    expect(pngSize(readFileSync(m.sheetPath))).toEqual({ width: 16 + 2 * (100 + 16), height: 16 + 2 * (200 + 16) });
+    const html = readFileSync(m.pagePath, "utf8");
+    expect(html.match(/src="data:image\/png;base64,/g)).toHaveLength(3);
+    for (const v of m.variants) expect(html).toContain(`href="${v.name}/proof.html"`);
+    expect(html).toContain("Light, default text size, landscape");
+    expect(html).toContain("Light, default text size, animations off");
+    expect(html).toContain("Orientation put back to <code>portrait</code>");
+    expect(html).toContain("Animations put back to <code>on</code>");
+    expect(html).not.toContain("dark-default");
+  });
+
+  it("puts orientation and animations back to what the device had, and assumes portrait and on when they cannot be read", async () => {
+    const had = await setup();
+    had.provider.animatorScale = "0";
+    const m = await runMatrix(had.t, SCENARIO, { variants: ["dark-largest", "reduced-motion"] });
+    // The device already ran without animations: both runs do, and it is left that way.
+    expect(trace(had.provider).filter((c) => c.startsWith("animations"))).toEqual(["animations=off", "animations=off", "animations=off"]);
+    expect(m.restored.animations).toEqual({ value: "off", source: "read", done: true });
+    expect(m.restored.orientation).toBeUndefined();
+    expect(trace(had.provider).some((c) => c.startsWith("orientation"))).toBe(false);
+
+    const unread = await setup();
+    unread.provider.unreadable = true;
+    unread.provider.animatorScale = "null";
+    const u = await runMatrix(unread.t, SCENARIO, { variants: ["landscape", "reduced-motion"] });
+    expect(u.restored.orientation).toEqual({ value: "portrait", source: "assumed", done: true });
+    expect(u.restored.animations).toEqual({ value: "on", source: "assumed", done: true });
+    expect(unread.provider.orientation).toBe("portrait");
+    expect(unread.provider.animatorScale).toBe("1.0");
+  });
+
+  it("puts orientation and animations back when a named variant cannot start, in a later run and in the first, and not on another device", async () => {
+    // Each run makes four changes here; the seventh is the second run's turn to landscape.
+    const later = await setup();
+    later.provider.refuseAt = 7;
+    const m = await runMatrix(later.t, SCENARIO, { variants: ["reduced-motion", "landscape", "light-default"] });
+    expect(m).toMatchObject({ status: "fail", error: { code: "DEVICE_ERROR", variant: "landscape" } });
+    expect(m.variants.map((v) => v.name)).toEqual(["reduced-motion"]);
+    expect(m.restored).toMatchObject({ orientation: { value: "portrait", source: "read", done: true }, animations: { value: "on", source: "read", done: true } });
+    expect([later.provider.orientation, later.provider.animatorScale]).toEqual(["portrait", "1.0"]);
+
+    // The first run's turn to landscape is refused: the command fails, and what was changed before it is put back.
+    const first = await setup();
+    first.provider.refuseAt = 3;
+    await expect(runMatrix(first.t, SCENARIO, { variants: ["landscape", "reduced-motion"] })).rejects.toMatchObject({ code: "DEVICE_ERROR" });
+    expect(trace(first.provider).slice(-4)).toEqual(["text-size=large", "appearance=light", "orientation=portrait", "animations=on"]);
+
+    // The device is lost under the second run: nothing is put back on the one leased in its place.
+    const lost = await setup();
+    loseDeviceAtSecondTap(lost.provider);
+    const l = await runMatrix(lost.t, SCENARIO, { variants: ["light-default", "landscape", "reduced-motion"] });
+    expect(l).toMatchObject({ status: "fail", error: { code: "LEASE_LOST", variant: "reduced-motion" } });
+    expect(l.restored).toMatchObject({ orientation: { value: "portrait", done: false }, animations: { value: "on", done: false } });
+  });
+
+  it("refuses a name that is no variant, a name given twice and an empty list, before a device is leased", async () => {
+    const { t, provider } = await setup();
+    for (const variants of [["light-default", "sideways"], ["landscape", "landscape"], []]) {
+      await expect(runMatrix(t, SCENARIO, { variants })).rejects.toMatchObject({ code: "USAGE" });
+    }
+    await expect(runMatrix(t, SCENARIO, { variants: ["sideways"] })).rejects.toThrow(/light-default, light-largest, dark-default, dark-largest, landscape, reduced-motion/);
+    expect(provider.calls.some((c) => c.method === "lease")).toBe(false);
+  });
+
+  it("refuses reduced-motion on iOS, which has no switch for it, before a device is leased or a setting is changed", async () => {
+    const ios = validateScenario({ name: "Sign in", device: { platform: "ios" }, app: { id: "dev.tapdance.demo" }, steps: [{ launch_app: { app_id: "dev.tapdance.demo", relaunch: true } }] });
+    const fresh = await setup();
+    await expect(runMatrix(fresh.t, ios, { variants: ["light-default", "reduced-motion"] })).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    expect(fresh.provider.calls.some((c) => c.method === "lease")).toBe(false);
+
+    // The same on an iOS device the session already holds, whatever the scenario says.
+    const held = await setup();
+    await held.t.lease({ platform: "ios" });
+    await expect(runMatrix(held.t, validateScenario({ name: "Sign in", steps: [{ tap: { text: "Sign in" } }] }), { variants: ["reduced-motion"] })).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    expect(trace(held.provider)).toEqual([]);
+    // Landscape runs there.
+    const m = await runMatrix(held.t, ios, { variants: ["landscape"] });
+    expect(m.variants.map((v) => v.name)).toEqual(["landscape"]);
+    await held.t.release();
+  });
+
+  it("notes a landscape variant whose last screen stayed portrait, on the variant and on the page; the note does not change the status", async () => {
+    const { t, provider, cwd } = await setup();
+    provider.lockedToPortrait = true;
+    const m = await runMatrix(t, SCENARIO, { artifactsDir: join(cwd, "matrix"), variants: ["light-default", "landscape"] });
+    expect(m.status).toBe("pass");
+    expect(m.variants.map((v) => v.note)).toEqual([undefined, "The last screen is portrait: the app did not turn."]);
+    expect(readFileSync(m.pagePath, "utf8")).toContain("The last screen is portrait: the app did not turn.");
+  });
+
   it("leaves a cell of the sheet empty when a screenshot cannot be read", async () => {
     const { t, provider, cwd } = await setup();
     const shot = provider.screenshot.bind(provider);
@@ -357,6 +488,21 @@ describe("clipFlags (pure: UI trees in, flags out)", () => {
   it("flags a text whose height does not grow, and not one that grows", () => {
     const flags = clipFlags(variants((size) => screenOf(text("Welcome", 63, { identifier: "result" }), text("Hint", grows(size)))));
     expect(flags).toEqual([{ label: "Welcome", identifier: "result", reason: GROW, variants: ["light-largest", "dark-largest"] }]);
+  });
+
+  it("pairs the default and the largest text size by their text size, in any order, and never pairs a landscape variant", () => {
+    const at = (size: string) => screenOf(text("Welcome", grows(size), { identifier: "result" }));
+    const largest = { name: "light-largest", appearance: "light" as const, textSize: LARGEST, screen: at(LARGEST) };
+    const small = { name: "light-default", appearance: "light" as const, textSize: "large", screen: at("large") };
+    expect(clipFlags([largest, small])).toEqual([]);
+    // A landscape screen at the default text size is not the larger of a pair.
+    expect(clipFlags([small, { name: "landscape", appearance: "light", textSize: "large", orientation: "landscape", screen: at("large") }])).toEqual([]);
+    expect(clipFlags([{ name: "landscape", appearance: "light", textSize: "large", orientation: "landscape", screen: at(LARGEST) }, largest])).toEqual([]);
+    // Nor is a variant that turns the animations off: only variants that set nothing else are compared.
+    expect(clipFlags([{ name: "reduced-motion", appearance: "light", textSize: "large", animations: "off", screen: at(LARGEST) }, largest])).toEqual([]);
+    // A text that does not grow is still flagged when the largest comes first.
+    const fixed = (size: string) => screenOf(text("Welcome", 63, { identifier: "result" }), text("Hint", grows(size)));
+    expect(clipFlags([{ ...largest, screen: fixed(LARGEST) }, { ...small, screen: fixed("large") }])).toEqual([{ label: "Welcome", identifier: "result", reason: GROW, variants: ["light-largest"] }]);
   });
 
   it("flags a text that reaches outside its parent by more than 1 unit, in the variants where it does", () => {

@@ -254,8 +254,13 @@ describe("MCP agent flow", () => {
     expect(refused.isError).toBe(true);
     expect(refused.json).toMatchObject({ error: { code: "NOT_SUPPORTED" } });
     expect((await call("get_device_status")).json).toMatchObject({ device: { platform: "android" } });
+    // variants reaches the matrix, which refuses a name given twice; a name that is no variant does not pass the tool's input.
+    expect((await call("run_screen_matrix", { scenario, variants: ["landscape", "landscape"] })).json).toMatchObject({ error: { code: "USAGE", message: expect.stringContaining("each once") } });
+    expect((await call("run_screen_matrix", { scenario, variants: ["sideways"] })).isError).toBe(true);
     const tool = TOOLS.find((t) => t.name === "run_screen_matrix")!;
-    for (const word of ["matrix.png", "matrix.html", "matrix.json", "flags", "restored", "keep_lease", "error names the variant", "can keep its old text size"]) expect(tool.description, word).toContain(word);
+    expect(tool.input.safeParse({ scenario, variants: ["sideways"] }).success).toBe(false);
+    expect(tool.input.safeParse({ scenario, variants: ["light-default", "landscape", "reduced-motion"] }).success).toBe(true);
+    for (const word of ["matrix.png", "matrix.html", "matrix.json", "flags", "restored", "keep_lease", "error names the variant", "can keep its old text size", "variants", "landscape", "reduced-motion"]) expect(tool.description, word).toContain(word);
     expect(tool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, openWorldHint: false });
   });
 

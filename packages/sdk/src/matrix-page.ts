@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { downscalePng } from "./image.js";
-import type { MatrixReport, MatrixRestoredSetting, MatrixVariant } from "./matrix.js";
+import { MATRIX_VARIANTS, type MatrixReport, type MatrixRestoredSetting, type MatrixVariant } from "./matrix.js";
 import { PAGE_IMAGE_LONG_SIDE, SPRITE, STYLE, WORD, chip, esc, figure, glyph, type ProofImage } from "./proof-page.js";
 
 /**
@@ -11,13 +11,14 @@ import { PAGE_IMAGE_LONG_SIDE, SPRITE, STYLE, WORD, chip, esc, figure, glyph, ty
  * nothing from a network.
  */
 
-/** The grid: two columns (the default and the largest text size), the rows light and dark. */
+/** The grid: two columns, the variants in the order they ran (with the default variants: columns the default and the largest text size, rows light and dark). */
 const GRID_STYLE = `
 .mx { display:grid; grid-template-columns:repeat(2, minmax(0,240px)); gap:16px; align-items:end; margin-top:12px; }
 .note { margin-top:12px; }
 `;
 
-const title = (v: MatrixVariant) => `${v.appearance === "dark" ? "Dark" : "Light"}, ${v.name.endsWith("-largest") ? "largest" : "default"} text size`;
+const title = (v: MatrixVariant) =>
+  `${v.appearance === "dark" ? "Dark" : "Light"}, ${v.name.endsWith("-largest") ? "largest" : "default"} text size${v.orientation ? ", landscape" : ""}${v.animations ? ", animations off" : ""}`;
 
 /**
  * A variant's last screen for the page: scaled down and inlined, linked to the full-size file in the
@@ -39,11 +40,13 @@ const putBack = (what: string, s: MatrixRestoredSetting) =>
 
 export async function renderMatrixHtml(report: MatrixReport): Promise<string> {
   const status = report.status;
+  // The variants run when none are named, or the first of them when the matrix stopped early.
+  const fixed = report.variants.every((v, i) => v.name === MATRIX_VARIANTS[i]?.name);
   const count = (s: MatrixVariant["verdictStatus"]) => report.variants.filter((v) => v.verdictStatus === s).length;
   const images = await Promise.all(report.variants.map(pageImage));
   const grid = report.variants.map((v, i) => figure(title(v), `The last screen of the run: ${title(v)}`, images[i], "No screenshot")).join("");
   const variants = report.variants
-    .map((v) => `<div class="check"><code>${esc(v.name)}</code>${chip(v.verdictStatus)}<div class="what"><p>${title(v)} (<code>${esc(v.textSize)}</code>). <a href="${esc(v.name)}/proof.html">proof.html</a></p></div></div>`)
+    .map((v) => `<div class="check"><code>${esc(v.name)}</code>${chip(v.verdictStatus)}<div class="what"><p>${title(v)} (<code>${esc(v.textSize)}</code>). <a href="${esc(v.name)}/proof.html">proof.html</a></p>${v.note ? `<p>${esc(v.note)}</p>` : ""}</div></div>`)
     .join("");
   const flags = report.flags
     .map((f) => `<div class="check"><code>${esc(f.identifier ?? "no id")}</code>${chip("info")}<div class="what"><p><b>${esc(f.label)}</b></p><p>${esc(f.reason)} Seen in ${esc(f.variants.join(", "))}.</p></div></div>`)
@@ -67,12 +70,12 @@ ${SPRITE}
 <main>
 <header class="verdict">
 <div class="verdict-top"><span class="badge b-${status}">${glyph(status)}${WORD[status]}</span><h1>${esc(report.scenario)}</h1></div>
-<p class="why">Screen matrix: one scenario run ${report.variants.length} times on one device, in light and dark, each at the default and the largest text size. ${count("fail")} failed, ${count("unsure")} unsure, ${count("pass")} passed.</p>
+<p class="why">Screen matrix: one scenario run ${report.variants.length} times on one device, ${fixed ? "in light and dark, each at the default and the largest text size" : "once per variant"}. ${count("fail")} failed, ${count("unsure")} unsure, ${count("pass")} passed.</p>
 ${report.error ? `<ul><li>${chip("fail")}<p><b>Stopped at variant ${esc(report.error.variant)}.</b> ${esc(report.error.code)}: ${esc(report.error.message)}${report.error.hint ? ` ${esc(report.error.hint)}` : ""}</p></li></ul>` : ""}
 <dl>${meta.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
 </header>
 <section id="screens"><h2>Screens</h2>
-<p class="meta">The last screen of each run. Rows: light, dark. Columns: default, largest text size.</p>
+<p class="meta">The last screen of each run. ${fixed ? "Rows: light, dark. Columns: default, largest text size." : "Two to a row, in the order the variants ran."}</p>
 <div class="mx">${grid}</div>
 </section>
 <section id="variants"><h2>Variants</h2>${variants}</section>
@@ -81,7 +84,7 @@ ${flags || "<p>No text was flagged.</p>"}
 <p class="meta note">A note to look at, not a failure, read from the UI trees: a text whose height did not grow at the largest text size (it may be cut off, or it does not follow the text size), or that reaches outside its parent. It can be wrong for a text whose box keeps its height with room to spare: a minimum height, a row that fills its parent, a tab or toolbar label. A one-line text that ends in an ellipsis grows with the font and is not flagged.</p>
 </section>
 <section id="settings"><h2>Settings put back</h2>
-<p>${putBack("Text size", report.restored.textSize)} ${putBack("Appearance", report.restored.appearance)}</p>
+<p>${putBack("Text size", report.restored.textSize)} ${putBack("Appearance", report.restored.appearance)}${report.restored.orientation ? ` ${putBack("Orientation", report.restored.orientation)}` : ""}${report.restored.animations ? ` ${putBack("Animations", report.restored.animations)}` : ""}</p>
 </section>
 <footer>
 <p>Run by Tapdance from a scenario file, once per variant. A replay repeats the steps; it does not restore app data, accounts, network, location or time.</p>
