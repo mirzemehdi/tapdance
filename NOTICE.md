@@ -24,7 +24,7 @@ These are installed with Tapdance. Versions are the exact pins in `packages/*/pa
 | [@modelcontextprotocol/sdk](https://github.com/modelcontextprotocol/typescript-sdk) | 1.32.2 | MIT | Anthropic, PBC | The MCP server (stdio and Streamable HTTP). |
 | [zod](https://github.com/colinhacks/zod) | 4.6.7 | MIT | Colin McDonnell | Config, MCP input and scenario validation. |
 | [commander](https://github.com/tj/commander.js) | 15.0.0 | MIT | TJ Holowaychuk | CLI parsing. |
-| [ws](https://github.com/websockets/ws) | 8.22.1 | MIT | Einar Otto Stangvik and contributors | WebSockets for the browser viewer's input proxy. |
+| [ws](https://github.com/websockets/ws) | 8.23.4 | MIT | Einar Otto Stangvik and contributors | WebSockets for the browser viewer's input proxy. |
 | [yaml](https://github.com/eemeli/yaml) | 2.9.1 | ISC | Eemeli Aro | Reading scenario files (`tapdance run`). |
 
 Transitive dependencies (for example Simlock's `hono`, `jose` and `@agent-device/proxy`) carry

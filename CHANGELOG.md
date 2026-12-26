@@ -10,6 +10,17 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Changed
+
+- Dependencies moved to versions that fix published advisories. `ws` is 8.23.4 (was 8.22.1), the
+  exact pin of the CLI and of the Simlock provider, for GHSA-37g9-w4hg-h9qr (memory use through
+  automatic pongs, fixed in 8.23.0). For an install from source, `pnpm-workspace.yaml` has overrides
+  for three transitive dependencies, each inside the range its parents ask for: `cross-spawn` 7.1.2
+  (was 7.0.6), `hono` 4.13.28 (was 4.13.16) and `vite` 8.3.8 (was 8.3.5, used by the test runner
+  only). The copies of `ws` 8.22.0 and `@hono/node-server` 2.1.5 that Simlock 0.6.0 pins for itself
+  are unchanged and still have their advisories (GHSA-37g9-w4hg-h9qr, GHSA-jpvv-r467-5p4w,
+  GHSA-qv5m-9pm6-hqp3). Unit-tested only: no device has run on `ws` 8.23.4 yet.
+
 ## [0.13.0] - 2026-12-26
 
 ### Added
