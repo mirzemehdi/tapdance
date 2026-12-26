@@ -25,8 +25,11 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > Not seen: the private repository's comment in a signed-in browser. Both are in release 0.11.0 and
 > later.
 > A run asked for by a comment, `/tapdance verify` (`actions/command`): the script is run by unit
-> tests against a fake `gh`, and the two workflow files are checked as text. Not run on GitHub. It is
-> in release 0.12.0 and later.
+> tests against a fake `gh`, and the two workflow files are checked as text. Run once on GitHub, on a
+> pull request of the same test repository, by the repository's owner: the command started the proof
+> workflow for the pull request's commit with the workflow's own token, and that run posted the
+> comment ([evidence](../testing/evidence/2026-12-26-pull-request-command.md)). Not seen: a refusal,
+> a commenter who is not the owner, a branch that moved on. It is in release 0.12.0 and later.
 
 ## What you get
 
@@ -545,6 +548,9 @@ Tapdance Cloud device. The input is in release 0.11.0 and later.
   comment names one run, `01`.
 - **One `verify` job per workflow run.** The legs of a job matrix would share one Tapdance session and
   so one device, and the first to finish would release it. A `container:` job has not been tried.
+- **A run asked for by a comment does not change the pull request's list of checks.** The list
+  shows the checks of the run a push started. When the comment cancelled that run, the list shows
+  them as cancelled, while the proof comment under it is from the run that finished (seen once).
 - **A comment that starts with `/tapdance` starts a short job**, whoever wrote it: a few seconds on
   a runner to read it, and one line back when it is not the command or the commenter may not use it.
   In a public repository anyone signed in to GitHub can leave such a comment.
