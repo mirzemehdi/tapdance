@@ -25,9 +25,10 @@ file means the code exists, not that it has been tested on every platform.
   failure; on iOS the appearance cannot be read and is set to light. `runScenario` has a new option
   `beforeSteps`, called once the session holds the device and before the first step. The Android
   demo app has `breaks/clipped-label.patch` and the iOS demo app `breaks/fixed-text-size.patch`. It
-  ran once on an Android emulator inside a GitHub-hosted runner (Android 14, the Android demo app as
-  it is and with the patch, whose welcome text was flagged); iOS was not run
-  ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
+  ran on an Android emulator inside a GitHub-hosted runner (Android 14, the Android demo app as it
+  is and with the patch, whose welcome text was the only flag:
+  [evidence](docs/testing/evidence/2026-12-26-screen-matrix-android.md)); a matrix that stops early
+  is unit-tested only, and iOS was not run ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
 - Every scenario run also writes `proof-message.txt` beside `proof.md`: the verdict in a few lines of
   plain text, made to paste or post into a chat on a phone. Its first line is the verdict word; then
   the scenario's name, the device, how many criteria failed, are unsure and passed, the first three

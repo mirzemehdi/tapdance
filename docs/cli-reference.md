@@ -674,8 +674,9 @@ finished before it, prints `stopped at <variant>` with the error, and exits with
 clipped" note can be wrong: a text whose box keeps its height with room to spare (a toolbar or tab
 label) is noted, the system's own texts are left out, and a one-line text that ends in an ellipsis is
 missed. On Android a custom font scale is put back to the nearest text size, and automatic night
-mode to light. It ran once on an Android emulator inside a GitHub-hosted runner (Android 14, the
-Android demo app as it is and with `breaks/clipped-label.patch`); iOS was not run.
+mode to light. It ran on an Android emulator inside a GitHub-hosted runner (Android 14, the Android
+demo app as it is and with `breaks/clipped-label.patch`:
+[evidence](testing/evidence/2026-12-26-screen-matrix-android.md)); iOS was not run.
 
 ### `proof comment`
 
