@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { TOOLS } from "@tapdance/mcp";
-import { MATRIX_VARIANT_NAMES, STEP_ACTIONS, builtInTesterTypes, testerBrief } from "@tapdance/sdk";
+import { MATRIX_VARIANT_NAMES, STEP_ACTIONS, builtInTesterTypes, testerBrief, testerVariantProblem } from "@tapdance/sdk";
 
 const cli = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 
@@ -26,8 +26,10 @@ describe("tapdance tester (built CLI, no device)", () => {
     const cwd = mkdtempSync(join(tmpdir(), "td-tester-cwd-"));
     const text = tapdance(["tester", "list"], cwd);
     expect(text.code, text.stderr).toBe(0);
-    expect(text.stdout).toMatch(/^first-run\s+A person who opens the app for the first time\s+–\s+built in$/m);
-    expect(text.stdout).toMatch(/^reads-everything\s+.*\s+light-largest\s+built in$/m);
+    expect(text.stdout).toMatch(/^first-run\s+A person who opens the app for the first time\s+–\s+both\s+built in$/m);
+    expect(text.stdout).toMatch(/^reads-everything\s+.*\s+light-largest\s+both\s+built in$/m);
+    // The platforms are a column: the refusal of a platform points here for them.
+    expect(text.stdout).toMatch(/^offline\s+.*\s+–\s+android\s+built in$/m);
     const listed = JSON.parse(tapdance(["--json", "tester", "list"], cwd).stdout) as { folder: string; testerTypes: Array<Record<string, unknown>> };
     expect(listed.folder).toMatch(/tapdance-testers$/);
     expect(listed.testerTypes).toHaveLength(10);
@@ -46,13 +48,16 @@ describe("tapdance tester (built CLI, no device)", () => {
     mkdirSync(join(cwd, "tapdance-testers"));
     writeFileSync(join(cwd, "tapdance-testers", "first-run.yaml"), OWN);
     const text = tapdance(["tester", "list"], cwd);
-    expect(text.stdout).toMatch(/^first-run\s+Our own first run\s+dark-default\s+project: .*first-run\.yaml \(replaces the built-in type\)$/m);
+    expect(text.stdout).toMatch(/^first-run\s+Our own first run\s+dark-default\s+both\s+project: .*first-run\.yaml \(replaces the built-in type\)$/m);
     expect(text.stdout).toMatch(/^says-no\s+.*built in$/m);
     const listed = JSON.parse(tapdance(["--json", "tester", "list"], cwd).stdout) as { testerTypes: Array<Record<string, unknown>> };
     expect(listed.testerTypes.find((t) => t["name"] === "first-run")).toMatchObject({ source: "project", replacesBuiltIn: true, path: expect.stringContaining(join("tapdance-testers", "first-run.yaml")) });
     const shown = tapdance(["tester", "show", "first-run"], cwd);
     expect(shown.stdout).toContain("Our own first run");
     expect(shown.stdout).toContain("which replaces the built-in type of this name");
+    // A folder with a tester type's file name is no file: it is not read, and the list is as before.
+    mkdirSync(join(cwd, "tapdance-testers", "d.yaml"));
+    expect(tapdance(["--json", "tester", "list"], cwd).code).toBe(0);
     // A file that is no tester type stops the list, with the file and what is wrong in it.
     writeFileSync(join(cwd, "tapdance-testers", "bad.yaml"), OWN.replace("variant: dark-default", "variant: sideways"));
     const bad = tapdance(["--json", "tester", "list"], cwd);
@@ -88,48 +93,74 @@ describe("tapdance tester (built CLI, no device)", () => {
     expect([platform.code, JSON.parse(platform.stdout).error.message]).toEqual([2, expect.stringContaining("--platform")]);
     expect(tapdance(["--json", "tester", "show", "first-run", "--app", "not an id"]).code).toBe(2);
     const ios = tapdance(["--json", "tester", "show", "offline", "--platform", "ios"]);
-    expect([ios.code, JSON.parse(ios.stdout).error.code]).toEqual([8, "NOT_SUPPORTED"]);
+    expect([ios.code, JSON.parse(ios.stdout).error]).toEqual([8, expect.objectContaining({ code: "NOT_SUPPORTED", hint: "`tapdance tester list` shows the platforms of each type." })]);
   });
 
-  it("every built-in brief names only commands the CLI has and MCP tools the server has", async () => {
-    const help = new Map<string, string[]>();
-    /** The subcommands of a command, from its --help; none for a command that takes arguments. */
-    const children = (path: string[]): string[] => {
+  it("every built-in brief names only commands and flags the CLI has, and MCP tools the server has with arguments their schemas take", async () => {
+    const help = new Map<string, string>();
+    const helpOf = (path: string[]): string => {
       const key = path.join(" ");
-      if (!help.has(key)) {
-        const section = tapdance([...path, "--help"]).stdout.split("Commands:")[1] ?? "";
-        help.set(key, section.split("\n").flatMap((l) => /^\s{2}([a-z][a-z-]*)/.exec(l)?.[1] ?? []).filter((name) => name !== "help"));
-      }
+      if (!help.has(key)) help.set(key, tapdance([...path, "--help"]).stdout);
       return help.get(key)!;
     };
-    const tools = new Set(TOOLS.map((t) => t.name));
+    /** The subcommands of a command, from its --help; none for a command that takes arguments. */
+    const children = (path: string[]): string[] =>
+      (helpOf(path).split("Commands:")[1] ?? "")
+        .split("\n")
+        .flatMap((l) => /^\s{2}([a-z][a-z-]*)/.exec(l)?.[1] ?? [])
+        .filter((name) => name !== "help");
+    /** A command as the brief prints it, from after `tapdance ` to where the sentence around it goes on; quoted arguments are taken out. */
+    const commandAt = (text: string, from: number): string => {
+      let quoted = false;
+      let command = "";
+      for (let i = from; i < text.length; i++) {
+        const c = text[i]!;
+        if (c === '"') quoted = !quoted;
+        else if (quoted) continue;
+        else if (c === "\n" || c === ")" || c === "," || c === ";" || c === "`" || (c === ":" && text[i + 1] === " ")) break;
+        else command += c;
+      }
+      return command.trim();
+    };
+    const tools = new Map(TOOLS.map((t) => [t.name, t]));
     // A snake_case word that starts like a tool (get_logs, launch_app) is meant as a tool or a scenario step, so it must be one.
     const verbs = new Set(TOOLS.filter((t) => t.name.includes("_")).map((t) => t.name.split("_")[0]!));
     const bad: string[] = [];
-    let commands = 0;
-    let calls = 0;
+    const seen = { commands: 0, flags: 0, calls: 0, parsed: 0 };
     for (const type of await builtInTesterTypes()) {
       const briefs = [testerBrief(type), ...(type.platforms ?? (["android", "ios"] as const)).map((platform) => testerBrief(type, { appId: "dev.tapdance.demo", platform }))];
-      // The same type on each device variant of the table: every way a brief can set a device.
-      for (const variant of MATRIX_VARIANT_NAMES) briefs.push(testerBrief({ ...type, variant }, { appId: "dev.tapdance.demo", platform: "android" }));
+      // The same type on each device variant a type can name: every way a brief can set a device.
+      for (const variant of MATRIX_VARIANT_NAMES.filter((name) => testerVariantProblem(name) === undefined)) briefs.push(testerBrief({ ...type, variant }, { appId: "dev.tapdance.demo", platform: "android" }));
       for (const brief of briefs) {
-        for (const m of brief.matchAll(/(?<![\w@/.-])tapdance((?: [a-z][a-z-]*){1,3})/g)) {
-          commands += 1;
+        for (const m of brief.matchAll(/(?<![\w@/.-])tapdance /g)) {
+          seen.commands += 1;
+          const command = commandAt(brief, m.index + m[0].length);
           const path: string[] = [];
-          for (const word of m[1]!.trim().split(" ")) {
+          for (const word of command.split(" ")) {
             const kids = children(path);
-            if (kids.length === 0) break; // the rest are arguments
+            if (kids.length === 0 || !/^[a-z][a-z-]*$/.test(word)) break; // the rest are arguments
             if (!kids.includes(word)) {
               bad.push(`${type.name}: tapdance ${[...path, word].join(" ")}`);
               break;
             }
             path.push(word);
           }
+          for (const [flag] of command.matchAll(/--[a-z][a-z-]*/g)) {
+            seen.flags += 1;
+            if (!new RegExp(`(^|[\\s,])${flag}(?=[\\s,<]|$)`, "m").test(helpOf(path))) bad.push(`${type.name}: tapdance ${path.join(" ")} has no ${flag}`);
+          }
         }
-        // A call is written as `tool {arguments}`.
-        for (const m of brief.matchAll(/\b([a-z]+(?:_[a-z]+)*) \{/g)) {
-          calls += 1;
-          if (!tools.has(m[1]!)) bad.push(`${type.name}: no MCP tool ${m[1]}`);
+        // A call is written as `tool {arguments}`. With the app and the platform filled in, the arguments are ones the tool's schema takes.
+        const filled = !brief.includes("<the app's id>");
+        for (const m of brief.matchAll(/\b([a-z]+(?:_[a-z]+)*) (\{[^{}\n]*\})/g)) {
+          seen.calls += 1;
+          const tool = tools.get(m[1]!);
+          if (!tool) bad.push(`${type.name}: no MCP tool ${m[1]}`);
+          else if (filled) {
+            seen.parsed += 1;
+            const parsed = tool.input.safeParse(JSON.parse(m[2]!));
+            if (!parsed.success) bad.push(`${type.name}: ${m[1]} ${m[2]}: ${parsed.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`).join("; ")}`);
+          }
         }
         for (const m of brief.matchAll(/\b([a-z]+)_[a-z_]+\b/g)) {
           if (verbs.has(m[1]!) && !tools.has(m[0]) && !(STEP_ACTIONS as string[]).includes(m[0])) bad.push(`${type.name}: no MCP tool ${m[0]}`);
@@ -137,10 +168,16 @@ describe("tapdance tester (built CLI, no device)", () => {
       }
     }
     expect([...new Set(bad)]).toEqual([]);
-    // The patterns above must see the commands and the calls, or the check proves nothing.
-    expect(commands).toBeGreaterThan(500);
-    expect(calls).toBeGreaterThan(200);
+    // The patterns above must see the commands, the flags and the calls, or the check proves nothing.
+    expect(seen.commands).toBeGreaterThan(500);
+    expect(seen.flags).toBeGreaterThan(300);
+    expect(seen.calls).toBeGreaterThan(300);
+    expect(seen.parsed).toBeGreaterThan(200);
+    expect(commandAt('ui type "a) b, c" --text "Email"): replaces', 0)).toBe("ui type  --text");
     expect(children(["device"])).toContain("setting");
-    expect(tools.has("add_finding") && tools.has("set_device_setting")).toBe(true);
+    expect(helpOf(["ui", "inspect"])).toContain("--all");
+    // A flag the command does not have, and an argument the tool does not take, are caught by the same checks.
+    expect(/(^|[\s,])--every(?=[\s,<]|$)/m.test(helpOf(["ui", "inspect"]))).toBe(false);
+    expect(tools.get("inspect_screen")!.input.safeParse({ every: true }).success).toBe(false);
   }, 120_000);
 });

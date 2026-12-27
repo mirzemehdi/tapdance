@@ -344,7 +344,7 @@ are marked `readOnlyHint: true`; they need no device and are no step of
 [the session's scenario](#the-session-as-a-scenario). Tapdance runs no tester and calls no model,
 and it enforces nothing of a brief but what the device calls in it set: it counts no steps and no
 minutes. The same text comes from `tapdance tester show`. See [Tester types](tester-types.md).
-Unit-tested only: no agent has followed a brief on a device.
+Unit-tested; the tools themselves have not run in an agent's session on a device (two briefs were followed from a shell: [evidence](testing/evidence/2026-12-27-tester-types.md)).
 
 ### Device state
 

@@ -25,8 +25,11 @@ file means the code exists, not that it has been tested on every platform.
   `the-change`); a project's own go into its `tapdance-testers` folder, where a type with a
   built-in type's name replaces it and the list says so. Tapdance runs no tester and calls no
   model: the user's own agent does the testing, and nothing of a brief is enforced but the device
-  settings its calls set. Unit-tested only; no agent has followed a brief on a device
-  ([tester types](docs/tester-types.md)).
+  settings its calls set. A project file's text cannot hold a control character, and only regular
+  files of the folder with plain names are read. Unit-tested; two built-in briefs were followed
+  once from a shell on an Android emulator, before the fixes those sessions led to
+  ([evidence](docs/testing/evidence/2026-12-27-tester-types.md)); the MCP tools, iOS and the other
+  types have not run on a device ([tester types](docs/tester-types.md)).
 - A findings file in a run's folder (Y-33): `findings.json`, with `version` 1 and a list of
   findings, each with a `title`, an optional `detail`, who says so (`source`: `tapdance` for a
   finding one of the run's checks decided, `agent` for a claim; never mixed), an `evidence` label

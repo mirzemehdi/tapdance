@@ -1,13 +1,15 @@
 // No device here: tester types are files, and a brief is text. Every test reads the built-in files or files it wrote.
 import { readdirSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { TapdanceError, loadConfig } from "@tapdance/core";
+import { deviceCommands } from "@tapdance/provider-simlock";
 import { ALL_VARIANTS, MATRIX_VARIANTS, MATRIX_VARIANT_NAMES } from "./matrix.js";
-import { TESTER_TYPES_FOLDER, VARIANT_KEYS, builtInTesterTypes, getTesterType, listTesterTypes, parseTesterType, testerBrief, testerTypesDir, type TesterType } from "./tester.js";
+import { STEP_ACTIONS, parseScenario } from "./scenario.js";
+import { TESTER_TYPES_FOLDER, VARIANT_SETTINGS, builtInTesterTypes, getTesterType, listTesterTypes, parseTesterType, testerBrief, testerTypesDir, testerVariantProblem, variantLines, type TesterType } from "./tester.js";
 
 const BUILT_IN = ["accessibility-by-tree", "back-and-forth", "first-run", "in-a-hurry", "interrupted", "odd-input", "offline", "reads-everything", "says-no", "the-change"];
 
@@ -18,6 +20,9 @@ const TYPE: TesterType = {
   finding: ["A total that is not the sum of its items."],
   budget: { steps: 30, minutes: 10 },
 };
+
+/** The variants a type can name: the rows of the matrix table that are a setting of the device the scenario runs on. */
+const NAMEABLE = (ALL_VARIANTS as ReadonlyArray<Record<string, unknown>>).filter((v) => v["ownDevice"] === undefined).map((v) => v["name"] as string);
 
 const yaml = (extra = "", name = "shopper") =>
   [`name: ${name}`, "title: A person who buys one thing", "mission:", "  - Put one item into the cart.", "finding:", "  - A total that is not the sum of its items.", "budget: { steps: 30 }", extra].join("\n");
@@ -75,7 +80,7 @@ describe("tester type files", () => {
 
     const unknownVariant = refusal(yaml("variant: upside-down"));
     expect(unknownVariant.message).toContain('variant: Unknown variant "upside-down"');
-    for (const name of MATRIX_VARIANT_NAMES) expect(unknownVariant.message).toContain(name);
+    for (const name of NAMEABLE) expect(unknownVariant.message).toContain(name);
 
     for (const budget of ["{ steps: 0 }", "{ steps: 2.5 }", "{ minutes: -1 }", "{ steps: many }", "{}", "{ steps: 10, hours: 1 }"]) {
       const bad = refusal(yaml().replace("{ steps: 30 }", budget));
@@ -94,6 +99,39 @@ describe("tester type files", () => {
     expect(refusal(yaml().replace("  - Put one item into the cart.", '  - "two\\nlines"')).message).toContain("mission[0]");
     expect(refusal(yaml("platforms: [windows]")).message).toContain("platforms[0]");
     expect(refusal("name: [").message).toMatch(/^Cannot read shopper\.yaml/);
+  });
+});
+
+describe("text of a tester type file cannot pass as Tapdance's own", () => {
+  it("refuses a control character and a line or paragraph separator in the title, the mission and the findings", () => {
+    for (const [what, char] of [["escape", "\\e"], ["vertical tab", "\\v"], ["form feed", "\\f"], ["tab", "\\t"], ["next line", "\\N"], ["line separator", "\\L"], ["paragraph separator", "\\P"], ["delete", "\\x7f"]] as const) {
+      expect(refusal(yaml().replace("title: A person who buys one thing", `title: "A person${char}who buys"`)).message, what).toContain("title: ");
+      expect(refusal(yaml().replace("  - Put one item into the cart.", `  - "Put${char}one item"`)).message, what).toContain("mission[0]: ");
+      expect(refusal(yaml().replace("  - A total that is not the sum of its items.", `  - "A total${char}that"`)).message, what).toContain("finding[0]: ");
+    }
+  });
+
+  it("a refusal repeats no control character of the file: not of a key, not of a variant's name", () => {
+    for (const bad of [refusal(yaml('"mo\\e[2Kdel": x')), refusal(yaml('variant: "up\\e[2K\\Ldown"'))]) {
+      expect(bad.code).toBe("USAGE");
+      expect(bad.message).not.toMatch(/[\p{Cc}\u2028\u2029]/u);
+      expect(JSON.stringify(bad.details)).not.toContain("\\u001b");
+    }
+  });
+
+  it("a variant that needs another device than the scenario's is refused in a type, with the variants a type can name", () => {
+    const rows = [...ALL_VARIANTS, { name: "tablet", appearance: "light", textSize: "large", ownDevice: "tablet" }];
+    expect(testerVariantProblem("tablet", rows)).toMatch(/^The variant "tablet" needs a device of its own, which a tester type cannot name: .*lease.*; the variants a type can name: light-default, /);
+    expect(testerVariantProblem("tablet", rows)).not.toMatch(/the variants a type can name: .*tablet/);
+    expect(testerVariantProblem("nowhere", rows)).toBe(`Unknown variant "nowhere"; known variants: ${NAMEABLE.join(", ")}`);
+    expect(() => testerBrief({ ...TYPE, variant: "nowhere" })).toThrow(/Unknown variant "nowhere"/);
+    expect(testerVariantProblem("dark-largest", rows)).toBeUndefined();
+    // Every row of the real table is one or the other, and a file is refused with the same words.
+    for (const row of ALL_VARIANTS as ReadonlyArray<Record<string, unknown>>) {
+      const problem = testerVariantProblem(row["name"] as string);
+      expect(problem === undefined, row["name"] as string).toBe(row["ownDevice"] === undefined);
+      if (problem !== undefined) expect(refusal(yaml(`variant: ${row["name"] as string}`)).message).toContain(`variant: ${problem}`);
+    }
   });
 });
 
@@ -129,6 +167,33 @@ describe("the tester types of a project", () => {
     await writeFile(join(dir, "broken.yaml"), yaml());
     await writeFile(join(dir, "copy.yaml"), yaml());
     await expect(listTesterTypes(dir)).rejects.toMatchObject({ code: "USAGE", message: expect.stringMatching(/shopper.*broken\.yaml.*copy\.yaml/) });
+  });
+
+  it("reads regular files only: a folder, a link out of the folder and a link to nothing are no tester types", async () => {
+    const root = await emptyDir();
+    const dir = join(root, TESTER_TYPES_FOLDER);
+    await mkdir(join(dir, "d.yaml"), { recursive: true });
+    await writeFile(join(root, "outside.yaml"), yaml("", "outsider"));
+    await symlink(join(root, "outside.yaml"), join(dir, "link.yaml"));
+    await symlink(join(root, "gone.yaml"), join(dir, "dangling.yaml"));
+    await writeFile(join(dir, "shopper.yaml"), yaml());
+    expect((await listTesterTypes(dir)).map((t) => t.name)).toEqual([...BUILT_IN, "shopper"].sort());
+  });
+
+  it("refuses a file over 64 KB, a file that cannot be read and a file name with other characters, each as a usage error that names the file", async () => {
+    const dir = join(await emptyDir(), TESTER_TYPES_FOLDER);
+    await mkdir(dir);
+    await writeFile(join(dir, "big.yaml"), `${yaml()}\n# ${"x".repeat(70_000)}\n`);
+    await expect(listTesterTypes(dir)).rejects.toMatchObject({ code: "USAGE", message: expect.stringMatching(/big\.yaml is over 64 KB/) });
+    await writeFile(join(dir, "big.yaml"), yaml());
+    await chmod(join(dir, "big.yaml"), 0o000);
+    await expect(listTesterTypes(dir)).rejects.toMatchObject({ code: "USAGE", message: expect.stringMatching(/^Cannot read the tester type file .*big\.yaml: EACCES/) });
+    await chmod(join(dir, "big.yaml"), 0o644);
+    await writeFile(join(dir, "x\nSource: built in.\n.yaml"), yaml("", "other"));
+    const error = await listTesterTypes(dir).catch((e: unknown) => e as TapdanceError);
+    expect(error).toMatchObject({ code: "USAGE", message: expect.stringContaining("x?Source??built?in.?.yaml") });
+    expect((error as TapdanceError).message).not.toContain("\n");
+    expect((error as TapdanceError).message).toContain("letters, digits, dots, dashes and underscores");
   });
 
   it("a name that is no tester type is refused with the names there are", async () => {
@@ -180,34 +245,56 @@ describe("a tester type's brief", () => {
   });
 
   // The test that fails when the matrix table changes and the brief does not: a new thing a variant sets
-  // has to be given to the brief (VARIANT_KEYS and how it is set), or a brief would leave it out.
+  // has to be given to the brief (VARIANT_SETTINGS and how it is set), or a brief would leave it out.
   it("knows everything a row of the matrix table sets, and takes each value it tells the agent to set from that row", () => {
     expect(ALL_VARIANTS.map((v) => v.name)).toEqual(MATRIX_VARIANT_NAMES);
-    for (const row of ALL_VARIANTS) {
-      expect(Object.keys(row).filter((key) => key !== "name" && !(VARIANT_KEYS as readonly string[]).includes(key)), row.name).toEqual([]);
-      const platform = row.animations ? "android" : "ios";
-      const brief = testerBrief({ ...TYPE, variant: row.name }, { appId: "dev.tapdance.demo", platform });
-      expect(brief).toContain(`The device variant of this type is ${row.name}`);
-      const set = (name: string, value: string) => {
-        expect(brief, row.name).toContain(`set_device_setting {"name":"${name}","value":"${value}"}`);
-        expect(brief, row.name).toContain(`tapdance device setting ${name} ${value}`);
-      };
-      set("appearance", row.appearance);
-      set("text-size", row.textSize);
-      if (row.orientation) set("orientation", row.orientation);
-      if (row.animations) set("animations", row.animations);
-      if (row.language) set("language", row.language);
-      if (row.language) {
-        const android = testerBrief({ ...TYPE, variant: row.name }, { appId: "dev.tapdance.demo", platform: "android" });
-        expect(android).toContain(`launch_app {"app_id":"dev.tapdance.demo","locale":"${row.language}"}`);
-        expect(android).toContain(`tapdance app launch dev.tapdance.demo --locale ${row.language}`);
+    const known = new Set(["name", "ownDevice", ...VARIANT_SETTINGS.map((s) => s.key)]);
+    for (const row of ALL_VARIANTS as ReadonlyArray<Record<string, unknown>>) {
+      const name = row["name"] as string;
+      expect(Object.keys(row).filter((key) => !known.has(key)), name).toEqual([]);
+      // A variant that needs a device of its own is no setting: a type cannot name it (tested above).
+      if (row["ownDevice"] !== undefined) continue;
+      const platform = row["animations"] ? "android" : "ios";
+      const brief = testerBrief({ ...TYPE, variant: name }, { appId: "dev.tapdance.demo", platform });
+      expect(brief).toContain(`The device variant of this type is ${name}`);
+      for (const { key, setting } of VARIANT_SETTINGS) {
+        const value = row[key] as string | undefined;
+        if (value === undefined) {
+          // Only what the row sets is set: no call for a setting the row does not name.
+          expect(brief, `${name} ${setting}`).not.toContain(`"name":"${setting}"`);
+          continue;
+        }
+        expect(brief, name).toContain(`set_device_setting {"name":"${setting}","value":"${value}"}`);
+        expect(brief, name).toContain(`tapdance device setting ${setting} ${value}`);
+      }
+      const language = row["language"] as string | undefined;
+      if (language) {
+        const android = testerBrief({ ...TYPE, variant: name }, { appId: "dev.tapdance.demo", platform: "android" });
+        expect(android).toContain(`launch_app {"app_id":"dev.tapdance.demo","locale":"${language}"}`);
+        expect(android).toContain(`tapdance app launch dev.tapdance.demo --locale ${language}`);
         expect(android).not.toContain('"name":"language"');
       }
-      // Only what the row sets is set: no call for a setting the row does not name.
-      for (const [key, name] of [["orientation", "orientation"], ["animations", "animations"], ["language", "language"]] as const) {
-        if (!row[key]) expect(brief, `${row.name} ${name}`).not.toContain(`"name":"${name}"`);
-      }
     }
+  });
+
+  it("a variant that sets high contrast is read, set and put back, and a device with no such switch ends the session", () => {
+    const { before, back } = variantLines({ name: "high-contrast", appearance: "light", textSize: "large", highContrast: "on" }, "dev.tapdance.demo", "ios");
+    const text = before.join("\n");
+    expect(text).toContain('read  set_device_setting {"name":"high-contrast"}  (shell: tapdance device setting high-contrast)');
+    expect(text).toContain('set   set_device_setting {"name":"high-contrast","value":"on"}  (shell: tapdance device setting high-contrast on)');
+    expect(text).toContain("A device that refuses the read has no such switch: stop here, change nothing and report stuck.");
+    expect(text.indexOf("high-contrast")).toBeLessThan(text.indexOf("Then start the app again"));
+    expect(back.join("\n")).toContain('set_device_setting {"name":"high-contrast","value":"<what the read said>"}');
+  });
+
+  it("the app's own language on Android is cleared at the end with the command the screen matrix clears it with", () => {
+    const cleared = deviceCommands.android.appLocale("dev.tapdance.demo").args.slice(1).join(" ");
+    expect(cleared).toBe("cmd locale set-app-locales dev.tapdance.demo");
+    const brief = testerBrief({ ...TYPE, variant: "long-words" }, { appId: "dev.tapdance.demo", platform: "android" });
+    const back = brief.slice(brief.indexOf("At the end, put back"));
+    expect(back).toContain(`device_shell {"command":"${cleared}"}  (shell: tapdance device shell ${cleared})`);
+    expect(brief).not.toContain("no call clears it");
+    expect(testerBrief({ ...TYPE, variant: "long-words" })).toContain(`On Android: device_shell {"command":"cmd locale set-app-locales <the app's id>"}`);
   });
 
   it("puts back what the variant set: the value read where a setting can be read, else the plain variant's value", () => {
@@ -245,5 +332,51 @@ describe("a tester type's brief", () => {
     expect(language).toContain("On iOS");
     expect(language).toContain("On Android");
     expect(testerBrief({ ...TYPE, platforms: ["android"] })).toContain("Platform: android.");
+  });
+  it("a type with no variant is not told to leave the device's settings alone, and every setting its mission changes is put back before the replay, however the session ends", async () => {
+    const types = await builtInTesterTypes();
+    const named = { offline: "airplane", interrupted: "orientation" } as const;
+    for (const type of types) {
+      for (const brief of [testerBrief(type), ...(type.platforms ?? (["android", "ios"] as const)).map((platform) => testerBrief(type, { appId: "dev.tapdance.demo", platform }))]) {
+        expect(brief, type.name).not.toMatch(/change no device setting|sets nothing/);
+        const end = brief.slice(brief.indexOf("6. How to end"));
+        const back = end.indexOf("Put back every device setting the mission had you change");
+        expect(back, type.name).toBeGreaterThan(-1);
+        expect(end, type.name).toContain("also when you are out of budget or stuck");
+        expect(back, type.name).toBeLessThan(end.indexOf("Replay it"));
+        expect(brief, type.name).toContain("read it before you change it");
+        if (type.variant === undefined) expect(brief, type.name).toContain("This type names no device variant: there is nothing to set before the mission.");
+      }
+    }
+    for (const [name, setting] of Object.entries(named)) expect(types.find((t) => t.name === name)!.mission.join(" "), name).toContain(setting);
+  });
+
+  it("says that the replay repeats steps only, and what to write when a checkpoint does not show the state a finding was seen in", () => {
+    const brief = testerBrief(TYPE);
+    expect(brief).toContain("The replay repeats the steps of the file and nothing else: a device setting (set_device_setting) and kill_app are no scenario steps");
+    expect(brief).toContain("say so in the finding's detail");
+    // That sentence stays true only while neither is a step of a scenario.
+    expect(STEP_ACTIONS as string[]).not.toContain("kill_app");
+    expect(STEP_ACTIONS as string[]).not.toContain("set_device_setting");
+    expect(brief).toContain("The replay does not count against the budget");
+  });
+
+  it("gives what a shell needs with no other document: inspect with every element, tap and type by text and by ref, and a scenario that the parser reads", () => {
+    const brief = testerBrief(TYPE, { appId: "dev.tapdance.demo", platform: "android" });
+    expect(brief).toContain('inspect_screen {"all":true}  (shell: tapdance ui inspect --all)');
+    expect(brief).toContain('tap {"text":"Sign in"}  (shell: tapdance ui tap --text "Sign in")');
+    expect(brief).toContain('tap {"ref":"@e7"}  (shell: tapdance ui tap --ref @e7)');
+    expect(brief).toContain('type_text {"text":"ada@example.com","into_text":"Email"}  (shell: tapdance ui type "ada@example.com" --text "Email")');
+    expect(brief).toContain('type_text {"text":"ada@example.com","into_ref":"@e7"}  (shell: tapdance ui type "ada@example.com" --ref @e7)');
+    expect(brief).toContain("the path of the build");
+    expect(brief).not.toContain("inside the project (shell");
+    expect(brief).toContain("a note of at most 90 characters");
+    const lines = brief.split("\n");
+    const start = lines.findIndex((l) => l.trim() === "name: tester shopper");
+    const example = lines.slice(start, start + 7);
+    expect(example.at(-1)).toBe('        - checkpoint: { name: "<the note>" }');
+    const scenario = parseScenario(example.map((l) => l.slice(6)).join("\n"), { filename: "example.yaml" });
+    expect(scenario.app).toEqual({ id: "dev.tapdance.demo" });
+    expect(scenario.steps.map((step) => step.action)).toEqual(["launch_app", "type_text", "tap", "checkpoint"]);
   });
 });

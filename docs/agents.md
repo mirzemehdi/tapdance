@@ -389,8 +389,8 @@ Working while you watch:
 > `retryAfterMs` and retry, and do not release or re-lease. If you get `LEASE_LOST`, lease a new device
 > and reinstall. Release the device when you are done.
 
-Testing as one kind of person (a [tester type](tester-types.md); unit-tested only, no agent has
-followed a brief on a device yet):
+Testing as one kind of person (a [tester type](tester-types.md); two briefs were followed from a
+shell on an Android emulator, the MCP tools have not run in an agent's session on a device):
 
 > Call `list_tester_types`, then `get_tester_brief` for `says-no` with my app `com.example.myapp` on
 > Android, and follow the brief it returns: its mission, what counts as a finding, its budget and

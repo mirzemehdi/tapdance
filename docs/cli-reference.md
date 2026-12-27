@@ -782,7 +782,7 @@ and calls no model. The file format, the built-in types and a whole brief are in
 [Tester types](tester-types.md).
 
 `tester list` prints one line per type: its name, its title, its device variant (`–` when it names
-none) and where it comes from: `built in`, or `project:` with the file's path, and
+none), its platforms (`both`, `android` or `ios`) and where it comes from: `built in`, or `project:` with the file's path, and
 `(replaces the built-in type)` when it has a built-in type's name. The last line names the
 project's own folder, `tapdance-testers` beside the project's `tapdance.config.json` (the working
 directory when the project has none; with `--config <path>`, beside that file). With `--json`
@@ -804,9 +804,11 @@ the brief says.
 Exit code 2 for a name that is no tester type (the message lists the names), a `--platform` that
 is not `android` or `ios`, an `--app` that is not an app id, and a file of the project's folder
 that is not a valid tester type or has the name of another file's type (the message names the
-file and what is wrong in it). Exit code 8 (`NOT_SUPPORTED`) for a platform the type is not
+file and what is wrong in it), that is over 64 KB or cannot be read, or whose name has other
+characters than letters, digits, dots, dashes and underscores. A folder and a link in that folder
+are not read. Exit code 8 (`NOT_SUPPORTED`) for a platform the type is not
 written for (`offline` with `--platform ios`) and for a type on the variant `reduced-motion` with
-`--platform ios`. Unit-tested only: no agent has followed a brief on a device.
+`--platform ios`. Unit-tested; two built-in briefs (`reads-everything`, `odd-input`) were followed once from a shell on an Android emulator, before the fixes those sessions led to ([evidence](testing/evidence/2026-12-27-tester-types.md)); the brief as it is now, the MCP tools, iOS and the other types have not run on a device.
 
 ### `proof comment`
 
@@ -2893,8 +2895,8 @@ Options:
 Commands:
   list                   List the tester types: the built-in ones and the ones
                          in the project's tapdance-testers folder, each with its
-                         title, its device variant and where it comes from.
-                         Needs no device
+                         title, its device variant, its platforms and where it
+                         comes from. Needs no device
   show [options] <name>  Print a tester type as a brief an agent follows: the
                          mission, what counts as a finding, the device variant
                          to set and to put back, the budget, how to record a
@@ -2909,8 +2911,8 @@ Commands:
 Usage: tapdance tester list [options]
 
 List the tester types: the built-in ones and the ones in the project's
-tapdance-testers folder, each with its title, its device variant and where it
-comes from. Needs no device
+tapdance-testers folder, each with its title, its device variant, its platforms
+and where it comes from. Needs no device
 
 Options:
   -h, --help  display help for command

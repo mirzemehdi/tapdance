@@ -18,14 +18,14 @@ export function registerTesterCommands(program: Command, globals: () => GlobalOp
 
   tester
     .command("list")
-    .description("List the tester types: the built-in ones and the ones in the project's tapdance-testers folder, each with its title, its device variant and where it comes from. Needs no device")
+    .description("List the tester types: the built-in ones and the ones in the project's tapdance-testers folder, each with its title, its device variant, its platforms and where it comes from. Needs no device")
     .action(async () => {
       const out = output(globals());
       try {
         const dir = await folder();
         const types = await listTesterTypes(dir);
         out.result({ folder: dir, testerTypes: types.map(testerTypeSummary) }, () =>
-          [table(types.map((t) => [t.name, t.title, t.variant ?? "–", from(t)])), dim(`The project's own types: ${dir}. A type's brief: tapdance tester show <name>`)].join("\n"),
+          [table(types.map((t) => [t.name, t.title, t.variant ?? "–", t.platforms?.join(", ") ?? "both", from(t)])), dim(`The project's own types: ${dir}. A type's brief: tapdance tester show <name>`)].join("\n"),
         );
       } catch (error) {
         process.exitCode = out.error(error);

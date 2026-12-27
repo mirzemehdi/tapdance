@@ -1,6 +1,9 @@
 # Tester types
 
-> **Status:** unit-tested only. No agent has followed a brief on a device yet: [STATUS.md](../STATUS.md), row Y-30.
+> **Status:** unit-tested, and the briefs of two built-in types (`reads-everything`, `odd-input`) were
+> followed once from a shell on an Android emulator, before the fixes those sessions led to
+> ([evidence](testing/evidence/2026-12-27-tester-types.md)). Not seen on a device: the brief as it is
+> now, the MCP tools, iOS, the other eight types and a project's own type. [STATUS.md](../STATUS.md), row Y-30.
 
 A tester type is one kind of person using an app: someone who opens it for the first time, someone
 in a hurry, someone who says no to everything it asks for. It is a small file with a mission, what
@@ -35,6 +38,7 @@ checks it:
 | The mission | The agent. Tapdance does not know what the agent tried. |
 | What counts as a finding | The agent. A finding it adds is marked as claimed by the agent, with an evidence label Tapdance sets itself ([findings](findings.md)). |
 | The budget (steps, minutes) | The agent. Tapdance counts no steps and no minutes for a session and stops nothing. |
+| What the mission changes on the device (the network, the orientation) and its put-back | The agent. The brief tells it to read a setting before it changes it and to put it back before the replay, however the session ends. |
 | How to end (the scenario, the replay, the release) | The agent. A device it does not release is released the way every lease is: when the MCP server exits, or by the lease's own time limits ([lease lifetime](agents.md#lease-lifetime)). |
 
 So a report that says "finished, within the budget" is the agent's word. What Tapdance decides
@@ -59,7 +63,9 @@ write into that run.
 `tapdance tester show <name>` prints each one's mission and findings. Three notes:
 
 - `offline` is for Android only: it turns the network off with the device setting `airplane`, which
-  the iOS simulator refuses (it uses the Mac's network).
+  the iOS simulator refuses (it uses the Mac's network). Its mission and the mission of
+  `interrupted` (the orientation) change a device setting themselves; see [Limits](#limits) for
+  what the replay shows of that.
 - `the-change` takes no input from Tapdance. Its mission tells the agent to learn what changed from
   the user's words or from the difference between the branch and its base, with the agent's own
   tools. Tapdance reads no code.
@@ -89,10 +95,10 @@ budget:
 | Field | Required | What it is |
 | --- | --- | --- |
 | `name` | yes | The id: lower case letters, digits and single dashes, at most 40 characters. `tapdance tester show` takes it. |
-| `title` | yes | One line, at most 120 characters. |
+| `title` | yes | One line, at most 120 characters, with no control character. |
 | `variant` | no | One device variant by name, from the table `tapdance matrix --variants` runs ([a screen matrix](scenarios.md#a-screen-matrix)). The brief tells the agent to set it before the mission and to put it back at the end. A name that is no variant is refused with the names there are. |
 | `platforms` | no | `android`, `ios` or both: the platforms the type is written for. Both when left out. |
-| `mission` | yes | What to try: 1 to 12 lines, each one line of at most 300 characters. |
+| `mission` | yes | What to try: 1 to 12 lines, each one line of at most 300 characters, with no control character. |
 | `finding` | yes | What counts as a finding: 1 to 12 lines, as above. |
 | `budget` | yes | `steps`, `minutes` or both, each a positive whole number (`steps` at most 10000, `minutes` at most 600). |
 
@@ -110,13 +116,20 @@ Put your files into the folder **`tapdance-testers`** of the project: beside the
 `tapdance-artifacts` folder goes by default). `tapdance tester list` prints the folder, and its
 `--json` output has it as `folder`.
 
-- Every `.yaml` and `.yml` file of the folder is a tester type; other files are ignored. Folders
-  inside it are not read.
+- Every `.yaml` and `.yml` file of the folder is a tester type; other files are ignored. Only
+  regular files are read: a folder inside it and a link (to a file inside the folder or outside it)
+  are not.
+- A file's name may hold letters, digits, dots, dashes and underscores, and a file may hold 64 KB.
+  A `.yaml` or `.yml` file with another name, a larger one and one that cannot be read are refused
+  (exit code 2), and the message names the file.
 - A type with the name of a built-in one **replaces** it. The list says which is which: `built in`,
   or `project:` with the file's path and `(replaces the built-in type)`; in JSON, `source`
   (`built-in` or `project`), `path` and `replacesBuiltIn`. The brief names the file too.
 - Two files with the same `name` are refused, and so is a file that is not a valid tester type: the
   list then fails and names the file.
+- The text of a file is printed into the brief as it is, so a line of a file cannot hold a control
+  character (an escape sequence, a line or paragraph separator): the file is refused, and the
+  message repeats no control character of it.
 
 A file in this folder is instructions your agent follows, like the project's other instructions for
 agents. It comes with the project's code: read a type that someone else added before you tell an
@@ -139,17 +152,24 @@ own language on Android). A platform the type is not written for, and `reduced-m
 The values of a device variant are taken from the same table the screen matrix runs, not written a
 second time. What the brief puts back: a setting that can be read (`text-size`, `orientation`,
 `animations`, the iOS `language`) is read first and put back to what was read; `appearance` has no
-read and is put back to `light`, as a screen matrix does; the app's own language on Android has no
-call that clears it and ends when the device is released.
+read and is put back to `light`, as a screen matrix does; the app's own language on Android is
+cleared with the command a screen matrix clears it with, through the emulator's shell
+(`tapdance device shell cmd locale set-app-locales <appId>`), which a host that does not allow that
+shell refuses.
+
+A setting the mission itself changes (the network in `offline`, the orientation in `interrupted`)
+is not part of a variant. The brief tells the agent to read it before changing it, where the
+setting has a read, and to put it back first of all at the end, before the replay, also when the
+session ends out of budget or stuck.
 
 How a session ends: the agent saves what it did as a scenario file, replays it with `run_scenario`
 (`tapdance run`), adds each finding to that run with `add_finding` (`tapdance finding add`) at the
 checkpoint of its screen, puts the settings back, releases the device, and reports how the session
 ended: finished, out of budget, or stuck. Over MCP the session's actions are already written down
 as `session.scenario.yaml` ([the session as a scenario](mcp.md#the-session-as-a-scenario)), with a
-checkpoint for each screenshot the agent took; from a shell the agent writes the scenario itself.
-The device settings an agent changed are not steps of that file: the replay runs on the device as
-the agent left it.
+checkpoint for each screenshot the agent took; from a shell the agent writes the scenario itself,
+and the brief has a small example with a `checkpoint` step. The replay does not count against the
+budget.
 
 ### A whole brief
 
@@ -179,7 +199,7 @@ Something that only differs from what you would have built is not a finding.
 Lease a device when this session holds none, and start the app:
     lease_device {"platform":"android"}  (shell: tapdance device lease --platform android)
     launch_app {"app_id":"dev.tapdance.demo","relaunch":true}  (shell: tapdance app launch dev.tapdance.demo --relaunch)
-  An app that is not on the device is installed first: install_app with the path of the build inside the project (shell: tapdance app install <path>).
+  An app that is not on the device is installed first: install_app with the path of the build (shell: tapdance app install <path>).
 The device variant of this type is light-largest, a row of the table `tapdance matrix --variants` runs. Set it before the first step of the mission. Where a setting can be read, read it first and write the answer down: you put it back at the end.
   appearance (Tapdance has no read for it):
     set   set_device_setting {"name":"appearance","value":"light"}  (shell: tapdance device setting appearance light)
@@ -188,9 +208,13 @@ The device variant of this type is light-largest, a row of the table `tapdance m
     set   set_device_setting {"name":"text-size","value":"extra-extra-extra-large"}  (shell: tapdance device setting text-size extra-extra-extra-large)
 Then start the app again, so that it takes the settings:
     launch_app {"app_id":"dev.tapdance.demo","relaunch":true}  (shell: tapdance app launch dev.tapdance.demo --relaunch)
-The tools you drive it with, and the same for a shell:
-  inspect_screen (tapdance ui inspect): the screen as elements with a ref, a role and a label. Choose targets from it.
-  tap (tapdance ui tap), type_text (tapdance ui type), swipe (tapdance ui swipe), wait_for (tapdance ui wait)
+A device setting the mission itself has you change (the network, the orientation) is yours to put back, in part 6: read it before you change it, where the setting has a read (the same call with no value), and write the answer down.
+The tools you drive it with, each with the same for a shell:
+  inspect_screen {}  (shell: tapdance ui inspect): the screen's controls, each with a ref, a role and a label. Choose targets from it.
+  inspect_screen {"all":true}  (shell: tapdance ui inspect --all): every element, also the texts that are no control (a title, an error text, a label). Read a screen with this one: the plain call leaves those texts out.
+  tap {"text":"Sign in"}  (shell: tapdance ui tap --text "Sign in"): by the visible text. By ref: tap {"ref":"@e7"}  (shell: tapdance ui tap --ref @e7)
+  type_text {"text":"ada@example.com","into_text":"Email"}  (shell: tapdance ui type "ada@example.com" --text "Email"): replaces the field's content. By ref: type_text {"text":"ada@example.com","into_ref":"@e7"}  (shell: tapdance ui type "ada@example.com" --ref @e7)
+  swipe (tapdance ui swipe), wait_for (tapdance ui wait)
   press_key (tapdance ui key): back, home, enter, dismiss_keyboard, app_switcher
   handle_alert (tapdance ui alert): get, accept or dismiss a system dialog
   launch_app (tapdance app launch), stop_app (tapdance app stop), kill_app (tapdance app kill: the app ended the way a user swipes it away), clear_app_data (tapdance app clear)
@@ -203,25 +227,36 @@ Tapdance enforces nothing here but what those calls set on the device. The missi
 
 4. The budget
 At most 60 steps and at most 20 minutes: stop at whichever comes first. A step is one call that acts on the device (a tap, typed text, a swipe, a key, a start of the app); a read such as inspect_screen is none.
+The replay does not count against the budget, and neither do the other calls of part 6.
 You keep the count yourself: Tapdance counts no steps and no minutes for a session and stops nothing.
 
 5. Recording a finding
 A finding is written into findings.json of a scenario run and points at a checkpoint of that run. So during the mission you mark the screen, and you add the finding after the replay of part 6.
-- At the screen that shows a finding, take a screenshot with a note that names the screen, each note once: take_screenshot {"note":"<the screen>"}  (shell: tapdance screenshot --note "<the screen>"). Over MCP that screenshot becomes a checkpoint step of that name in the session's scenario.
+- At the screen that shows a finding, take a screenshot with a note of at most 90 characters that names the screen, each note once: take_screenshot {"note":"<the screen>"}  (shell: tapdance screenshot --note "<the screen>"). Over MCP that screenshot becomes a checkpoint step of that name in the session's scenario; from a shell you write that checkpoint step yourself (part 6).
 - Keep for yourself: one line that says what is wrong, what you saw, what you expected, and the note.
 - After the replay, add each finding to the run, with the checkpoint of its screen:
     add_finding {"title":"<what is wrong, one line>","detail":"<what you saw and what you expected>","checkpoint":"<the note>","run":"runs/tester-reads-everything"}  (shell: tapdance finding add "<what is wrong, one line>" --detail "<what you saw and what you expected>" --checkpoint "<the note>" --run runs/tester-reads-everything)
   Tapdance marks it as claimed by the agent and sets its evidence label itself: screenshot when the run holds that checkpoint's screenshot, none when it does not. A finding never changes the run's verdict.
   A checkpoint the replay did not reach is refused by name: add the finding with no checkpoint and say in its detail that the replay did not reach the screen (it then points at the last checkpoint the run passed).
+  The replay repeats the steps of the file and nothing else: a device setting (set_device_setting) and kill_app are no scenario steps, so a checkpoint's screenshot can show the screen without the state you saw the finding in (the network off, the device turned, the app ended and started again). When it does, say so in the finding's detail: the label screenshot then says only that the run holds a picture of that screen.
 
 6. How to end
-Stop when the mission is done, when the budget is used up, or when you are stuck (the same screen after three different tries). Then, in this order:
-a. Save the session as a scenario file in the project, tester-reads-everything.scenario.yaml. Over MCP: get_test_artifacts {} names session.scenario.yaml, your successful actions as a scenario with a checkpoint for each screenshot; copy it, read the comments at its top and change what they name. From a shell nothing is written down for you: write the steps you took as a scenario file, with a checkpoint step at each screen that shows a finding (the format: tapdance run --help).
-b. Replay it on this device, before you put the settings back: run_scenario {"path":"tester-reads-everything.scenario.yaml","out":"runs/tester-reads-everything"}  (shell: tapdance run tester-reads-everything.scenario.yaml --out runs/tester-reads-everything). A FAIL or an UNSURE is an answer: report it as it is.
-c. Add the findings to that run (part 5).
-d. Put back the settings (part 3).
-e. Release the device: release_device {}  (shell: tapdance device release)
-f. Report: this tester type, how the session ended in one of three words (finished, out of budget, or stuck), the steps and minutes you used, each finding with its evidence label, and the run's verdict with its proofPath.
+Stop when the mission is done, when the budget is used up, or when you are stuck (the same screen after three different tries). Then, in this order, however the session ended:
+a. Put back every device setting the mission had you change, to what you read before you changed it; a setting with no read goes back to the value the mission ends with. Do this first, before the replay, also when you are out of budget or stuck.
+b. Save the session as a scenario file in the project, tester-reads-everything.scenario.yaml. Over MCP: get_test_artifacts {} names session.scenario.yaml, your successful actions as a scenario with a checkpoint for each screenshot; copy it, read the comments at its top and change what they name. From a shell nothing is written down for you: write the steps you took as a scenario file, with a checkpoint step at each screen you took a note at. Name targets by text or id: a ref does not outlive its screen. For example:
+      name: tester reads-everything
+      app: { id: dev.tapdance.demo }
+      steps:
+        - launch_app: { app_id: dev.tapdance.demo, relaunch: true }
+        - type_text: { text: "ada@example.com", into_text: "Email" }
+        - tap: { text: "Sign in" }
+        - checkpoint: { name: "<the note>" }
+   The other steps: tapdance run --help.
+c. Replay it on this device, before you put the variant's settings back: run_scenario {"path":"tester-reads-everything.scenario.yaml","out":"runs/tester-reads-everything"}  (shell: tapdance run tester-reads-everything.scenario.yaml --out runs/tester-reads-everything). A FAIL or an UNSURE is an answer: report it as it is.
+d. Add the findings to that run (part 5).
+e. Put back the variant's settings (part 3).
+f. Release the device: release_device {}  (shell: tapdance device release)
+g. Report: this tester type, how the session ended in one of three words (finished, out of budget, or stuck), the steps and minutes you used, each finding with its evidence label, the run's verdict with its proofPath, and each device setting you could not put back.
 ```
 
 ## JSON
@@ -243,6 +278,25 @@ type of the project.
 `tapdance --json tester show <name>` gives `{ testerType, app?, platform?, brief }`: `testerType`
 is the list's entry with `mission` and `finding`, `app` and `platform` are what was passed, and
 `brief` is the text. The MCP tool `get_tester_brief` gives `{ testerType, brief }`.
+
+## Limits
+
+- **The replay repeats steps, not the device's state.** A device setting and `kill_app` are not
+  scenario steps. A finding seen with the network off, with the device turned, or after the app
+  was ended is added at a checkpoint whose screenshot can show the screen without that state, and
+  it still gets the evidence label `screenshot`: the label says that the run holds a picture of
+  that screen, not that the picture shows the fault. The brief tells the agent to say so in the
+  finding's `detail`.
+- **A value of only spaces cannot be typed by selector.** Typing one space into a field named by
+  its text is refused (`fill requires text after selector`); by ref it worked. A scenario file
+  names targets by text or id, so such a value does not replay. An emoji into a masked password
+  field was refused too. Both were seen on an Android emulator
+  ([evidence](testing/evidence/2026-12-27-tester-types.md)). `odd-input` tells the agent to leave
+  out a value the tool cannot type; it is no finding about the app.
+- **A note is 90 characters at most.** Over MCP a screenshot's note becomes the checkpoint's name,
+  cut at 90 characters, and `add_finding` takes the checkpoint by that name.
+- **A budget is small.** `odd-input` cannot try every value in every field within its budget; its
+  mission says to try one value of each kind first.
 
 ## What this does not do
 

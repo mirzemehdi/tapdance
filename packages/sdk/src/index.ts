@@ -80,6 +80,7 @@ export {
   testerBrief,
   testerTypeSummary,
   testerTypesDir,
+  testerVariantProblem,
   validateTesterType,
   type ListedTesterType,
   type TesterBriefOptions,
