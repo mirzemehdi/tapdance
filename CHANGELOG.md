@@ -111,10 +111,14 @@ file means the code exists, not that it has been tested on every platform.
   `UiElement`, MCP `inspect_screen`). An earlier build ran on an Android emulator and an iOS
   simulator ([evidence](docs/testing/evidence/2026-12-27-security-checks.md)): the three checks were `info` on both
   and no verdict changed; on Android a password field that was not marked was reported, and a
-  made-up bearer token in a crash's text was named and masked, in no file of the run's folder. Not
-  seen on a device: any finding on iOS, the other secret shapes, a build with debuggable, cleartext
-  traffic or backup declared, an iOS app with App Transport Security off, and the changes made after
-  those runs, which are unit-tested with fake providers.
+  made-up bearer token in a crash's text was named and masked, in no file of the run's folder. The
+  build after the last changes ran once more on the Android emulator (the same record): only the
+  two text fields of the demo app's sign-in screen, of its 17 elements, carried `secure`, and the
+  run was PASS with the three checks `info`. Not seen on a device: any finding on iOS, the other
+  secret shapes, a build with debuggable, cleartext traffic or backup declared, an iOS app with App
+  Transport Security off, the build after the last changes on iOS, and the other changes made after
+  the first runs (the wording of the results, a log file that still holds a value, an `Info.plist`
+  that cannot be read), which are unit-tested with fake providers.
 
 ### Changed
 

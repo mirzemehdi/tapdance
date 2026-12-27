@@ -360,9 +360,13 @@ Run on an Android emulator and an iOS simulator, in the build before the last ch
 checks ([evidence](testing/evidence/2026-12-27-security-checks.md)): the three checks reported
 `info` on both and the verdicts stayed as they were; on Android a password field that was not marked
 was reported, and a made-up bearer token in a crash's text was named, masked, and in no file of the
-run's folder. Not seen on a device: any finding on iOS, the other secret shapes, a build with
-debuggable, cleartext traffic or backup declared, and an iOS app with App Transport Security off.
-Those, and the changes made after the runs, are unit-tested with fake providers.
+run's folder. The build after those changes ran once more on the Android emulator: of the 17
+elements of the demo app's sign-in screen only the two text fields carried `secure`, and the run
+was PASS with the three checks `info`. Not seen on a device: any finding on iOS, the other secret
+shapes, a build with debuggable, cleartext traffic or backup declared, an iOS app with App Transport
+Security off, and the build after the changes on iOS. Those, and the other changes made after the
+first runs (the wording of the results, a log file that still holds a value, an `Info.plist` that
+cannot be read), are unit-tested with fake providers.
 
 | Check | What it reports | What it reads | OWASP MASVS group |
 | --- | --- | --- | --- |

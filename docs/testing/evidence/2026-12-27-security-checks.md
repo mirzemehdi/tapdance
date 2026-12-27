@@ -2,7 +2,7 @@
 
 Runs of the two demo apps with `--out`: the apps as they are, an Android build with a password
 field that is not marked as one, and an Android build that crashes with a made-up token in the
-crash text.
+crash text. Then one more run of the Android demo app as it is, after the checks were changed.
 
 **What these runs are not.** One emulator model and one simulator model on one Mac, each case once.
 The two changed builds are Android only: on iOS only the app as it is ran, so no finding of any of
@@ -12,22 +12,24 @@ a Stripe live key) were not seen on a device. No build with `debuggable`, cleart
 backup allowed, and no iOS app that switches App Transport Security off, was run. Nothing here is
 in a release.
 
-**The build that ran is the one before the fixes that followed its review.** Those fixes were not
-run on a device. They change what is recorded here in three places: an element that is no text field
-no longer carries `secure` (in this build every Android element did, as recorded below); a
-`password_fields` line now ends "is not marked as a password field in the UI tree"; and the
-`build_declarations` summaries quoted below read differently (an iOS build that does not set the key
+**Two builds ran.** Every section but the last is of the build before the fixes that followed its
+review, on both platforms. The last section is one more run of the build after them, on the Android
+emulator only. Of those fixes that run checked one on a device: an element that is no text field no
+longer carries `secure` (in the first build every Android element did, as recorded below). The
+others were not checked on a device: the changed wording of the results (a `password_fields` line
+now ends "is not marked as a password field in the UI tree"; an iOS build that does not set the key
 now reads "does not set NSAllowsArbitraryLoads, which would switch App Transport Security off; its
-other keys are not judged", and an Android build that does not declare `android:usesCleartextTraffic`
-gets one more sentence on Android's default). The other fixes are in what these runs did not reach:
-a log file that could not be copied into the run's folder, an `Info.plist` that cannot be read, and
-a build that names a network security configuration.
+other keys are not judged"; an Android build that does not declare `android:usesCleartextTraffic`
+gets one more sentence on Android's default, and one that names a network security configuration
+another), the reading of an `Info.plist` that is not a property list with a dictionary, and the
+detail line that names a log file which still holds what was found. The build after the fixes did
+not run on iOS.
 
 ## Environment
 
 | | |
 | --- | --- |
-| Tapdance | Built from the branch `feat/security-checks` at the commit that is `87d547b` in the branch now (the run was made before that commit was rebased onto `main` and before the fixes named above) |
+| Tapdance | Built from the branch `feat/security-checks` before it was rebased onto `main`, the first runs before the review fixes and the second after them |
 | Machine | A Mac with Apple silicon, its local worker on Simlock 0.12.0 with agent-device 0.22.15 |
 | Android device | Android emulator: Pixel 8, API 34 |
 | iOS device | iOS simulator: iPhone 16, iOS 26.5 |
@@ -82,3 +84,13 @@ The demo app with `breaks/crash-after-sign-in.patch`, the exception's message ch
 - `proof-message.txt` has the line `Security, not judged: log_secrets`.
 
 All devices were released after their runs; the demo app's source was restored.
+
+## Android, the build after the fixes
+
+One more run on the Android emulator, of the build after the review fixes, with the demo app as it
+is.
+
+- `tapdance --json ui inspect --all` on the sign-in screen: 17 elements, and only the two text
+  fields carry `secure`, the email field `false` and the password field `true`. No other element
+  has the key.
+- The sign-in scenario: PASS, with the three checks `info`.
