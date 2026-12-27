@@ -669,7 +669,7 @@ Runs a scenario file once per variant on one device: light and dark, each at the
 setting more; both ran on an Android emulator, and `landscape` on an iOS simulator too. When one of
 them is named, the other variants run with the orientation and the animations the device had, and
 both are put back at the end. `landscape` is set after each `launch_app` step, and an app locked to
-one orientation gets a note, not a failure. A name that is no variant, a name given twice and `reduced-motion` on iOS are refused
+one orientation gets a note, not a failure (on iOS seen for an app locked to portrait only). A name that is no variant, a name given twice and `reduced-motion` on iOS are refused
 before a device is leased.
 It prints one line per variant (its verdict and the path of its `proof.html`), the texts that may be
 clipped, the error when the matrix stopped early, then PASS, FAIL or UNSURE, what appearance and

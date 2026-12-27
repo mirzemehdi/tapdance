@@ -598,8 +598,11 @@ Y-27). They are in no release yet.
 - A variant whose last screen has the other shape than the orientation it ran with has a `note`:
   "The last screen is portrait: the app did not turn.", or "… is landscape …" for a variant that
   is not `landscape`. A note never changes `status`. An app locked to one orientation gets this
-  note and the status its run had; on Android the refused turn takes about 15 s. With such an app
-  in front at the end, Android also refuses the put-back, and `restored.orientation` says so.
+  note and the status its run had. On Android the device refuses the turn, which takes about 15 s
+  and is passed over; with such an app in front at the end it also refuses the put-back, and
+  `restored.orientation` says so. On an iOS simulator an app locked to portrait ran, and the
+  simulator did not refuse; an app locked to landscape has not run there, and a refusal there would
+  be an error.
 - On an iOS simulator a screenshot is always in the device's upright frame: the picture of a
   landscape screen lies on its side in `matrix.png` and in the run's own pictures. The tree and
   the note use the viewport and are right.

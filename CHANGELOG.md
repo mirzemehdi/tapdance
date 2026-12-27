@@ -19,7 +19,7 @@ file means the code exists, not that it has been tested on every platform.
   before a device is leased). When one of them is named, the other variants run with the
   orientation and the animations the device had before the first change, and both are put back at
   the end as `portrait` or `landscape` and as `on` or `off` (`restored.orientation`,
-  `restored.animations`). A `landscape` variant whose last screen stayed portrait has a `note`.
+  `restored.animations`). A variant whose last screen has the other shape than the orientation it ran with has a `note`.
   With no `--variants` the matrix runs its four variants as before. `matrix.png` and `matrix.html`
   hold any number of variants, two to a row. The "may be clipped" rule that compares two text sizes
   now pairs the two variants of an appearance by their text size and never takes `landscape` or
@@ -121,12 +121,14 @@ file means the code exists, not that it has been tested on every platform.
 - `tapdance device setting animations` with no value (MCP `set_device_setting`) was refused with
   "requires a state" on Android. It now answers `on` or `off` from the animator duration scale (`0`
   is off; a device that gave no value is on, and the answer says so). iOS has no animations setting
-  and refuses as before. Unit-tested; not run on a device.
+  and refuses as before. Through a worker guard the read is one fixed command, allowed as
+  inspection. Ran on an Android emulator
+  ([evidence](docs/testing/evidence/2026-12-27-matrix-variants-ios-and-locked-apps.md#two-device-commands-on-android)); the guard's rule is unit-tested.
 - `tapdance device shell` (MCP `device_shell`) returned only the end of a long output without
   saying so in text. The limit is unchanged (the last 32,000 characters of stdout, the last 8,000 of
   stderr); the CLI now warns on stderr when the output was cut, the result has a `note` beside
-  `truncated`, and the reference shows how to get the whole output through a file. Unit-tested; not
-  run on a device.
+  `truncated`, and the reference shows how to get the whole output through a file. Ran on an Android
+  emulator ([evidence](docs/testing/evidence/2026-12-27-matrix-variants-ios-and-locked-apps.md#two-device-commands-on-android)).
 
 ## [0.13.0] - 2026-12-26
 

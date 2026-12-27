@@ -754,6 +754,8 @@ describe("worker guard: hardening", () => {
     expect(execOf(dc.android.guestState(), GuardPolicySchema.parse({ allow: { deviceShell: false, inspection: false } })).ok).toBe(false);
     // So is reading the animations.
     expect(execOf(dc.android.animatorScale(), defaults).ok).toBe(true);
+    // On a phone too, as which app is in front: one value of the system, nothing of its owner.
+    expect(execOf(dc.android.animatorScale(), defaults, { physical: true }).ok).toBe(true);
     expect(execOf(dc.android.animatorScale(), GuardPolicySchema.parse({ allow: { deviceShell: false, inspection: false } })).ok).toBe(false);
     expect(execOf(dc.android.postNotification("a", "b"), defaults).ok).toBe(true);
     expect(execOf(dc.android.postNotification("a", "b"), defaults, { physical: true }).ok).toBe(false);

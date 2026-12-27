@@ -1,4 +1,4 @@
-# Evidence: `landscape` on an iOS simulator, over MCP, and with apps locked to one orientation — 2026-12-27
+# Evidence: `landscape` on an iOS simulator, over MCP, with apps locked to one orientation, and two device commands — 2026-12-27
 
 What [the Android record](2026-12-27-matrix-variants-android.md) left open, run on one Mac's local
 worker after `landscape` was moved behind the app start:
@@ -7,20 +7,24 @@ worker after `landscape` was moved behind the app start:
 - the MCP tool `run_screen_matrix` with `variants` on a device;
 - an app locked to portrait on iOS;
 - on Android with agent-device 0.22.15, a turn asked while the Home Screen is in front;
-- on Android, an app locked to landscape under a variant that is not `landscape`.
+- on Android, an app locked to landscape under a variant that is not `landscape`;
+- on Android, two device commands the earlier runs found wanting: reading the animations, and a
+  long output of `tapdance device shell`.
 
-The last one stopped the matrix on `main`. It is fixed on the branch `fix/variants-open-points`, and
-its run is of that branch.
+The locked app stopped the matrix on `main`, the animations could not be read, and a long output
+was cut without a word. All three are changed on the branch `fix/variants-open-points`, and their
+runs are of that branch.
 
 **What these runs are not.** One simulator model and one emulator model on one Mac, each case run
-once. The MCP tool ran on the iOS simulator only. `reduced-motion` is not part of this record.
+once. The MCP tool ran on the iOS simulator only, and the two device commands from the command
+line only. `reduced-motion` is not part of this record.
 Nothing here is in a release.
 
 ## Environment
 
 | | |
 | --- | --- |
-| Tapdance | Built from `main` at `9f6b0a2` for the iOS runs and the MCP call; for the Android runs, from the branch `fix/variants-open-points`, which differs from that commit in the matrix only. Simlock 0.12.0 and the patched agent-device 0.22.15 |
+| Tapdance | Built from `main` at `9f6b0a2` for the iOS runs and the MCP call; for the Android runs, from the branch `fix/variants-open-points`, which differs from that commit in the matrix and, for the two device commands, in those. Simlock 0.12.0 and the patched agent-device 0.22.15 |
 | Machine | A Mac with Apple silicon, its local worker on Simlock 0.12.0 |
 | iOS device | iOS simulator: iPhone 16, iOS 26.5, screen 393×852 points |
 | iOS app | `examples/ios-demo` with `signin.scenario.yaml` as it is in the repository; for the locked case the built app's `Info.plist` got `UISupportedInterfaceOrientations` with portrait only |
@@ -77,6 +81,26 @@ Nothing here is in a release.
 - **With that app in front the device is not put back.** The line says so, and
   `tapdance device setting orientation` after the matrix answered `The screen is landscape
   (2400×1080)`. With the app removed, `tapdance device setting orientation portrait` took.
+
+## Two device commands, on Android
+
+On the same emulator model, a device just leased:
+
+- **`tapdance device setting animations` reads.** As leased:
+  `Animations are on (the device gave no animator duration scale, so it uses its default)`, where
+  the emulator's shell answers `null`. After `animations off`:
+  `Animations are off (animator duration scale 0)`, and `--json` has `data.animations` `"off"` and
+  `data.scale` `"0"`. After `animations on`: `Animations are on (animator duration scale 1)`. On
+  `main` each of these reads was refused (`settings animations requires a state: on|off`).
+- **A long output says that it was cut.** `tapdance device shell -- logcat -d` printed about
+  32,000 bytes, exit code 0, and on stderr: "warning: The output was cut: stdout keeps its last 32,000
+  characters and stderr its last 8,000. …". `--json` has `truncated: true` and the same `note`.
+- **All of it through a file, as the warning says.**
+  `tapdance device shell -- "logcat -d > /sdcard/Download/td-log.txt"`, then
+  `tapdance device pull /sdcard/Download/td-log.txt -o <file>`: 4,200,066 bytes.
+
+Not seen: these two through a worker guard (its rule for the read is unit-tested), through the MCP
+tools, and a cut of stderr.
 
 ## Not seen
 

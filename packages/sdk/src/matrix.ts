@@ -352,7 +352,7 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
       const last = await captureLast(tapdance, runDir, v.name);
       const viewport = last.screen?.viewport;
       const wanted = extras.includes("orientation") ? (v.orientation ?? state.before?.orientation ?? EXTRA.orientation) : undefined;
-      const shape = !viewport || viewport.width === viewport.height ? undefined : viewport.width > viewport.height ? "landscape" : "portrait";
+      const shape = !viewport || !viewport.width || !viewport.height || viewport.width === viewport.height ? undefined : viewport.width > viewport.height ? "landscape" : "portrait";
       const variant: MatrixVariant = {
         ...v,
         status: report.status,
