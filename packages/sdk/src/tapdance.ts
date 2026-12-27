@@ -262,15 +262,15 @@ function disabledAt(elements: Array<{ enabled?: boolean; depth?: number }>, inde
 }
 
 /**
- * A tap's change lines (`+ @e7~s4 [button] "Next"`) with each ref pinned to the snapshot `elements` came
+ * A tap's change lines (`+ @e7-s4 [button] "Next"`) with each ref pinned to the snapshot `elements` came
  * from, when that snapshot has exactly one element with that role and label and it has that ref. Other
  * lines are left as they are: with two rows alike, the ref could now be the other row.
  */
 function repinned(lines: string[], elements: Array<{ ref: string; role: string; label?: string }>): string[] {
   return lines.map((line) => {
-    const m = /^(.*?)(@e\d+)~s\d+ (.*)$/.exec(line);
+    const m = /^(.*?)(@e\d+)-s\d+ (.*)$/.exec(line);
     const alike = m ? elements.filter((e) => m[3] === `[${e.role}]${e.label ? ` "${e.label}"` : ""}`) : [];
-    return m && alike.length === 1 && alike[0]!.ref.startsWith(`${m[2]}~s`) ? `${m[1]}${alike[0]!.ref} ${m[3]}` : line;
+    return m && alike.length === 1 && alike[0]!.ref.startsWith(`${m[2]}-s`) ? `${m[1]}${alike[0]!.ref} ${m[3]}` : line;
   });
 }
 
@@ -1079,7 +1079,7 @@ export class Tapdance {
     // before the tap would make the ref stale. For such a ref the first read comes right after the tap,
     // and the tap's own change list says what the tap itself did. Only a settled, uninjected tap has that
     // list; every other tap is read before, as the only way to see a tap that navigates at once.
-    const byRef = target.kind === "ref" && target.ref.includes("~s") && !options.inject && options.settle !== false;
+    const byRef = target.kind === "ref" && target.ref.includes("-s") && !options.inject && options.settle !== false;
     const beforeElements = byRef ? [] : (await this.inspect({ interactiveOnly: false })).elements;
     const result = await this.onDevice((handle, provider) => provider.tap(handle, target, tapOptions));
     const before = fingerprintOf(byRef ? (await this.inspect({ interactiveOnly: false })).elements : beforeElements);
@@ -1095,7 +1095,7 @@ export class Tapdance {
     // The reads above started new snapshots: the refs the tap listed are pinned to the last one. That is
     // one more read, of the interactive tree: the tap's lists use its numbering, and the whole tree read
     // above gives the same element another number.
-    const listed = [...(result.changes ?? []), ...(result.stillOnScreen ?? [])].some((line) => /@e\d+~s\d+ /.test(line));
+    const listed = [...(result.changes ?? []), ...(result.stillOnScreen ?? [])].some((line) => /@e\d+-s\d+ /.test(line));
     const last = listed ? (await this.inspect({ interactiveOnly: true })).elements : [];
     const lists = { ...(result.changes ? { changes: repinned(result.changes, last) } : {}), ...(result.stillOnScreen ? { stillOnScreen: repinned(result.stillOnScreen, last) } : {}) };
     return { ...result, ...lists, screenChanged: changed || result.screenChanged === true, screen, ...(disabled ? { warning: result.warning ? `${result.warning} ${disabled}` : disabled } : {}) };
@@ -1136,7 +1136,7 @@ export class Tapdance {
     const result = await this.onDevice((handle, provider) => provider.typeText(handle, text, target, options));
     // A fill reads the field back after it lists its changes, and that read starts a new snapshot: the
     // refs it listed are pinned to one more read of the interactive tree, as after a settled tap.
-    if (target === undefined || !(result.changes ?? []).some((line) => /@e\d+~s\d+ /.test(line))) return result;
+    if (target === undefined || !(result.changes ?? []).some((line) => /@e\d+-s\d+ /.test(line))) return result;
     return { ...result, changes: repinned(result.changes!, (await this.inspect({ interactiveOnly: true })).elements) };
   }
 

@@ -49,7 +49,7 @@ tapdance --version
 
 The package is `tapdance-cli`; the command it installs is `tapdance`. Do not run `npm install -g
 tapdance`: that name belongs to an unrelated package (a Test Anything Protocol harness). The npm package
-carries the same patched Simlock and agent-device as a source build, so both run the same code.
+carries the same Simlock and the same patched agent-device as a source build, so both run the same code.
 
 Install from source, below, to work on Tapdance itself or to try a change before it is released.
 
@@ -231,13 +231,13 @@ two upstream projects as pinned npm dependencies, so you do not install them you
 
 | Bundled | Version | What it does for Tapdance | License |
 | --- | --- | --- | --- |
-| [Simlock](https://github.com/callstackincubator/simlock) | 0.6.0 (exact, with Tapdance's patch) | Creates, leases, queues and cleans up emulators and simulators; runs the worker and gateway daemons. | MIT |
-| [agent-device](https://github.com/callstack/agent-device) | 0.21.36 (exact, with Tapdance's patch) | UI snapshots, taps, typing, screenshots, MP4 recording, app upload and log download. | MIT |
+| [Simlock](https://github.com/callstackincubator/simlock) | 0.12.0 (exact) | Creates, leases, queues and cleans up emulators and simulators; runs the worker and gateway daemons. | MIT |
+| [agent-device](https://github.com/callstack/agent-device) | 0.22.15 (exact, with Tapdance's patch) | UI snapshots, taps, typing, screenshots, MP4 recording, app upload and log download. | MIT |
 
 `tapdance worker install` points Simlock at the bundled agent-device, and `tapdance simlock …` runs the
-bundled Simlock CLI, so neither needs a global install. `pnpm install` applies Tapdance's own patches to
-both (`patches/`, listed in [NOTICE.md](../NOTICE.md#patches-to-dependencies)); a Simlock installed
-another way does not have them. The [architecture decision](architecture-decision.md) explains why
+bundled Simlock CLI, so neither needs a global install. `pnpm install` applies Tapdance's own patch to
+agent-device (`patches/`, listed in [NOTICE.md](../NOTICE.md#patches-to-dependencies)); an agent-device installed
+another way does not have it. The [architecture decision](architecture-decision.md) explains why
 Tapdance builds on these two projects, and [compatibility.md](compatibility.md) lists the versions.
 
 Nothing else is bundled. Xcode, the Android SDK, a JDK and the optional external tools (`asc`, AXe,

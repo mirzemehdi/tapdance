@@ -1,17 +1,17 @@
 /**
- * Tapdance's patch to agent-device 0.21.36 (`patches/agent-device@0.21.36.patch`), the Android
- * recording part, tested against the installed, patched agent-device module. MOCKED: the adb
+ * Tapdance's patch to agent-device 0.22.15 (`patches/agent-device@0.22.15.patch`), which is about
+ * Android recordings, tested against the installed, patched agent-device module. MOCKED: the adb
  * transport (processes, files and the manifest on the device), the host's output handling and the
  * clock are all fakes. Nothing here starts a daemon, adb or an emulator, so none of it proves the
  * behaviour on a real device.
  *
  * agent-device rotates an Android recording into a new chunk every 170 s and stops the old chunk's
  * `screenrecord` then. The final stop asks every chunk to stop again, newest first. Unpatched
- * 0.21.36 fails with "Android screenrecord ownership could not be confirmed for pid <pid>" in two
+ * 0.22.15 fails with "Android screenrecord ownership could not be confirmed for pid <pid>" in two
  * places, and the video is lost:
  *   - at rotation, when the old recorder has exited after the stop signal but its pid is still
- *     there (not reaped yet, or reused). The error is kept, no further chunk starts, and the final
- *     stop rethrows it;
+ *     there, as another process (0.22.15 itself counts a recorder that is not reaped yet as gone).
+ *     The error is kept, no further chunk starts, and the final stop rethrows it;
  *   - at the final stop, when the pid of a chunk stopped at rotation belongs to another process.
  * The patch counts both as "the recorder has exited". A chunk whose file another recorder is
  * writing still fails, and so does the last chunk of a stop when its pid is not its recorder.
@@ -20,12 +20,13 @@ import { basename } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const ROTATE_MS = 170_000;
-// The module is not in agent-device's export map, so it is loaded by path, as pnpm links it.
-const runtimeUrl = new URL("../node_modules/agent-device/dist/src/runtime2.js", import.meta.url).href;
+// The module is not in agent-device's export map, so it is loaded by path, as pnpm links it. The
+// file's name is one agent-device's build gave it in 0.22.15; another release names it differently.
+const runtimeUrl = new URL("../node_modules/agent-device/dist/src/c031l.js", import.meta.url).href;
 
 /**
  * What the fake device says about a recorder's pid. `lost`: the pid exists but is not
- * `screenrecord <path>` (an exited recorder that is not reaped yet, or a reused pid).
+ * `screenrecord <path>` (a reused pid).
  * `foreign-writer`: another recorder with that pid is writing the same file.
  */
 type ProcessState = "alive" | "gone" | "lost" | "foreign-writer";
@@ -96,6 +97,9 @@ function fakeTransport() {
         manifest = undefined;
         return true;
       },
+      readStartupFailure: async () => undefined,
+      discardStartupCapture: async () => {},
+      observeBootTimeMs: async () => ({ observed: false }),
     },
   };
   return fake;

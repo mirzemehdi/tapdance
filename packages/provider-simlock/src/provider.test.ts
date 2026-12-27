@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { TapdanceError } from "@tapdance/core";
+import { TapdanceError, parseTarget } from "@tapdance/core";
 import {
   SimlockHttp,
   fromAgentDeviceError,
@@ -51,6 +51,22 @@ describe("connections", () => {
   it("knows private hosts", () => {
     for (const h of ["127.0.0.1", "localhost", "10.1.2.3", "192.168.0.4", "172.20.0.1", "100.101.102.103", "mac.tail1234.ts.net", "::1"]) expect(isPrivateHost(h)).toBe(true);
     for (const h of ["8.8.8.8", "gateway.example.com", "172.32.0.1", "100.128.0.1"]) expect(isPrivateHost(h)).toBe(false);
+  });
+
+  // The real agent-device client, as the provider makes it. Nothing is sent: each call asks for the socket
+  // transport, which agent-device refuses for a remote URL, after its check of the URL itself.
+  it("lets agent-device send the token over plain http to a private host, and to no public one", async () => {
+    const outcome = (baseUrl: string) => {
+      const provider = new SimlockProvider({ kind: "remote", baseUrl, token: "t", tenant: "x", runId: "r", clientId: "c" } as never);
+      const client = (provider as unknown as { client(data: unknown): { sessions: { list(options: unknown): Promise<unknown> } } }).client({ agentDeviceSession: "td-x", tenant: "x", runId: "r", clientId: "c" });
+      return client.sessions.list({ daemonTransport: "socket" }).then(
+        () => "sent",
+        (error: { details?: { reason?: string }; message: string }) => error.details?.reason ?? error.message,
+      );
+    };
+    const pastTheUrlCheck = "Remote daemon base URL only supports HTTP transport. Remove --daemon-transport socket.";
+    for (const url of ["http://mac.tail1234.ts.net:4700", "http://100.101.102.103:4700", "http://192.168.0.4:4700", "https://gateway.example.com"]) expect(await outcome(url), url).toBe(pastTheUrlCheck);
+    for (const url of ["http://gateway.example.com", "http://8.8.8.8:4700"]) expect(await outcome(url), url).toBe("insecure_credential_transport");
   });
 
   it("refuses to send a token over plain http to a public host", () => {
@@ -146,8 +162,8 @@ describe("action results", () => {
       "Tapped",
     );
     // The removed line names an element of the replaced screen: its ref stays as agent-device wrote it.
-    expect(r.changes).toEqual(['+ @e7~s4 [button] "Next"', '- @e4 [alert] "Saved"']);
-    expect(r.stillOnScreen).toEqual(['@e9~s4 [button] "Done"', "@e10~s4 [cell]"]);
+    expect(r.changes).toEqual(['+ @e7-s4 [button] "Next"', '- @e4 [alert] "Saved"']);
+    expect(r.stillOnScreen).toEqual(['@e9-s4 [button] "Done"', "@e10-s4 [cell]"]);
   });
 
   it("flags a fill that could not be confirmed", () => {
@@ -200,9 +216,11 @@ describe("installed app ids", () => {
       capture: { snapshot: async () => ({ nodes: [{ ref: "e7", type: "Button", label: "Next" }], refsGeneration: 4, warnings: ["sparse tree"] }) },
     });
     const screen = await provider.inspect(handle);
-    expect(screen.elements[0]?.ref).toBe("@e7~s4");
+    expect(screen.elements[0]?.ref).toBe("@e7-s4");
     expect(screen.warnings).toEqual(["sparse tree"]);
-    expect(toAgentDeviceTarget({ kind: "ref", ref: "e7~s4" })).toEqual({ ref: "@e7~s4" });
+    // The ref as inspect printed it, and the same ref with its suffix written the earlier way.
+    expect(toAgentDeviceTarget(parseTarget({ ref: screen.elements[0]!.ref }))).toEqual({ ref: "@e7-s4" });
+    expect(toAgentDeviceTarget(parseTarget({ ref: "@e7~s4" }))).toEqual({ ref: "@e7-s4" });
   });
 });
 
@@ -329,7 +347,7 @@ describe("error mapping", () => {
 
   it("marks a busy device retryable and a stale ref as needing a fresh inspect", () => {
     expect(fromAgentDeviceError({ code: "DEVICE_IN_USE", message: "busy" }, "x")).toMatchObject({ code: "DEVICE_UNAVAILABLE", retryable: true });
-    const stale = fromAgentDeviceError({ code: "COMMAND_FAILED", message: "Ref @e7 was minted from a superseded snapshot generation", details: { reason: "ref_generation_mismatch" } }, "tap @e7~s3");
+    const stale = fromAgentDeviceError({ code: "COMMAND_FAILED", message: "Ref @e7 was minted from a superseded snapshot generation", details: { reason: "ref_generation_mismatch" } }, "tap @e7-s3");
     expect(stale).toMatchObject({ code: "ELEMENT_NOT_FOUND", hint: expect.stringMatching(/inspect again/) });
     expect(fromAgentDeviceError({ code: "ref_generation_mismatch", message: "stale" }, "x").code).toBe("ELEMENT_NOT_FOUND");
     // A ref without its suffix, after a tap that listed changes. agent-device's own fix names the element
@@ -338,7 +356,7 @@ describe("error mapping", () => {
       {
         code: "COMMAND_FAILED",
         message: "Ref @e5 needs a complete snapshot — the current frame only authorizes its emitted refs",
-        details: { reason: "plain_ref_requires_complete_frame", hint: "Retry with the exact emitted ref @e5~s177691." },
+        details: { reason: "plain_ref_requires_complete_frame", hint: "Retry with the exact emitted ref @e5-s177691." },
       },
       "tap @e5",
     );
@@ -1545,12 +1563,14 @@ describe("leases on a slow or just-started host (#79, #92, #94, #101, #102; MOCK
   // MOCKED agent-device client: only which taps carry the notice is under test.
   it("a tap by a ref with no snapshot suffix says that it was matched on the current screen", async () => {
     const { p, pressed } = fakeHost({ allocate: async () => granted, press: async () => ({ message: "Tapped @e3" }) });
-    const said = "@e3 has no snapshot suffix, so it was matched on the current screen. A ref without the suffix is accepted only right after an inspect, and is not checked against the screen it came from. Use the ref as inspect prints it (@e3~s…).";
+    const said = "@e3 has no snapshot suffix, so it was matched on the current screen. A ref without the suffix is accepted only right after an inspect, and is not checked against the screen it came from. Use the ref as inspect prints it (@e3-s…).";
     expect(await p.tap(androidHandle, { kind: "ref", ref: "e3" })).toMatchObject({ ok: true, message: "Tapped @e3", warning: said });
     expect((await p.tap(androidHandle, { kind: "ref", ref: "@e3" })).warning).toBe(said);
-    expect((await p.tap(androidHandle, { kind: "ref", ref: "e3~s4" })).warning).toBeUndefined();
+    expect((await p.tap(androidHandle, parseTarget({ ref: "@e3-s4" }))).warning).toBeUndefined();
+    // The suffix written the earlier way reaches agent-device in the form it takes.
+    expect((await p.tap(androidHandle, parseTarget({ ref: "@e3~s4" }))).warning).toBeUndefined();
     expect((await p.tap(androidHandle, { kind: "text", text: "Next" })).warning).toBeUndefined();
-    expect(pressed.map((c) => c["ref"])).toEqual(["@e3", "@e3", "@e3~s4", undefined]);
+    expect(pressed.map((c) => c["ref"])).toEqual(["@e3", "@e3", "@e3-s4", "@e3-s4", undefined]);
   });
 });
 
@@ -1779,13 +1799,13 @@ describe("doctor on a gateway with an agent token", () => {
     expect(calls).not.toContain("/v1/workers");
   });
 
-  it("warns about a gateway still on Simlock 0.5.0 and names 0.6.0, the release Tapdance pins (protocol 69 vs 75)", async () => {
+  it("warns about a gateway still on Simlock 0.5.0 and names 0.12.0, the release Tapdance pins (protocol 69 vs 130)", async () => {
     const { TESTED_SIMLOCK_VERSION } = await import("./provider.js");
-    expect(TESTED_SIMLOCK_VERSION).toBe("0.6.0");
+    expect(TESTED_SIMLOCK_VERSION).toBe("0.12.0");
     const { provider } = gateway([]);
     const version = (await provider.doctor()).find((c) => c.id === "simlock.version");
-    expect(version).toMatchObject({ status: "warn", detail: "0.5.0 (gateway mode); Tapdance is tested with 0.6.0" });
-    expect(version?.fix).toMatch(/Run Simlock 0\.6\.0 on the gateway and every worker/);
+    expect(version).toMatchObject({ status: "warn", detail: "0.5.0 (gateway mode); Tapdance is tested with 0.12.0" });
+    expect(version?.fix).toMatch(/Run Simlock 0\.12\.0 on the gateway and every worker/);
   });
 
   it("says unknown, not failed, while the only worker is still starting; a disconnected one warns", async () => {

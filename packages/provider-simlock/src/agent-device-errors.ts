@@ -244,7 +244,7 @@ export function fromAgentDeviceError(error: unknown, action: string): TapdanceEr
   } else if (STALE_REF.test(rawCode) || STALE_REF.test(reason) || STALE_REF.test(message)) {
     code = "ELEMENT_NOT_FOUND";
     hint = STALE_REF_HINT;
-    // agent-device's fix for a bare ref ("Retry with the exact emitted ref @e5~s9") names the element
+    // agent-device's fix for a bare ref ("Retry with the exact emitted ref @e5-s9") names the element
     // that has that number now, which is not the one the ref was read for.
     if (BARE_REF.test(reason) || BARE_REF.test(message)) noBackendHint = true;
   } else if (rawCode !== "APP_NOT_INSTALLED" && code === "DEVICE_ERROR" && /no (matching )?element|not found|did not match|no node/i.test(message)) {

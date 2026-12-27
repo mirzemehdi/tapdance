@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { createAgentDeviceClient, type AgentDeviceClient } from "agent-device";
+import { createAgentDeviceClient, formatPinnedRef, type AgentDeviceClient } from "agent-device";
 import {
   TapdanceError,
   sessionKey,
@@ -52,7 +52,7 @@ import { parseIosLinkLog, type OpenedLink } from "./links.js";
 import { checkTimedTaps, orientationOf, playTouches, sequenceResult, toFramebuffer, viewportFromConfig, type InputConfig, type PlayedTap } from "./touch-sequence.js";
 import { WebSocket } from "ws";
 import * as deviceCommands from "./device-commands.js";
-import type { SimlockConnection } from "./connection.js";
+import { isPrivateHost, type SimlockConnection } from "./connection.js";
 import { SimlockHttp, type ExecResult, type SimlockStatus, type SimlockWorker } from "./http.js";
 import { describeDialog, dialogAdvice, dialogFromDumpsys, dialogInNodes, SETTLE_INTERVAL_MS, settleAndWarmUp, settleGuest, type SettleDeps, type SettleResult, type SystemDialog } from "./guest-settle.js";
 import { withHeartbeat } from "./heartbeat.js";
@@ -62,7 +62,7 @@ import { AxeBackend } from "./axe.js";
 export const PROVIDER_NAME = "simlock";
 
 /** The Simlock release Tapdance is tested against. Each release accepts exactly one protocol version. */
-export const TESTED_SIMLOCK_VERSION = "0.6.0";
+export const TESTED_SIMLOCK_VERSION = "0.12.0";
 
 /** Simlock's agent-device front waits at most this long in the queue (src/agent-device, "Allocate queue wait"). */
 const MAX_ALLOCATE_WAIT_MS = 330_000;
@@ -501,6 +501,11 @@ export class SimlockProvider implements DeviceProvider {
   private client(data: SimlockLeaseData): AgentDeviceClient {
     let client = this.clients.get(data.agentDeviceSession);
     if (client === undefined) {
+      // agent-device sends a token over plain http to loopback only, unless its environment allows
+      // more. Tapdance allows a private host too (`remoteConnection`): for such an endpoint, and for
+      // this client alone, agent-device is told so. A public host stays refused.
+      const url = new URL(this.connection.baseUrl);
+      const plainHttpToPrivateHost = this.connection.kind === "remote" && url.protocol === "http:" && isPrivateHost(url.hostname);
       client = createAgentDeviceClient({
         daemonBaseUrl: `${this.connection.baseUrl}/v1/agent-device`,
         daemonAuthToken: this.connection.token,
@@ -512,7 +517,7 @@ export class SimlockProvider implements DeviceProvider {
         runId: data.runId,
         clientId: data.clientId,
         session: data.agentDeviceSession,
-      } as Parameters<typeof createAgentDeviceClient>[0]);
+      } as Parameters<typeof createAgentDeviceClient>[0], plainHttpToPrivateHost ? { host: { env: { ...process.env, AGENT_DEVICE_ALLOW_INSECURE_TRANSPORT: "1" }, cwd: process.cwd() } } : undefined);
       this.clients.set(data.agentDeviceSession, client);
     }
     return client;
@@ -1124,7 +1129,7 @@ export class SimlockProvider implements DeviceProvider {
         warnings?: unknown[];
         refsGeneration?: unknown;
       };
-      // Refs pinned to this snapshot (`@e7~s4`): agent-device then refuses one the screen has
+      // Refs pinned to this snapshot (`@e7-s4`): agent-device then refuses one the screen has
       // since replaced instead of acting on whatever element now has that number.
       const generation = typeof raw.refsGeneration === "number" && Number.isInteger(raw.refsGeneration) ? raw.refsGeneration : undefined;
       // agent-device names the session's app even when another app (the launcher after Back) is in
@@ -1169,9 +1174,9 @@ export class SimlockProvider implements DeviceProvider {
       } as never)) as unknown as { message?: string; x?: number; y?: number; settle?: { diff?: unknown } };
       out = actionResult(result, `Tapped ${describe(target)}`);
       // A ref with no generation cannot be told from an old one: it taps whatever has that number now.
-      if (target.kind === "ref" && !target.ref.includes("~s")) {
+      if (target.kind === "ref" && !target.ref.includes("-s")) {
         const ref = `@${target.ref.replace(/^@/, "")}`;
-        const bare = `${ref} has no snapshot suffix, so it was matched on the current screen. A ref without the suffix is accepted only right after an inspect, and is not checked against the screen it came from. Use the ref as inspect prints it (${ref}~s…).`;
+        const bare = `${ref} has no snapshot suffix, so it was matched on the current screen. A ref without the suffix is accepted only right after an inspect, and is not checked against the screen it came from. Use the ref as inspect prints it (${ref}-s…).`;
         out.warning = out.warning ? `${out.warning} ${bare}` : bare;
       }
     } catch (error) {
@@ -2007,7 +2012,7 @@ export function withoutFillTargetDoubt(result: ActionResult): ActionResult {
 /** Pins a plain agent-device ref to the snapshot generation it came from. */
 function pinRef(element: UiElement, generation: number | undefined): UiElement {
   if (generation === undefined || !/^@e\d+$/.test(element.ref)) return element;
-  return { ...element, ref: `${element.ref}~s${generation}` };
+  return { ...element, ref: formatPinnedRef(element.ref, generation) };
 }
 
 /**
@@ -2043,7 +2048,7 @@ const MAX_DIFF_LINES = 30;
  * agent-device's settle diff, flattened to short lines an agent can read cheaply:
  * `+ @e7 [text-field] "Email"` for what appeared, `- …` for what went away. Additions come first
  * because they hold the refs the next action needs. With a `generation`, those refs are pinned to
- * it (`@e7~s4`), as inspect prints them; a removed line names an element of the screen that was
+ * it (`@e7-s4`), as inspect prints them; a removed line names an element of the screen that was
  * replaced, so its ref is left alone.
  */
 export function summarizeDiff(diff: unknown, generation?: number): string[] {

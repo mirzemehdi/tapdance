@@ -17,17 +17,37 @@ file means the code exists, not that it has been tested on every platform.
   automatic pongs, fixed in 8.23.0). For an install from source, `pnpm-workspace.yaml` has overrides
   for three transitive dependencies, each inside the range its parents ask for: `cross-spawn` 7.1.2
   (was 7.0.6), `hono` 4.13.28 (was 4.13.16) and `vite` 8.3.8 (was 8.3.5, used by the test runner
-  only). The copies of `ws` 8.22.0 and `@hono/node-server` 2.1.5 that Simlock 0.6.0 pins for itself
-  are unchanged and still have their advisories (GHSA-37g9-w4hg-h9qr, GHSA-jpvv-r467-5p4w,
-  GHSA-qv5m-9pm6-hqp3). Unit-tested only: no device has run on `ws` 8.23.4 yet.
-- Preparation for newer versions of Simlock and agent-device. The pinned versions are unchanged
-  (Simlock 0.6.0, agent-device 0.21.36), and nothing changes on a host that runs them. Three inputs
+  only). The copies of `ws` 8.22.0 and `@hono/node-server` 2.1.5 that Simlock 0.6.0 pinned for itself
+  had their advisories (GHSA-37g9-w4hg-h9qr, GHSA-jpvv-r467-5p4w, GHSA-qv5m-9pm6-hqp3); Simlock
+  0.12.0 (below) pins versions past them. Unit-tested only: no device has run on `ws` 8.23.4 yet.
+- Preparation for newer versions of Simlock and agent-device, made before the pins moved (next
+  entry); nothing changes on a host that still runs Simlock 0.6.0. Three inputs
   are now read as well. A launchd service file whose `ProgramArguments`
   begin with `/usr/bin/env` is read as Node and the daemon main after it, so the worker's login
   service is not called out of date for that. A JSON answer to the file read of a worker guard
   (`GET /v1/leases/{id}/files`) is reported as `NOT_SUPPORTED`, the same as an endpoint without that
   route, where it was returned as the file's content. A lease request that Simlock reports in the
   stage `installing` says "Installing a missing runtime on a worker for this lease". Unit-tested.
+- Simlock is 0.12.0 (was 0.6.0) and agent-device is 0.22.15 (was 0.21.36), exact pins, moved
+  together. Simlock 0.12.0 speaks protocol 130 (0.6.0: 75), so a gateway and its workers move
+  together: update Tapdance on every machine, then `tapdance worker restart` on each host;
+  `tapdance doctor` warns about an endpoint on another Simlock version. Simlock moves its
+  `state.db` forward when it starts and an older Simlock then refuses that file, so going back
+  needs it moved away (read from Simlock's code). A ref's snapshot suffix is now printed as `-s`
+  (`@e7-s4`, was `@e7~s4`), the form agent-device 0.22.15 takes; the old form is still accepted by
+  `tapdance ui tap`, the MCP tools `tap` and `type_text` and scenario steps, and is turned into the
+  new one before it is matched or sent. A host reached over plain http on a private address
+  (a tailnet name, a LAN address) works as before: agent-device 0.22.15 by itself sends a token
+  over plain http to loopback only, so Tapdance allows it for the client of such an endpoint, and
+  a public host stays refused. Patches: `patches/simlock@0.6.0.patch` is gone (0.12.0 confirms a
+  `ready` Android device before it grants it, #94; the log line "Saving the Android boot
+  snapshot", #103, is no longer written). Of the agent-device patch, the landscape-tap part (#56)
+  is gone because 0.22.15 has the fix, and the part for Android recordings longer than 170 s is
+  carried over as `patches/agent-device@0.22.15.patch`. The npm package now bundles only the
+  patched agent-device; Simlock is installed from npm at its exact version. Simlock 0.12.0's own
+  `ws` 8.23.0 and `@hono/node-server` 2.1.11 are past the advisories named above; in an install
+  from source the MCP SDK's `@hono/node-server` is still 2.1.5. Unit-tested only: no device has
+  run on these versions yet.
 
 ### Fixed
 

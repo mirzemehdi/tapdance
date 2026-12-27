@@ -16,7 +16,7 @@ const platform = z.enum(["android", "ios"]);
 const targetShape = {
   text: z.string().min(1).max(500).optional().describe("Visible text or accessibility label to match exactly, e.g. \"Sign in\"."),
   id: z.string().min(1).max(500).optional().describe("Accessibility identifier / Android resource id."),
-  ref: z.string().regex(/^@?e\d+(~s\d+)?$/).optional().describe("Element ref from the latest inspect_screen or a reply's changes, e.g. \"@e7\". Refs go stale after the screen changes."),
+  ref: z.string().regex(/^@?e\d+([~-]s\d+)?$/).optional().describe("Element ref from the latest inspect_screen or a reply's changes, e.g. \"@e7\". Refs go stale after the screen changes."),
   selector: z.string().min(1).max(1000).optional().describe("Advanced: agent-device selector such as role=\"button\" label=\"Next\". Alternatives with ||."),
   x: z.number().nonnegative().optional().describe("Fallback: x in screen points (from inspect_screen rects). Needs y."),
   y: z.number().nonnegative().optional().describe("Fallback: y in screen points. Needs x."),
@@ -655,7 +655,7 @@ export const TOOLS: ToolDefinition[] = [
     name: "inspect_screen",
     title: "Inspect the screen",
     description:
-      "The current screen as accessibility elements: ref, role, label, value, id and bounds. Prefer tapping by ref or text from this list over coordinates. Refs change after the screen changes; inspect again when unsure. Refs may carry a ~sN suffix; pass them unchanged. A ref from an older screen is refused: inspect again.",
+      "The current screen as accessibility elements: ref, role, label, value, id and bounds. Prefer tapping by ref or text from this list over coordinates. Refs change after the screen changes; inspect again when unsure. Refs may carry a -sN suffix; pass them unchanged. A ref from an older screen is refused: inspect again.",
     input: z
       .object({
         all: z.boolean().optional().describe("Include non-interactive elements (more tokens)."),

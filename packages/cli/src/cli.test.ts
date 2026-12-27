@@ -354,10 +354,14 @@ describe("tapdance CLI (built)", () => {
     expect(tapdance(["view", "--help"]).stdout.replace(/\s+/g, " ")).toContain("with --share: how long the link works in minutes, 1 to 240 (default 30; it also ends with the lease)");
   });
 
-  // #131: `ui inspect` prints refs like @e3~s1, and agents pass one as the argument.
+  // #131: `ui inspect` prints refs like @e3-s1, and agents pass one as the argument.
   it("ui tap takes a ref as its argument and points other text at --text", () => {
     const env = { TAPDANCE_PROVIDER: "self-hosted", TAPDANCE_ENDPOINT: "https://gw.example.com", TAPDANCE_TOKEN: "slk_testtesttest" };
+    expect(JSON.parse(tapdance(["--json", "ui", "tap", "@e3-s152203"], env).stdout).error).toMatchObject({ code: "NO_ACTIVE_LEASE" });
+    // The suffix as earlier versions printed it is still a ref.
     expect(JSON.parse(tapdance(["--json", "ui", "tap", "@e3~s152203"], env).stdout).error).toMatchObject({ code: "NO_ACTIVE_LEASE" });
+    // One word of text that begins like a ref is text.
+    expect(JSON.parse(tapdance(["--json", "ui", "tap", "e5-mail"], env).stdout).error).toMatchObject({ code: "USAGE", hint: expect.stringContaining('--text "e5-mail"') });
     const wrong = tapdance(["--json", "ui", "tap", "Sign in"], env);
     expect(wrong.code).toBe(2);
     expect(JSON.parse(wrong.stdout).error).toMatchObject({ code: "USAGE", hint: expect.stringContaining('--text "Sign in"') });

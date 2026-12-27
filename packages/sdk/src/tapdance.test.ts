@@ -2,7 +2,7 @@ import { chmod, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PROFILE_PROVIDER, Tapdance, TapdanceError, createProvider, leaseCommand, loadConfig, renewIfDue, runKeepalive, type LeaseHandle, type MachineAutoInput } from "./index.js";
+import { PROFILE_PROVIDER, Tapdance, TapdanceError, createProvider, parseTarget, leaseCommand, loadConfig, renewIfDue, runKeepalive, type LeaseHandle, type MachineAutoInput } from "./index.js";
 import { FakeProvider } from "./testing.js";
 import { completeMp4 } from "./tapdance.js";
 import { RoutingProvider } from "./routing-provider.js";
@@ -121,7 +121,7 @@ describe("Tapdance session scoping", () => {
         state.wholeTree = options?.interactiveOnly === false;
         const screen = await inspect(handle);
         const elements = state.wholeTree ? [{ ref: "@e1", role: "group" }, ...screen.elements.map((e, i) => ({ ...e, ref: `@e${i + 2}` }))] : screen.elements;
-        return { ...screen, elements: elements.map((e) => ({ ...e, ref: `${e.ref}~s${state.generation}` })) };
+        return { ...screen, elements: elements.map((e) => ({ ...e, ref: `${e.ref}-s${state.generation}` })) };
       };
       return { t, provider, state };
     }
@@ -130,7 +130,7 @@ describe("Tapdance session scoping", () => {
       const { t, provider, state } = await counting();
       const tap = provider.tap.bind(provider);
       provider.tap = async (handle, target) => {
-        if (target.kind === "ref" && !target.ref.endsWith(`~s${state.generation}`)) throw new TapdanceError("ELEMENT_NOT_FOUND", "Ref was minted from a superseded snapshot generation");
+        if (target.kind === "ref" && !target.ref.endsWith(`-s${state.generation}`)) throw new TapdanceError("ELEMENT_NOT_FOUND", "Ref was minted from a superseded snapshot generation");
         return tap(handle, target);
       };
       const ref = (await t.inspect()).elements[0]!.ref;
@@ -145,31 +145,50 @@ describe("Tapdance session scoping", () => {
       expect(state.generation).toBe(reads + 2);
     });
 
+    it("does not read the screen before a tap by a ref whose suffix is written the earlier way (~s), and taps the ref as inspect printed it", async () => {
+      const { t, provider, state } = await counting();
+      const printed = (await t.inspect()).elements[0]!.ref;
+      expect(printed).toBe(`@e1-s${state.generation}`);
+      let reads = state.generation;
+      const tapped: unknown[] = [];
+      const tap = provider.tap.bind(provider);
+      provider.tap = async (handle, target) => {
+        tapped.push({ target, readsBefore: state.generation - reads });
+        return tap(handle, target);
+      };
+      for (const ref of [printed, printed.replace("-s", "~s")]) {
+        reads = state.generation;
+        await expect(t.tap(parseTarget({ ref }), { settleMs: 100 })).resolves.toMatchObject({ ok: true, screenChanged: true });
+      }
+      const target = { kind: "ref", ref: printed.slice(1) };
+      expect(tapped).toEqual([{ target, readsBefore: 0 }, { target, readsBefore: 0 }]);
+    });
+
     it("pins the refs of the tap's change list to the last read, when that read has the same element", async () => {
       const { t, provider, state } = await counting();
       provider.tap = async () => ({
         ok: true,
         message: "Tapped",
-        changes: ['+ @e1~s4 [button] "Sign in"', '+ @e1~s4 [button] "Sign up"', '+ @e9~s4 [text] "Gone"', '- @e3 [text] "Old"'],
-        stillOnScreen: ['@e1~s4 [button] "Sign in"', "@e1~s4 [button]"],
+        changes: ['+ @e1-s4 [button] "Sign in"', '+ @e1-s4 [button] "Sign up"', '+ @e9-s4 [text] "Gone"', '- @e3 [text] "Old"'],
+        stillOnScreen: ['@e1-s4 [button] "Sign in"', "@e1-s4 [button]"],
       });
       const reads = state.generation;
       const result = await t.tap({ kind: "text", text: "Sign in" }, { settleMs: 100 });
       // The last read is one of the interactive tree, whose numbering the tap's lists use: in the whole
       // tree read before it, "Sign in" is @e2.
       expect(state).toEqual({ generation: reads + 3, wholeTree: false });
-      const now = `@e1~s${state.generation}`;
-      expect(now).not.toBe("@e1~s4");
+      const now = `@e1-s${state.generation}`;
+      expect(now).not.toBe("@e1-s4");
       // Another label, a ref the last read does not have, and a removed line are left as they came.
-      expect(result.changes).toEqual([`+ ${now} [button] "Sign in"`, '+ @e1~s4 [button] "Sign up"', '+ @e9~s4 [text] "Gone"', '- @e3 [text] "Old"']);
-      expect(result.stillOnScreen).toEqual([`${now} [button] "Sign in"`, "@e1~s4 [button]"]);
+      expect(result.changes).toEqual([`+ ${now} [button] "Sign in"`, '+ @e1-s4 [button] "Sign up"', '+ @e9-s4 [text] "Gone"', '- @e3 [text] "Old"']);
+      expect(result.stillOnScreen).toEqual([`${now} [button] "Sign in"`, "@e1-s4 [button]"]);
     });
 
     it("pins the refs of a fill's change list to a read after it: the fill's read-back of the field made them stale", async () => {
       const { t, provider, state } = await counting();
       // As on a device: a fill with a target lists the changes, then reads the field back (a new snapshot).
       provider.typeText = async (handle) => {
-        const listed = `@e1~s${state.generation}`;
+        const listed = `@e1-s${state.generation}`;
         await provider.inspect(handle, { interactiveOnly: false });
         return { ok: true, message: "Filled", changes: [`= ${listed} [button] "Sign in"`, '- @e3 [text] "Old"'] };
       };
@@ -177,7 +196,7 @@ describe("Tapdance session scoping", () => {
       const result = await t.typeText("ada@example.com", { kind: "text", text: "Email" });
       // One read by the fill, one of the interactive tree to pin its list to.
       expect(state).toEqual({ generation: reads + 2, wholeTree: false });
-      expect(result.changes).toEqual([`= @e1~s${state.generation} [button] "Sign in"`, '- @e3 [text] "Old"']);
+      expect(result.changes).toEqual([`= @e1-s${state.generation} [button] "Sign in"`, '- @e3 [text] "Old"']);
       // Typing without a target reads nothing back and lists no refs: no read is added.
       provider.typeText = async () => ({ ok: true, message: "Typed 1 characters" });
       await t.typeText("x");
@@ -188,11 +207,11 @@ describe("Tapdance session scoping", () => {
       const { t, provider, state } = await counting();
       const button = (ref: string, label: string) => ({ ref, role: "button", label });
       provider.screen = { ...provider.screen, elements: [button("@e1", "Delete"), button("@e2", "Delete"), button("@e3", "Done")] };
-      provider.tap = async () => ({ ok: true, message: "Tapped", changes: ['+ @e1~s4 [button] "Delete"', '+ @e2~s4 [button] "Done"', '+ @e3~s4 [button] "Done"'] });
+      provider.tap = async () => ({ ok: true, message: "Tapped", changes: ['+ @e1-s4 [button] "Delete"', '+ @e2-s4 [button] "Done"', '+ @e3-s4 [button] "Done"'] });
       const result = await t.tap({ kind: "text", text: "Done" }, { settleMs: 100 });
       // Two "Delete" rows: the list may have shifted, and which row the line meant is not known. "Done"
       // is on screen once, as @e3: the line that called it @e2 is left alone too.
-      expect(result.changes).toEqual(['+ @e1~s4 [button] "Delete"', '+ @e2~s4 [button] "Done"', `+ @e3~s${state.generation} [button] "Done"`]);
+      expect(result.changes).toEqual(['+ @e1-s4 [button] "Delete"', '+ @e2-s4 [button] "Done"', `+ @e3-s${state.generation} [button] "Done"`]);
     });
 
     it("reads the screen before the tap wherever the tap gives no change list, so a tap that navigates at once is seen", async () => {
@@ -200,8 +219,8 @@ describe("Tapdance session scoping", () => {
       // A bare ref, a tap with the settle step off and an injected tap: none of them comes back with a change list.
       const cases = [
         { ref: "e1", options: {} },
-        { ref: "e1~s1", options: { settle: false } },
-        { ref: "e1~s1", options: { inject: true } },
+        { ref: "e1-s1", options: { settle: false } },
+        { ref: "e1-s1", options: { inject: true } },
       ];
       for (const { ref, options } of cases) {
         provider.screen = { ...provider.screen, elements: [{ ref: "@e1", role: "button", label: "Sign in" }] };

@@ -107,6 +107,19 @@ describe("scenario files (FakeProvider)", () => {
     expect(s.steps[0]).toEqual({ action: "press_key", args: { key: "back" }, continue_on_failure: true });
   });
 
+  // MOCKED (FakeProvider): a saved scenario may hold a ref with its snapshot suffix written the earlier way (~s).
+  it("takes a ref with its snapshot suffix written as -s or as ~s, and taps both as -s", async () => {
+    const steps = [{ tap: { ref: "@e4-s9" } }, { tap: { ref: "@e4~s9" } }, { type_text: { text: "a", into_ref: "e4~s9" } }];
+    const scenario = validateScenario({ name: "x", steps });
+    expect(() => validateScenario({ name: "x", steps: [{ tap: { ref: "@e4-9" } }] })).toThrow(/a ref such as @e7/);
+    const { t, provider } = await setup();
+    await t.lease({ platform: "android" });
+    expect((await runScenario(t, scenario)).steps.map((s) => s.status)).toEqual(["pass", "pass", "pass"]);
+    const target = { kind: "ref", ref: "e4-s9" };
+    expect(provider.calls.filter((c) => c.method === "tap").map((c) => c.args[0])).toEqual([target, target]);
+    expect(provider.calls.find((c) => c.method === "typeText")?.args[1]).toEqual(target);
+  });
+
   it("rejects unknown step types, unknown arguments and ambiguous targets", () => {
     const bad = (steps: unknown[]) => {
       try {

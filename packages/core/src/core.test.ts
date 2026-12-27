@@ -295,6 +295,9 @@ describe("targets", () => {
   it("accepts exactly one target", () => {
     expect(parseTarget({ text: "Sign in" })).toEqual({ kind: "text", text: "Sign in" });
     expect(parseTarget({ ref: "@e7" })).toEqual({ kind: "ref", ref: "e7" });
+    // A snapshot suffix written the earlier way (`~s`) becomes the one agent-device takes (`-s`).
+    expect(parseTarget({ ref: "@e7~s4" })).toEqual({ kind: "ref", ref: "e7-s4" });
+    expect(parseTarget({ ref: "e7-s4" })).toEqual({ kind: "ref", ref: "e7-s4" });
     expect(parseTarget({ x: 10, y: 20 })).toEqual({ kind: "point", x: 10, y: 20 });
   });
 

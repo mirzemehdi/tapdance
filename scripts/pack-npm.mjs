@@ -2,10 +2,10 @@
 // Builds the npm package `tapdance-cli` from the workspace: one package whose command is `tapdance`.
 //
 // The five workspace packages (@tapdance/*) are not published on their own. They, and the patched
-// Simlock and agent-device that Tapdance is tested with (patches/), travel inside this package as
-// bundled dependencies, so `npm install -g tapdance-cli` runs exactly the tested code. pnpm applies
-// those patches only inside this workspace; a plain npm install of simlock or agent-device would get
-// the unpatched releases.
+// agent-device that Tapdance is tested with (patches/), travel inside this package as bundled
+// dependencies, so `npm install -g tapdance-cli` runs exactly the tested code. pnpm applies that
+// patch only inside this workspace; a plain npm install of agent-device would get the unpatched
+// release.
 //
 // Run after `pnpm build`:
 //   node scripts/pack-npm.mjs            # writes dist-npm/tapdance-cli-<version>.tgz
@@ -21,7 +21,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "dist-npm");
 const stage = join(out, "tapdance-cli");
 const WORKSPACE = ["core", "provider-simlock", "sdk", "mcp"];
-const PATCHED = { simlock: "simlock@0.6.0.patch", "agent-device": "agent-device@0.21.36.patch" };
+const PATCHED = { "agent-device": "agent-device@0.22.15.patch" };
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: ["ignore", "inherit", "inherit"] });

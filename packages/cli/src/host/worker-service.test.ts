@@ -109,11 +109,12 @@ describe("worker login service after an update (#110; MOCKED service files)", ()
     expect((await checkWorkerService(mac, fakeFs({ [PLIST]: plist(NEW) }))).state).toBe("current");
   });
 
-  it("calls a service that still starts Simlock 0.5.0 stale after the upgrade to 0.6.0", async () => {
-    const upgraded = `${store}/simlock@0.6.0_patch_hash=c48937d7cccccccccccccccccccccccccccccccccccccccccccccccccccccccc/node_modules/simlock/dist/daemon/main.js`;
+  it("calls a service that still starts a patched Simlock 0.6.0 stale after the upgrade to 0.12.0, which has no patch", async () => {
+    const OLD = `${store}/simlock@0.6.0_patch_hash=c48937d7cccccccccccccccccccccccccccccccccccccccccccccccccccccccc/node_modules/simlock/dist/daemon/main.js`;
+    const upgraded = `${store}/simlock@0.12.0/node_modules/simlock/dist/daemon/main.js`;
     const facts = { ...linux, wanted: { node: NODE, main: upgraded } };
     const stale = await checkWorkerService(facts, fakeFs({ [UNIT]: unit(OLD) }, [NODE, OLD, upgraded]));
-    expect(stale.reasons).toEqual(["it starts simlock 0.5.0 (patch 52e37d12), this Tapdance ships simlock 0.6.0 (patch c48937d7)"]);
+    expect(stale.reasons).toEqual(["it starts simlock 0.6.0 (patch c48937d7), this Tapdance ships simlock 0.12.0 (unpatched)"]);
     expect((await checkWorkerService(facts, fakeFs({ [UNIT]: unit(upgraded) }, [NODE, upgraded]))).state).toBe("current");
   });
 

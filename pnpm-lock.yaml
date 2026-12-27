@@ -10,12 +10,9 @@ overrides:
   vite: 8.3.8
 
 patchedDependencies:
-  agent-device@0.21.36:
-    hash: 5ea063dcf612b4e115adbdf06967aaaa7b87f4b79db8b85651fc09a0c8063630
-    path: patches/agent-device@0.21.36.patch
-  simlock@0.6.0:
-    hash: c48937d717e0f2185abc9dc470c65b20ea222d029f58e90222b1875ac31ee0b5
-    path: patches/simlock@0.6.0.patch
+  agent-device@0.22.15:
+    hash: 010d38c8233a499e507a0efd02f7938cf53c5d44ac24fa266f5c7f08d4f80576
+    path: patches/agent-device@0.22.15.patch
 
 importers:
 
@@ -46,14 +43,14 @@ importers:
         specifier: workspace:*
         version: link:../sdk
       agent-device:
-        specifier: 0.21.36
-        version: 0.21.36(patch_hash=5ea063dcf612b4e115adbdf06967aaaa7b87f4b79db8b85651fc09a0c8063630)
+        specifier: 0.22.15
+        version: 0.22.15(patch_hash=010d38c8233a499e507a0efd02f7938cf53c5d44ac24fa266f5c7f08d4f80576)
       commander:
         specifier: 15.0.0
         version: 15.0.0
       simlock:
-        specifier: 0.6.0
-        version: 0.6.0(patch_hash=c48937d717e0f2185abc9dc470c65b20ea222d029f58e90222b1875ac31ee0b5)
+        specifier: 0.12.0
+        version: 0.12.0
       ws:
         specifier: 8.23.4
         version: 8.23.4
@@ -95,8 +92,8 @@ importers:
         specifier: workspace:*
         version: link:../core
       agent-device:
-        specifier: 0.21.36
-        version: 0.21.36(patch_hash=5ea063dcf612b4e115adbdf06967aaaa7b87f4b79db8b85651fc09a0c8063630)
+        specifier: 0.22.15
+        version: 0.22.15(patch_hash=010d38c8233a499e507a0efd02f7938cf53c5d44ac24fa266f5c7f08d4f80576)
       ws:
         specifier: 8.23.4
         version: 8.23.4
@@ -125,8 +122,8 @@ importers:
 
 packages:
 
-  '@agent-device/proxy@0.21.35':
-    resolution: {integrity: sha512-4ThmkBjcwnXEyRm8sguZ+y/OlqqEq6nW0aU1chzxZOMevovp4zt5vGrcTUvzVHBCADTwfeC8KC2grnzklgR9MQ==}
+  '@agent-device/proxy@0.22.4':
+    resolution: {integrity: sha512-+/bdM/17QJm+S7N/3IwX0ybos12RyxxrlbfG1BzZQykDajD3m3iX5U06ovPnKjJm4Pa9fiM/KIDWwzkZomtUnw==}
     engines: {node: '>=22.12'}
 
   '@asteasolutions/zod-to-openapi@9.1.0':
@@ -142,6 +139,12 @@ packages:
 
   '@emnapi/wasi-threads@2.2.0':
     resolution: {integrity: sha512-JP7OYH38Q7+pyTAe14raZHLQIK7BDKbdwji+Xi3pcd/6QkJYQH3SX4wu6EplGrGJWRepoNzedfm0G3B9Z4e9Rw==}
+
+  '@hono/node-server@2.1.11':
+    resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      hono: 4.13.28
 
   '@hono/node-server@2.1.5':
     resolution: {integrity: sha512-MgP/I06GdvsilDspMk/qmRzpk8LOUStP6jFAbSRi40W09DhoyUn+Mj7eyKICPqeYKybOjVFLVIAQzvu1bfIa7Q==}
@@ -446,8 +449,8 @@ packages:
     resolution: {integrity: sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng==}
     engines: {node: '>= 0.6'}
 
-  agent-device@0.21.36:
-    resolution: {integrity: sha512-aG88WlEHjFc/OEBQC7AJg+2LfNoVT/ogxnnzIUYUEgafdiTvBaA+X6uQ2wNmpp2ZrHLy8QIXoEOyc3NEZgJCpQ==}
+  agent-device@0.22.15:
+    resolution: {integrity: sha512-Vi2lGi+HyRDiAHTahiWcoq1V9lomf9pR2QpupVIOGMb7kZksFf63FnKiY2ORv1SUPtpZXEQLqY9g+lYn+MYyzQ==}
     engines: {node: '>=22.12'}
     hasBin: true
     peerDependencies:
@@ -470,6 +473,22 @@ packages:
   assertion-error@2.0.1:
     resolution: {integrity: sha512-Izi8RQcffqCeNVgFigKli1ssklIbpHnCYc6AknXGYoB6grJqyeby7jv12JUQgmTAnIDnbck1uxksT4dzN3PWBA==}
     engines: {node: '>=12'}
+
+  b4a@1.9.1:
+    resolution: {integrity: sha512-wQ4kgHP47WD4hWCOU8O5F+uqRpalCJLHxWmuY8KSjg2TttSIe7UP/MRvXHQi7jiV5B6N0aVWnMEZed0rDYtGdg==}
+    peerDependencies:
+      react-native-b4a: '*'
+    peerDependenciesMeta:
+      react-native-b4a:
+        optional: true
+
+  bare-events@2.10.3:
+    resolution: {integrity: sha512-FA6flBh37AHHzhKco3xneGIfGYaMiPw1D5mn7SlWkqV/QLLqi46ZOSzULnaiATntxshiB1OAdte+B1bHnIw38Q==}
+    peerDependencies:
+      bare-abort-controller: '*'
+    peerDependenciesMeta:
+      bare-abort-controller:
+        optional: true
 
   body-parser@2.4.0:
     resolution: {integrity: sha512-Ifk1KcLrxaGt1occQagQNFNNOqRt1LFuehEnHHzB8Z6cRgIxRU1TBaiIsUiCdA+gy5PL7Y1IX31DNKkRmxtXjQ==}
@@ -576,6 +595,9 @@ packages:
     resolution: {integrity: sha512-aIL5Fx7mawVa300al2BnEE4iNvo1qETxLrPI/o05L7z6go7fCw1J6EQmbK4FmJ2AS7kgVF/KEZWufBfdClMcPg==}
     engines: {node: '>= 0.6'}
 
+  events-universal@1.0.1:
+    resolution: {integrity: sha512-LUd5euvbMLpwOF8m6ivPCbhQeSiYVNb8Vs0fQ8QjXo0JTkEHpz8pxdQf0gStltaPpw0Cca8b39KxvK9cfKRiAw==}
+
   eventsource-parser@3.1.1:
     resolution: {integrity: sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ==}
     engines: {node: '>=18.0.0'}
@@ -600,6 +622,9 @@ packages:
 
   fast-deep-equal@3.1.3:
     resolution: {integrity: sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q==}
+
+  fast-fifo@1.3.2:
+    resolution: {integrity: sha512-/d9sfos4yxzpwkDkuN7k2SqFKtYNmCTzgfEpz82x34IM9/zc8KGxQoXg1liNC/izpRM/MBdt44Nmx41ZWqk+FQ==}
 
   fast-uri@3.1.9:
     resolution: {integrity: sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==}
@@ -682,11 +707,11 @@ packages:
   isexe@2.0.0:
     resolution: {integrity: sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==}
 
-  jose@6.2.13:
-    resolution: {integrity: sha512-7TIg10ZE1x82YediN+lcrPNvGMKge9yFHQD+Qho/b8y2adfugU3AsvvHfxV0fzyFllT6l9xCjf4RWY9g/Z9PJQ==}
-
   jose@6.2.14:
     resolution: {integrity: sha512-3JasLuki1NRLQvY4wCoC37KZk4qxoBx2k2aFqLxT84IezqW0bkJKnNtxnZj/Fu1xsQivoc/lytxaRHJoGLjJ1A==}
+
+  jose@6.2.18:
+    resolution: {integrity: sha512-doV4thUwgkrycJH4yLeqwTGIIZphHl+pk7CPReuMIhYhncmgzdko85MaCG4YQFTxqMFr1/oEH32tZuKKovcDEg==}
 
   json-schema-traverse@1.0.0:
     resolution: {integrity: sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==}
@@ -914,8 +939,8 @@ packages:
     resolution: {integrity: sha512-6x6dK6zJdpTzF4sQeNYxwtvBzf6Eg4GtlesS94HOvTudUeyK2WXAaIfmDgsyslYrRBeFIlsi54AYsFGUuhmvrQ==}
     engines: {node: '>= 0.4'}
 
-  simlock@0.6.0:
-    resolution: {integrity: sha512-wBOwDScStWrGH8QoS5kiHEWhjTqDJo4dfu8jQzbAGecZTc0Y3y3KMH1z3TRlKsmoGFZgDtKkgO0vX7WFNfJhJw==}
+  simlock@0.12.0:
+    resolution: {integrity: sha512-LJdRqm/PPuiISmVoHNFiBlTI31z2fi4Qg0y5SuwZW6qSZ30AW9MT+FmMUJ10DhJp7DwAmdw+L2MHyCd+qTQ7Bg==}
     engines: {node: '>=22.13'}
     hasBin: true
 
@@ -929,6 +954,15 @@ packages:
 
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
+
+  streamx@2.28.1:
+    resolution: {integrity: sha512-zEzXb0s5Cds7tqMH6rhZ05lcJydCWiQPEwiNngVqzsxCc962vLY4Uw+mW7od8kDH258k2Uz/JrOkdIAAhSh9VA==}
+
+  tar-stream@3.1.7:
+    resolution: {integrity: sha512-qJj60CXt7IU1Ffyc3NJMjh6EkuCFej46zUqJ4J7pqYlThyd9bO0XBTmcOIhSzZJVWfsLks0+nle/j538YAW9RQ==}
+
+  text-decoder@1.2.7:
+    resolution: {integrity: sha512-vlLytXkeP4xvEq2otHeJfSQIRyWxo/oZGEbXrtEEF9Hnmrdly59sUbzZ/QgyWuLYHctCHxFF4tRQZNQ9k60ExQ==}
 
   tinybench@6.2.3:
     resolution: {integrity: sha512-Al01C2JIBnO2CXCAPbpAl6sUiOZHeThGtHYNTa51JRw9PyWOCdr+9Ong05R4qg/Sk3+H645E8ov1h2c58ityNw==}
@@ -1066,8 +1100,8 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
-  ws@8.22.0:
-    resolution: {integrity: sha512-Ydggc987+RO0AnWtZ/7Wq9FtNvcrL1b/RO0ud9mWjUPgDrsAAwQSF51sm2hm1XofbU/4jkpGEsLFsZZxU+1DOg==}
+  ws@8.23.0:
+    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -1105,7 +1139,7 @@ packages:
 
 snapshots:
 
-  '@agent-device/proxy@0.21.35': {}
+  '@agent-device/proxy@0.22.4': {}
 
   '@asteasolutions/zod-to-openapi@9.1.0(zod@4.6.7)':
     dependencies:
@@ -1127,6 +1161,10 @@ snapshots:
     dependencies:
       tslib: 2.9.1
     optional: true
+
+  '@hono/node-server@2.1.11(hono@4.13.28)':
+    dependencies:
+      hono: 4.13.28
 
   '@hono/node-server@2.1.5(hono@4.13.28)':
     dependencies:
@@ -1337,7 +1375,7 @@ snapshots:
       mime-types: 3.0.2
       negotiator: 1.1.0
 
-  agent-device@0.21.36(patch_hash=5ea063dcf612b4e115adbdf06967aaaa7b87f4b79db8b85651fc09a0c8063630): {}
+  agent-device@0.22.15(patch_hash=010d38c8233a499e507a0efd02f7938cf53c5d44ac24fa266f5c7f08d4f80576): {}
 
   ajv-formats@3.0.1(ajv@8.20.0):
     optionalDependencies:
@@ -1351,6 +1389,10 @@ snapshots:
       require-from-string: 2.0.2
 
   assertion-error@2.0.1: {}
+
+  b4a@1.9.1: {}
+
+  bare-events@2.10.3: {}
 
   body-parser@2.4.0:
     dependencies:
@@ -1439,6 +1481,12 @@ snapshots:
 
   etag@1.8.1: {}
 
+  events-universal@1.0.1:
+    dependencies:
+      bare-events: 2.10.3
+    transitivePeerDependencies:
+      - bare-abort-controller
+
   eventsource-parser@3.1.1: {}
 
   eventsource@3.0.7:
@@ -1489,6 +1537,8 @@ snapshots:
       - supports-color
 
   fast-deep-equal@3.1.3: {}
+
+  fast-fifo@1.3.2: {}
 
   fast-uri@3.1.9: {}
 
@@ -1566,9 +1616,9 @@ snapshots:
 
   isexe@2.0.0: {}
 
-  jose@6.2.13: {}
-
   jose@6.2.14: {}
+
+  jose@6.2.18: {}
 
   json-schema-traverse@1.0.0: {}
 
@@ -1799,19 +1849,22 @@ snapshots:
       side-channel-map: 1.0.1
       side-channel-weakmap: 1.0.2
 
-  simlock@0.6.0(patch_hash=c48937d717e0f2185abc9dc470c65b20ea222d029f58e90222b1875ac31ee0b5):
+  simlock@0.12.0:
     dependencies:
-      '@agent-device/proxy': 0.21.35
-      '@hono/node-server': 2.1.5(hono@4.13.28)
+      '@agent-device/proxy': 0.22.4
+      '@hono/node-server': 2.1.11(hono@4.13.28)
       '@hono/zod-openapi': 1.6.3(hono@4.13.28)(zod@4.6.7)
       '@modelcontextprotocol/sdk': 1.32.2(zod@4.6.7)
       hono: 4.13.28
-      jose: 6.2.13
-      ws: 8.22.0
+      jose: 6.2.18
+      tar-stream: 3.1.7
+      ws: 8.23.0
       zod: 4.6.7
     transitivePeerDependencies:
       - '@cfworker/json-schema'
+      - bare-abort-controller
       - bufferutil
+      - react-native-b4a
       - supports-color
       - utf-8-validate
 
@@ -1820,6 +1873,30 @@ snapshots:
   statuses@2.0.2: {}
 
   std-env@4.3.0: {}
+
+  streamx@2.28.1:
+    dependencies:
+      events-universal: 1.0.1
+      fast-fifo: 1.3.2
+      text-decoder: 1.2.7
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - react-native-b4a
+
+  tar-stream@3.1.7:
+    dependencies:
+      b4a: 1.9.1
+      fast-fifo: 1.3.2
+      streamx: 2.28.1
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - react-native-b4a
+
+  text-decoder@1.2.7:
+    dependencies:
+      b4a: 1.9.1
+    transitivePeerDependencies:
+      - react-native-b4a
 
   tinybench@6.2.3: {}
 
@@ -1911,7 +1988,7 @@ snapshots:
 
   wrappy@1.0.2: {}
 
-  ws@8.22.0: {}
+  ws@8.23.0: {}
 
   ws@8.23.4: {}
 
