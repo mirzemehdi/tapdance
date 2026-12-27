@@ -236,6 +236,39 @@ describe("renderProofComment", () => {
     expect(more.body).toContain("| `old` | PASS | `Pixel 8 (Android API 34)` | 12.3 s | stopped at step 1 |");
   });
 
+  it("reads how a run ended from a report of any shape: a device lost at the last step, a first step skipped, no steps, an error with no code", () => {
+    const fail = (error: unknown) => [
+      { index: 1, name: "tap Pay", status: "fail", durationMs: 400, error },
+      { index: 2, name: "checkpoint paid", status: "skipped", durationMs: 0 },
+    ];
+    const lostLast = [
+      { index: 1, name: "launch_app", status: "pass", durationMs: 900 },
+      { index: 2, name: "tap Pay", status: "fail", durationMs: 400, error: { code: "LEASE_LOST", message: "The device is gone" } },
+    ];
+    const c = renderProofComment([
+      // No step was skipped, and the run still ended without a device.
+      parse(report({ scenario: "lost last", steps: lostLast })),
+      parse(report({ scenario: "first skipped", steps: [{ index: 1, name: "launch_app", status: "skipped", durationMs: 0 }] })),
+      parse(report({ scenario: "no steps", steps: [] })),
+      // Not what Tapdance writes, and taken before this column was there: such a report is still read.
+      parse(report({ scenario: "no code", steps: fail({ message: "It did not work" }) })),
+      parse(report({ scenario: "text error", steps: fail("boom") })),
+    ]);
+    const ended = (name: string) => c.body.split("\n").find((l) => l.startsWith(`| \`${name}\` |`))!.split(" | ").at(-1);
+    expect(["lost last", "first skipped", "no steps", "no code", "text error"].map(ended)).toEqual(["no device at step 2 |", "stopped |", "finished |", "stopped at step 1 |", "stopped at step 1 |"]);
+  });
+
+  it("keeps a screen matrix's row, with how it ended, in a comment cut down to its table", () => {
+    const steps = Array.from({ length: 400 }, (_, i) => ({ index: i + 1, name: `tap ${"x".repeat(200)}`, action: "tap", status: "pass", durationMs: 10 }));
+    const stopped = parseMatrix(matrix({ scenario: "cart", status: "fail", error: { code: "TIMEOUT", message: "Late", variant: "dark-default" }, variants: [{ name: "light-default", verdictStatus: "pass" }] }));
+    const c = renderProofComment([...Array.from({ length: 400 }, (_, i) => parse(report({ scenario: `scenario ${i} ${"n".repeat(250)}`, steps }))), stopped]);
+    expect(c.cut).toBe(true);
+    expect(c.body.length).toBeLessThanOrEqual(60000);
+    // The failed matrix leads the table; its section, like every run's, is gone.
+    expect(c.body.split("\n")[7]).toBe("| `cart` | FAIL | `iPhone 16 (iOS 18.2)` | 40.0 s | timed out at variant `dark-default` |");
+    expect(c.body).not.toContain("| Variant | Verdict |");
+  });
+
   it("takes a screen matrix as one run: a row, its variants, and where it stopped", () => {
     const one = renderProofComment([parseMatrix(matrix())]);
     expect([one.verdict, one.scenarios]).toEqual(["pass", 1]);

@@ -43,7 +43,8 @@ const proofReport = z.object({
       name: z.string(),
       status: z.enum(["pass", "fail", "skipped"]),
       durationMs: ms,
-      error: z.object({ code: z.string() }).optional(),
+      // Read for how the run ended only: an error of another shape is no reason to refuse the report.
+      error: z.object({ code: z.string() }).optional().catch(undefined),
       evidence: z.object({ screenshot: z.string().optional() }).optional(),
       checkpoint: z.object({ name: z.string() }).optional(),
     }),
@@ -134,7 +135,7 @@ const WORD = { pass: "PASS", fail: "FAIL", unsure: "UNSURE", info: "INFO", skipp
 const WORST: VerdictStatus[] = ["fail", "unsure", "pass"];
 const KIND = { step: "Step", check: "Check", checkpoint: "Checkpoint" } as const;
 const CUT_NOTE = "This comment was shortened to fit GitHub's limit on a comment; the runs' files hold the full result.";
-const NO_RESULT = "NO RESULT";
+export const NO_RESULT = "NO RESULT";
 const NO_RESULT_NOTE = "This run left no report, so nothing is known about it. The log of the workflow run says why.";
 const REPLAY_NOTE = "Replayed by Tapdance from a scenario file. A replay repeats the steps; it does not restore app data, accounts, network, location or time.";
 

@@ -514,6 +514,24 @@ describe("tapdance CLI (built)", () => {
     // Without --json: one line, and the exit code is 0 whatever the verdict.
     const line = tapdance(["proof", "summary", passed, join(dir, "died-2"), "--out", out]);
     expect([line.code, line.stdout.trim()]).toEqual([0, `Wrote ${join(out, "summary.html")}: NO RESULT, 2 runs, 1 with no report`]);
+    // The JSON file carries the verdict that line, the page and the message show.
+    expect(JSON.parse(readFileSync(join(out, "summary.json"), "utf8")).verdict).toBe("no-result");
+    expect(readFileSync(join(out, "summary.html"), "utf8")).toContain("<title>NO RESULT: 2 runs</title>");
+    // Folders of one name are told apart by as much of their paths as it takes; a folder named twice is one row; `.` is no name.
+    for (const parent of ["a", "b"]) {
+      mkdirSync(join(dir, parent, "run"), { recursive: true });
+      writeFileSync(join(dir, parent, "run", "report.json"), readFileSync(join(passed, "report.json")));
+    }
+    const same = JSON.parse(tapdance(["--json", "proof", "summary", join(dir, "a", "run"), join(dir, "b", "run"), join(dir, "a", "run"), join(passed, "."), "--out", out]).stdout);
+    expect(same.runs.map((r: { folder: string }) => r.folder)).toEqual(["a/run", "b/run", "login"]);
+    // A folder that holds both files is a run: its report.json is read.
+    writeFileSync(join(dir, "a", "run", "matrix.json"), readFileSync(join(matrix, "matrix.json")));
+    const both = JSON.parse(tapdance(["--json", "proof", "summary", join(dir, "a", "run"), "--out", out]).stdout);
+    expect(both.runs).toMatchObject([{ folder: "run", name: "login" }]);
+    expect(both.runs[0].variants).toBeUndefined();
+    // --out that names a file is a usage error with a fix, and nothing is written over it.
+    const taken = tapdance(["--json", "proof", "summary", passed, "--out", join(passed, "report.json")]);
+    expect([taken.code, JSON.parse(taken.stdout).error]).toEqual([2, expect.objectContaining({ code: "USAGE", hint: expect.stringContaining("--out") })]);
     // What is not a report is refused, and so is a missing --out.
     expect(tapdance(["proof", "summary", join(dir, "died"), "--out", out]).code).toBe(2);
     expect(tapdance(["proof", "summary", passed]).code).not.toBe(0);

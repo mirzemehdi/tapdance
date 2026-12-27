@@ -748,9 +748,11 @@ tapdance proof summary <run-folder...> --out <folder>
 Writes one result for several finished runs into `--out <folder>` (made when it is not there):
 `summary.html`, `summary.json` and `summary-message.txt`. Each `<run-folder>` is a folder
 `tapdance run` wrote (it holds a `report.json`) or a folder `tapdance matrix` wrote (it holds a
-`matrix.json`). The command needs no device and no session, and it posts nothing. Unit-tested only,
-with reports written by hand: it has not read the folder of a real run
-([STATUS](../STATUS.md) Y-32).
+`matrix.json`). A folder named twice is one run and one row. The command needs no device and no
+session, and it posts nothing. It read the folders of real runs once, all of them passed and
+finished, with one path that held no folder
+([evidence](testing/evidence/2026-12-27-runs-summary.md)); a failed or unsure run and a run that
+ended early are unit-tested only, with reports written by hand ([STATUS](../STATUS.md) Y-32).
 
 There is a row per folder, the worst verdict first: the failed runs, then the folders with no
 report, then the unsure runs, then the passed ones, each group in the order the folders were named.
@@ -758,7 +760,7 @@ A row has:
 
 | In `summary.json` | What |
 | --- | --- |
-| `folder` | the folder's name, without the folders above it; it tells two runs of one scenario apart |
+| `folder` | the folder by the last part of its path, with as many of the folders above it as tell it from the other folders named: `run`, or `a/run` and `b/run` when two are named `run`. It tells two runs of one scenario apart |
 | `name` | the scenario's name; for a folder with no report, the folder's name |
 | `verdict` | `pass`, `fail` or `unsure`; a screen matrix has its `status`; absent for a folder with no report |
 | `device`, `durationMs` | the device as the proof names it ("Pixel 8 (Android API 34)") and how long the run took; absent for a folder with no report |
@@ -775,10 +777,11 @@ at the variant its `error` names, by the same codes. A folder that holds neither
 there, is `no-report`: it is a row that says so, never left out, and nothing says whether that run
 had no device, timed out or was stopped.
 
-`summary.json` is `{ verdict, runs }`. `verdict` is one verdict for all the runs, by the rule of
-[`proof comment`](#proof-comment): `fail` when a run failed, else `unsure` when a run is unsure or
-left no report, else `pass`. The page and the message show it as FAIL, UNSURE or PASS, and as NO
-RESULT when a run left no report and none failed. `summary.html` is one page in the style of the
+`summary.json` is `{ verdict, runs }`. `verdict` is one verdict for all the runs, the worst of
+them by the rule of [`proof comment`](#proof-comment): `fail` when a run failed, else `no-result`
+when a run left no report, else `unsure` when a run is unsure, else `pass`. The page, the message
+and the command's line show the same verdict, as FAIL, NO RESULT, UNSURE or PASS. (`proof comment
+--json` gives `unsure` with `noResult` above 0 where this file says `no-result`.) `summary.html` is one page in the style of the
 proof page, with the verdict, the counts and the table; it loads nothing from a network.
 `summary-message.txt` is plain text under 700 characters, by the rules of a run's
 `proof-message.txt`: the verdict word, the counts, then the first four runs that did not pass with
@@ -787,7 +790,8 @@ their device and how they ended.
 The reports are read as data, as `proof comment` reads them: a file that is not a report is refused
 with exit code 2, and every text from a report is on one line, with tokens taken out, at most 300
 characters, and escaped on the page. With `--json` stdout is the content of `summary.json` with
-`pagePath`, `reportPath` and `messagePath`; without it, one line. Exit code 0 whatever the verdict.
+`pagePath`, `reportPath` and `messagePath`; without it, one line. Exit code 0 whatever the verdict,
+and 2 for an `--out` that names a file.
 
 ### `proof media`
 

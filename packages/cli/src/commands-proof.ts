@@ -1,5 +1,5 @@
 import { copyFile, lstat, mkdir, open, readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import type { Command } from "commander";
 import { ERROR_CODES, parseProofMatrix, parseProofReport, proofSummary, renderProofComment, renderProofMedia, renderSummaryHtml, renderSummaryMessage, TapdanceError, type ProofMatrix, type ProofMediaFile, type ProofReport } from "@tapdance/sdk";
 import { output, type GlobalOptions } from "./context.js";
@@ -47,6 +47,17 @@ async function readRun(folder: string): Promise<ProofReport | ProofMatrix | unde
     return parse(await readFile(file, "utf8"), file);
   }
   return undefined;
+}
+
+/** For each path, its last parts, as few as tell it from the other paths: `run` alone, `a/run` and `b/run` when two folders are named `run`. */
+function shortestUnique(paths: string[]): string[] {
+  const parts = paths.map((p) => p.split(sep).filter(Boolean));
+  const tail = (i: number, n: number) => parts[i]!.slice(-n).join("/");
+  return paths.map((path, i) => {
+    let n = 1;
+    while (n < parts[i]!.length && parts.some((_, j) => j !== i && tail(j, n) === tail(i, n))) n += 1;
+    return tail(i, n) || path;
+  });
 }
 
 export function registerProofCommands(program: Command, globals: () => GlobalOptions): void {
@@ -101,21 +112,26 @@ export function registerProofCommands(program: Command, globals: () => GlobalOpt
     .action(async (folders: string[], o: { out: string }) => {
       const out = output(globals());
       try {
+        // A folder named twice is one run, so one row.
+        const paths = [...new Set(folders.map((folder) => resolve(folder)))];
+        const names = shortestUnique(paths);
         const runs: Parameters<typeof proofSummary>[0] = [];
-        for (const folder of folders) {
-          const run = await readRun(folder);
-          runs.push({ folder: basename(folder), ...(run ? { run } : {}) });
+        for (const [i, path] of paths.entries()) {
+          const run = await readRun(path);
+          runs.push({ folder: names[i]!, ...(run ? { run } : {}) });
         }
         const summary = proofSummary(runs);
         const message = renderSummaryMessage(summary);
-        const paths = { pagePath: join(o.out, "summary.html"), reportPath: join(o.out, "summary.json"), messagePath: join(o.out, "summary-message.txt") };
-        await mkdir(o.out, { recursive: true });
-        await writeFile(paths.reportPath, `${JSON.stringify(summary, null, 2)}\n`);
-        await writeFile(paths.pagePath, renderSummaryHtml(summary));
-        await writeFile(paths.messagePath, message);
+        const files = { pagePath: join(o.out, "summary.html"), reportPath: join(o.out, "summary.json"), messagePath: join(o.out, "summary-message.txt") };
+        await mkdir(o.out, { recursive: true }).catch((error: NodeJS.ErrnoException) => {
+          throw new TapdanceError("USAGE", `Cannot write into ${o.out}: ${error.code ?? error.message}`, { hint: "Name a folder with --out, a new one or one that is there: the three files are written into it." });
+        });
+        await writeFile(files.reportPath, `${JSON.stringify(summary, null, 2)}\n`);
+        await writeFile(files.pagePath, renderSummaryHtml(summary));
+        await writeFile(files.messagePath, message);
         const missing = summary.runs.filter((r) => !r.verdict).length;
         // The message's first line is the verdict word, NO RESULT when a run left no report and none failed.
-        out.result({ ...summary, ...paths }, () => `Wrote ${paths.pagePath}: ${message.split("\n")[0]}, ${summary.runs.length} run${summary.runs.length === 1 ? "" : "s"}${missing ? `, ${missing} with no report` : ""}`);
+        out.result({ ...summary, ...files }, () => `Wrote ${files.pagePath}: ${message.split("\n")[0]}, ${summary.runs.length} run${summary.runs.length === 1 ? "" : "s"}${missing ? `, ${missing} with no report` : ""}`);
       } catch (error) {
         process.exitCode = out.error(error);
       }

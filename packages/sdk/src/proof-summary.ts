@@ -1,6 +1,6 @@
 import { TapdanceError } from "@tapdance/core";
 import type { VerdictStatus } from "./baseline.js";
-import { oneLine, proofEnded, proofRow, proofVerdict, type ProofMatrix, type ProofReport, type ProofRow } from "./proof-comment.js";
+import { NO_RESULT, oneLine, proofEnded, proofRow, proofVerdict, type ProofMatrix, type ProofReport, type ProofRow } from "./proof-comment.js";
 import { SPRITE, STYLE, WORD, chip, esc, glyph, plain } from "./proof-page.js";
 
 /**
@@ -16,21 +16,22 @@ const MAX_TEXT = 300;
 /** How many runs that did not pass the message names one by one. */
 const MAX_MESSAGE_RUNS = 4;
 
-/** A row of the summary: the run as the comment's table has it, and the name of its folder, which tells two runs of one scenario apart. */
+/** A row of the summary: the run as the comment's table has it, and its folder by the name the caller shows it by. `tapdance proof summary` gives as much of each folder's path as tells it from the others. */
 export interface ProofSummaryRun extends ProofRow {
   folder: string;
 }
 
 export interface ProofSummary {
-  /** The worst verdict of the runs: fail, then unsure, then pass. With a run that left no report it is unsure at best. */
-  verdict: VerdictStatus;
+  /** The worst of the runs, as the page and the message show it: `fail`, then `no-result` (a run left no report and none failed), then `unsure`, then `pass`. */
+  verdict: VerdictStatus | "no-result";
   /** Worst first: failed, no report, unsure, passed; within one of them in the order the folders were named. */
   runs: ProofSummaryRun[];
 }
 
 const text = (s: string): string => {
   const t = oneLine(s);
-  return t.length > MAX_TEXT ? `${t.slice(0, MAX_TEXT - 1)}…` : t;
+  // A cut inside an emoji leaves no half of it.
+  return t.length > MAX_TEXT ? `${t.slice(0, MAX_TEXT - 1).replace(/[\uD800-\uDBFF]$/, "")}…` : t;
 };
 
 /** A run with no report comes after the failed ones: nothing is known about it. */
@@ -53,8 +54,12 @@ export function proofSummary(folders: Array<{ folder: string; run?: ProofReport 
     })
     // A sort keeps the order of rows that rank the same.
     .sort((a, b) => rank(a) - rank(b));
-  return { verdict: proofVerdict(runs).verdict, runs };
+  const { verdict, word } = proofVerdict(runs);
+  return { verdict: word === NO_RESULT ? "no-result" : verdict, runs };
 }
+
+/** The verdict as a word, and as the proof page's style of it: a missing result looks like an unsure one. */
+const verdictShown = (summary: ProofSummary) => (summary.verdict === "no-result" ? { word: NO_RESULT, style: "unsure" as const } : { word: WORD[summary.verdict], style: summary.verdict });
 
 /** "5 runs: 1 failed, 1 no report, 1 unsure, 2 passed"; the runs with no report are named only when there are some. */
 function counts(summary: ProofSummary): string {
@@ -82,7 +87,7 @@ const TABLE_STYLE = `
 
 /** summary.html: the runs as one page. Every string from a report is escaped; nothing is loaded from a network. */
 export function renderSummaryHtml(summary: ProofSummary): string {
-  const { word } = proofVerdict(summary.runs);
+  const { word, style } = verdictShown(summary);
   const n = summary.runs.length;
   const rows = summary.runs
     .map((r) => {
@@ -109,7 +114,7 @@ ${SPRITE}
 <nav class="skip" aria-label="Sections"><a href="#runs">Runs</a></nav>
 <main>
 <header class="verdict">
-<div class="verdict-top"><span class="badge b-${summary.verdict}">${glyph(summary.verdict)}${word}</span><h1>${n} run${n === 1 ? "" : "s"}, one result</h1></div>
+<div class="verdict-top"><span class="badge b-${style}">${glyph(style)}${word}</span><h1>${n} run${n === 1 ? "" : "s"}, one result</h1></div>
 <p class="why">${counts(summary)}. The verdict is the worst of them: a failed run leads, and a run that left no report is never a pass.</p>
 </header>
 <section id="runs"><h2>Runs</h2>
@@ -141,7 +146,7 @@ export function renderSummaryMessage(summary: ProofSummary): string {
   const notPassed = summary.runs.filter((r) => r.verdict !== "pass");
   const shown = notPassed.slice(0, MAX_MESSAGE_RUNS);
   const lines = [
-    proofVerdict(summary.runs).word,
+    verdictShown(summary).word,
     counts(summary),
     // Each part has a largest length, so a long name leaves the device and the end of the run in the line.
     ...shown.map((r) => [`${r.verdict ? WORD[r.verdict] : "NO RESULT"}: ${plain(48, r.name)}`, ...(r.device !== undefined ? [plain(32, r.device)] : []), plain(40, proofEnded(r))].join(", ")),

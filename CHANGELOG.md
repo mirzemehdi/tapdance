@@ -53,12 +53,18 @@ file means the code exists, not that it has been tested on every platform.
   run's name and folder, the device, the variants of a screen matrix, the verdict and how the run
   ended (`finished`, `stopped`, `timed-out`, `no-device`, each with the step or the variant, or
   `no-report`), the worst verdict first. A folder with no report is a row that says so, and the
-  one verdict, by the rule of the pull request comment, is then never a pass. Unit-tested only,
-  with reports written by hand.
+  one verdict (`fail`, `no-result`, `unsure` or `pass`, by the rule of the pull request comment) is
+  then never a pass. Folders of one name are shown with as much of their paths as tells them
+  apart, and a folder named twice is one row. Unit-tested with reports written by hand. An earlier
+  build of it read the folders of real runs, all passed and finished, and a path with no folder
+  ([evidence](docs/testing/evidence/2026-12-27-runs-summary.md)): `finished` and `no-report` rows
+  and the NO RESULT verdict were seen; a failed or unsure run, `stopped`, `timed-out` and
+  `no-device` were not.
 - `tapdance proof comment`: the table of the runs has a "How it ended" column, and a
   `tapdance matrix` folder (its `matrix.json`) is taken as one run: a row, the verdict of each
   variant, and the variant it stopped at (SDK `parseProofMatrix`; `renderProofComment` takes
-  matrices among the reports). Unit-tested only.
+  matrices among the reports). Unit-tested, and run once on real matrix folders that had finished
+  (the same record); a matrix that stopped early was not seen there.
 
 ### Changed
 

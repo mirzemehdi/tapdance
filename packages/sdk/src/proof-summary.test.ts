@@ -7,11 +7,11 @@ import { proofSummary, renderSummaryHtml, renderSummaryMessage } from "./proof-s
 type Json = Record<string, unknown>;
 
 /** A report.json of a run with this verdict; `steps` replaces its one passed step. */
-function run(scenario: string, verdict: "pass" | "fail" | "unsure", steps?: Json[]) {
+function run(scenario: string, verdict: "pass" | "fail" | "unsure", steps?: Json[], model = "Pixel 8") {
   const report = {
     scenario,
     durationMs: 12340,
-    device: { platform: "android", model: "Pixel 8", osVersion: "34" },
+    device: { platform: "android", model, osVersion: "34" },
     summary: { passed: 1, failed: 0, skipped: 0 },
     steps: steps ?? [{ index: 1, name: "launch_app", status: "pass", durationMs: 900 }],
     checks: [],
@@ -67,8 +67,10 @@ describe("proofSummary", () => {
     const pass = { folder: "01", run: run("login", "pass") };
     expect(proofSummary([pass, { folder: "02", run: run("settings", "pass") }]).verdict).toBe("pass");
     expect(proofSummary([pass, { folder: "02", run: run("settings", "unsure") }]).verdict).toBe("unsure");
-    expect(proofSummary([pass, { folder: "02" }]).verdict).toBe("unsure");
-    expect(proofSummary([{ folder: "02" }]).verdict).toBe("unsure");
+    // A run with no report and none failed: the verdict the page and the message show as NO RESULT.
+    expect(proofSummary([pass, { folder: "02" }]).verdict).toBe("no-result");
+    expect(proofSummary([{ folder: "02" }]).verdict).toBe("no-result");
+    expect(proofSummary([pass, { folder: "02" }, { folder: "03", run: run("settings", "unsure") }]).verdict).toBe("no-result");
     expect(proofSummary([pass, { folder: "02" }, { folder: "03", run: matrix("home", "fail", ["light-default"], { code: "NO_CAPACITY", message: "No free device", variant: "dark-default" }) }])).toMatchObject({
       verdict: "fail",
       runs: [{ folder: "03", ended: "no-device", variant: "dark-default" }, { folder: "02" }, { folder: "01" }],
@@ -83,6 +85,9 @@ describe("proofSummary", () => {
     expect(s.runs[0]!.name).not.toContain(token);
     expect(s.runs[0]!.name).not.toMatch(/[\n\u202e]/);
     expect(s.runs[0]!.name.length).toBeLessThanOrEqual(300);
+    // A cut inside an emoji leaves no half of it.
+    const cut = proofSummary([{ folder: "01", run: run(`${"x".repeat(298)}\u{1F600}\u{1F600}`, "pass") }]).runs[0]!.name;
+    expect(cut).toBe(`${"x".repeat(298)}…`);
     try {
       proofSummary([]);
       throw new Error("expected a USAGE error");
@@ -133,7 +138,7 @@ describe("renderSummaryHtml", () => {
   it("escapes every text from a report", () => {
     const page = renderSummaryHtml(
       proofSummary([
-        { folder: '<img src=x onerror="alert(1)">', run: run("<script>alert(1)</script>", "pass") },
+        { folder: '<img src=x onerror="alert(1)">', run: run("<script>alert(1)</script>", "pass", undefined, "<u>Pixel</u>") },
         { folder: "02", run: matrix("home", "fail", ["<b>bold</b>"], { code: "TIMEOUT", message: "Late", variant: "<i>dark</i>" }) },
       ]),
     );
@@ -141,6 +146,8 @@ describe("renderSummaryHtml", () => {
     expect(page).not.toContain("<img src=x");
     expect(page).not.toContain("<b>bold</b>");
     expect(page).not.toContain("<i>dark</i>");
+    expect(page).not.toContain("<u>Pixel</u>");
+    expect(page).toContain("&lt;u&gt;Pixel&lt;/u&gt; (Android API 34)");
     expect(page).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(page).toContain("timed out at variant <code>&lt;i&gt;dark&lt;/i&gt;</code>");
   });
