@@ -14,7 +14,7 @@ worker guard in front of the worker were not run. Nothing here is in a release.
 
 | | |
 | --- | --- |
-| Tapdance | Built from the branch `feat/variants-language` at the commit that is `1632553` in the branch now: the runs were made before the branch was rebased onto `main` (the code under `packages` is the same before and after), and before the later commit that refuses a `launch_app` step of another app than `app.id` on Android, a refusal that did not run on a device |
+| Tapdance | Built from the branch `feat/variants-language` before it was rebased onto `main`. The matrix, provider and guard code of this change was the same as what is merged, except the later refusal of a `launch_app` step for another app than `app.id` on Android, which did not run on a device |
 | Machine | A Mac with Apple silicon, its local worker on Simlock 0.12.0 with agent-device 0.22.15 |
 | Android device | Android emulator: Pixel 8, API 34 |
 | Android app | `examples/android-demo` with `signin.scenario.yaml` as it is in the repository (it installs its app and has `launch_app` with `relaunch: true`); the built app with `android:supportsRtl="true"` |
