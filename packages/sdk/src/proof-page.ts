@@ -2,6 +2,7 @@ import { access, readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { redactSecrets } from "@tapdance/core";
 import type { Baseline, Criterion, VerdictStatus } from "./baseline.js";
+import type { Finding } from "./findings.js";
 import { downscalePng } from "./image.js";
 import type { ScenarioReport, StepReport } from "./scenario.js";
 
@@ -49,6 +50,8 @@ export interface ProofData {
   /** The screen at each failed step, by step index. */
   failures: Map<number, ProofImage>;
   recordings: ProofRecording[];
+  /** The run's findings (findings.json); absent for a run with none. */
+  findings?: Finding[];
 }
 
 /** The file's name when it is in the run's folder. */
@@ -83,7 +86,7 @@ async function pageImage(report: ScenarioReport, path: string | undefined): Prom
 }
 
 /** Reads what the page shows besides the report: the screenshots, and which steps each recording covers. */
-export async function proofData(report: ScenarioReport, baseline?: Baseline): Promise<ProofData> {
+export async function proofData(report: ScenarioReport, baseline?: Baseline, findings?: Finding[]): Promise<ProofData> {
   const compared = new Map(report.verdict.criteria.filter((c) => c.kind === "checkpoint").map((c) => [c.name, c]));
   const checkpoints: ProofCheckpoint[] = [];
   for (const step of report.steps) {
@@ -124,7 +127,7 @@ export async function proofData(report: ScenarioReport, baseline?: Baseline): Pr
     if (current && step.recordingOffsetMs !== undefined) current.steps.push({ step, offsetMs: step.recordingOffsetMs });
     if (step.action === "stop_recording") current = undefined;
   }
-  return { report, checkpoints, failures, recordings };
+  return { report, checkpoints, failures, recordings, ...(findings?.length ? { findings } : {}) };
 }
 
 export const WORD: Record<VerdictStatus | "info" | "skipped", string> = { pass: "PASS", fail: "FAIL", unsure: "UNSURE", info: "INFO", skipped: "SKIPPED" };
@@ -141,6 +144,10 @@ const gitLine = (report: ScenarioReport) => {
   const git = report.environment.git;
   return git ? `git ${git.commit.slice(0, 12)}${git.branch ? ` (${git.branch})` : ""}` : undefined;
 };
+/** Who says so, in the words the page and the message use. */
+const WHO: Record<Finding["source"], string> = { tapdance: "Decided by Tapdance", agent: "Claimed by the agent" };
+/** The findings with evidence, then the ones without. */
+const byEvidence = (findings: Finding[]) => ({ withEvidence: findings.filter((f) => f.evidence !== "none"), without: findings.filter((f) => f.evidence === "none") });
 const criterionTitle = (c: Criterion) => (c.kind === "step" ? `Step ${c.name}` : c.kind === "check" ? `Check ${c.name}` : `Checkpoint "${c.name}"`);
 
 /** proof.md: the verdict for a pull request. File links are relative, so they open where the run's folder is. */
@@ -215,15 +222,19 @@ export const plain = (max: number, ...texts: string[]) => {
  * The characters # * ` | ~ are removed from it and a link's `](` is split; underscores (step names
  * such as expect_visible), bare URLs and @names stay, so the file is to be sent as plain text, with
  * no Markdown parse mode. Every part has a largest length, and together they stay under 700
- * characters.
+ * characters. A run with findings has up to five lines more, and stays under 1100: how many findings
+ * have evidence and how many have none, the first two with evidence and the first one without, each
+ * with who says so and its evidence label, and how many more there are.
  */
-export function renderProofMessage(report: ScenarioReport): string {
+export function renderProofMessage(report: ScenarioReport, findings: Finding[] = []): string {
   const n = counts(report);
   const git = gitLine(report);
   const notPassed = report.verdict.criteria.filter((c) => c.status === "fail").concat(report.verdict.criteria.filter((c) => c.status === "unsure"));
   const shown = notPassed.slice(0, 3);
   // The security checks that read the run and found something: they are not criteria, so they have a line of their own.
   const security = report.checks.filter((c) => (c.id === "log_secrets" || c.id === "password_fields") && c.details?.length).map((c) => c.id);
+  const { withEvidence, without } = byEvidence(findings);
+  const told = [...withEvidence.slice(0, 2), ...without.slice(0, 1)];
   const lines = [
     WORD[report.verdict.status],
     plain(80, report.scenario),
@@ -232,6 +243,9 @@ export function renderProofMessage(report: ScenarioReport): string {
     ...shown.map((c) => plain(130, `${c.status === "fail" ? "Failed" : "Not decided"}: ${criterionTitle(c)}`, `: ${c.reason}`)),
     ...(notPassed.length > shown.length ? [`and ${notPassed.length - shown.length} more failed or not decided`] : []),
     ...(security.length ? [`Security, not judged: ${security.join(", ")}`] : []),
+    ...(findings.length ? [`Findings: ${withEvidence.length} with evidence, ${without.length} without`] : []),
+    ...told.map((f) => plain(100, `${WHO[f.source]} (${f.evidence === "none" ? "no evidence" : f.evidence})`, `: ${f.title}`)),
+    ...(findings.length > told.length ? [`and ${findings.length - told.length} more finding${findings.length - told.length === 1 ? "" : "s"}`] : []),
     ...(git ? [plain(60, git)] : []),
   ];
   return `${lines.join("\n")}\n`;
@@ -307,6 +321,46 @@ function stepRow(data: ProofData, step: StepReport, seek: { video: number; offse
     : "";
   return `<li class="st-${status}">${row}${failure}</li>`;
 }
+
+function findingRow(f: Finding): string {
+  const lines = (f.detail ?? "").split("\n").filter((l) => l.trim());
+  const detail =
+    lines.length > 1
+      ? `<ul class="lines box" tabindex="0" aria-label="Detail of the finding ${esc(f.title)}">${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`
+      : lines.length
+        ? `<p>${esc(lines[0]!)}</p>`
+        : "";
+  // The name is one part of an address: encoded, "%2e%2e" or "a#b" stays a file of this folder.
+  const link = (file: string, text = file) => `<a href="${esc(encodeURIComponent(file))}">${esc(text)}</a>`;
+  const c = f.checkpoint;
+  const pointed = c ? [...(c.screenshot ? [link(c.screenshot, "screenshot")] : []), ...(c.tree ? [link(c.tree, "UI tree")] : [])] : [];
+  const where = [
+    `Evidence: <code>${f.evidence}</code>`,
+    ...(f.check ? [`check <code>${esc(f.check)}</code>`] : []),
+    ...(c ? [`checkpoint &quot;${esc(c.name)}&quot;, step ${c.step}${pointed.length ? `: ${pointed.join(", ")}` : ""}`] : []),
+    ...(f.files ?? []).map((file) => link(file)),
+  ];
+  return `<div class="fd"><span class="word">${WHO[f.source]}</span><div class="what"><p><b>${esc(f.title)}</b></p>${detail}<p class="meta">${where.join(" · ")}</p></div></div>`;
+}
+
+/** The findings of the run: the ones with evidence, then the ones without, each with who says so. */
+function findingsSection(findings: Finding[]): string {
+  const { withEvidence, without } = byEvidence(findings);
+  const group = (title: string, list: Finding[]) => (list.length ? `<h3>${title}</h3>${list.map(findingRow).join("")}` : "");
+  return `<section id="findings"><h2>Findings</h2>
+<p class="meta">A finding decided by Tapdance comes from a check of this run. A finding claimed by the agent is a claim: it does not change the verdict.</p>
+${group("With evidence", withEvidence)}${group("Without evidence", without)}</section>`;
+}
+
+/** The styles of the findings; in the page of a run that has findings only. */
+const FINDINGS_STYLE = `
+#findings h3 { margin:20px 0 4px; color:var(--muted); font-size:13px; line-height:18px; }
+.fd { display:grid; gap:4px 16px; padding:12px 0; align-items:start; }
+.fd + .fd { border-top:1px solid var(--line); }
+.fd .what { display:grid; gap:8px; min-width:0; overflow-wrap:anywhere; }
+@media (min-width:560px) { .fd { grid-template-columns:184px minmax(0,1fr); } }
+@media print { .fd { break-inside:avoid; } }
+`;
 
 export const SPRITE = `<svg width="0" height="0" class="sprite" aria-hidden="true"><defs>
 <symbol id="g-pass" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25"/><path d="M5.2 8.3l2 2 3.6-4.2"/></symbol>
@@ -528,11 +582,11 @@ export function renderProofHtml(data: ProofData): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${WORD[status]}: ${esc(report.scenario)}</title>
-<style>${STYLE}</style>
+<style>${STYLE}${data.findings ? FINDINGS_STYLE : ""}</style>
 </head>
 <body>
 ${SPRITE}
-<nav class="skip" aria-label="Sections">${data.checkpoints.length ? '<a href="#checkpoints">Checkpoints</a>' : ""}<a href="#steps">Steps</a><a href="#checks">Checks</a></nav>
+<nav class="skip" aria-label="Sections">${data.findings ? '<a href="#findings">Findings</a>' : ""}${data.checkpoints.length ? '<a href="#checkpoints">Checkpoints</a>' : ""}<a href="#steps">Steps</a><a href="#checks">Checks</a></nav>
 <main>
 <header class="verdict">
 <div class="verdict-top"><span class="badge b-${status}">${glyph(status)}${WORD[status]}</span><h1>${esc(report.scenario)}</h1></div>
@@ -540,7 +594,7 @@ ${SPRITE}
 ${open.length ? `<ul>${open.map((c) => `<li>${chip(c.status)}<p><b>${esc(criterionTitle(c))}.</b> ${esc(c.reason)}</p></li>`).join("")}</ul>` : ""}
 <dl>${meta.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
 </header>
-${data.checkpoints.length ? `<section id="checkpoints"><h2>Checkpoints</h2>${data.checkpoints.map((c) => checkpointArticle(data, c)).join("")}</section>` : ""}
+${data.findings ? `${findingsSection(data.findings)}\n` : ""}${data.checkpoints.length ? `<section id="checkpoints"><h2>Checkpoints</h2>${data.checkpoints.map((c) => checkpointArticle(data, c)).join("")}</section>` : ""}
 <section id="steps"><h2>Steps</h2>
 <div class="rec${players ? " has-video" : ""}">${players ? `<div>${players}</div>` : ""}${steps}</div>
 ${players ? "" : '<p class="meta">No recording in this run.</p>'}

@@ -15,7 +15,7 @@ const REQUIRED = [
   "list_workers", "list_devices", "lease_device", "get_device_status", "release_device", "install_app", "launch_app", "stop_app",
   "inspect_screen", "tap", "swipe", "type_text", "press_key", "take_screenshot", "start_recording", "stop_recording",
   "get_logs", "get_crash_logs", "get_test_artifacts", "wait_for", "handle_alert", "list_tools", "execute_tool", "list_apps",
-  "uninstall_app", "kill_app", "build_app", "clipboard", "tap_sequence", "clear_app_data", "set_device_setting", "push_file", "pull_file", "notifications", "measure_performance", "device_shell", "run_scenario", "run_screen_matrix", "request_human",
+  "uninstall_app", "kill_app", "build_app", "clipboard", "tap_sequence", "clear_app_data", "set_device_setting", "push_file", "pull_file", "notifications", "measure_performance", "device_shell", "run_scenario", "run_screen_matrix", "request_human", "add_finding",
 ];
 
 /** Minimal valid arguments per tool, for the strictness check. */
@@ -62,6 +62,7 @@ const VALID_ARGS: Record<string, Record<string, unknown>> = {
   run_scenario: { scenario: { name: "x", steps: [{ press_key: { key: "home" } }] } },
   run_screen_matrix: { scenario: { name: "x", steps: [{ press_key: { key: "home" } }] } },
   request_human: { reason: "Sign in to the test account" },
+  add_finding: { title: "The total is wrong" },
 };
 
 const DEVICE_ACTIONS = ["launch_app", "stop_app", "install_app", "tap", "swipe", "type_text", "press_key", "handle_alert", "start_recording", "stop_recording"];
@@ -245,6 +246,58 @@ describe("MCP agent flow", () => {
       if (roots === undefined) delete process.env["TAPDANCE_ALLOWED_ROOTS"];
       else process.env["TAPDANCE_ALLOWED_ROOTS"] = roots;
     }
+  });
+
+  // MOCKED (FakeProvider): where the finding goes and what the reply says, not a run on a device.
+  it("add_finding: a claimed finding on the session's latest run, or on a run folder inside the project; no run and an outside folder are refused", async () => {
+    const { call } = await connect();
+    const none = await call("add_finding", { title: "The total is wrong" });
+    expect(none.isError).toBe(true);
+    expect(none.json).toMatchObject({ error: { code: "USAGE", hint: expect.stringContaining("run_scenario") } });
+    await call("lease_device", { platform: "android" });
+    const scenario = { name: "x", steps: [{ checkpoint: { name: "home" } }, { checkpoint: { name: "cart" } }] };
+    const run = (await call("run_scenario", { scenario })).json as { evidenceDir: string; verdict: { status: string } };
+    // No run named: the session's latest. No checkpoint named: the last one the run passed.
+    const added = await call("add_finding", { title: "The total is wrong", detail: "12.00 where 21.00 is due" });
+    expect(added.isError).toBeFalsy();
+    expect(added.json).toMatchObject({
+      finding: { title: "The total is wrong", detail: "12.00 where 21.00 is due", source: "agent", evidence: "screenshot", checkpoint: { name: "cart", step: 2 } },
+      findingsPath: join(run.evidenceDir, "findings.json"),
+      count: 1,
+      proofPath: join(run.evidenceDir, "proof.html"),
+      proofMessagePath: join(run.evidenceDir, "proof-message.txt"),
+    });
+    expect(added.json).not.toHaveProperty("notes");
+    const named = await call("add_finding", { title: "No way back", checkpoint: "home" });
+    expect(named.json).toMatchObject({ count: 2, finding: { checkpoint: { name: "home", step: 1 } } });
+    expect(JSON.parse(readFileSync(join(run.evidenceDir, "findings.json"), "utf8"))).toMatchObject({ version: 1, findings: [{ title: "The total is wrong" }, { title: "No way back" }] });
+    expect(readFileSync(join(run.evidenceDir, "proof.html"), "utf8")).toContain("Claimed by the agent");
+    // A claim does not change the verdict the run had.
+    expect(JSON.parse(readFileSync(join(run.evidenceDir, "report.json"), "utf8")).verdict.status).toBe(run.verdict.status);
+    const unknown = await call("add_finding", { title: "x", checkpoint: "checkout" });
+    expect(unknown.json).toMatchObject({ error: { code: "USAGE" } });
+    // A folder named has to be inside the project, as for run_scenario's out.
+    const outside = realpathSync(await mkdtemp(join(tmpdir(), "td-mcp-finding-")));
+    const refused = await call("add_finding", { title: "x", run: outside });
+    expect(refused.json).toMatchObject({ error: { code: "FORBIDDEN" } });
+    const roots = process.env["TAPDANCE_ALLOWED_ROOTS"];
+    process.env["TAPDANCE_ALLOWED_ROOTS"] = outside;
+    try {
+      const out = join(outside, "run");
+      await call("run_scenario", { scenario, out: join(outside, "before") });
+      await call("run_scenario", { scenario, out, baseline: join(outside, "before") });
+      const inside = (await call("add_finding", { title: "In the folder named", run: out })).json;
+      expect(inside).toMatchObject({ count: 1, findingsPath: join(out, "findings.json") });
+      expect(inside).not.toHaveProperty("notes");
+      // The latest run is now that one; the first run's file is as it was.
+      expect(JSON.parse(readFileSync(join(run.evidenceDir, "findings.json"), "utf8")).findings).toHaveLength(2);
+    } finally {
+      if (roots === undefined) delete process.env["TAPDANCE_ALLOWED_ROOTS"];
+      else process.env["TAPDANCE_ALLOWED_ROOTS"] = roots;
+    }
+    // The baseline's folder is no longer inside the project: the page is written without its screenshots, and the result says so.
+    const less = (await call("add_finding", { title: "After the folder was taken away" })).json;
+    expect(less).toMatchObject({ count: 2, notes: [expect.stringContaining("the page is written without the baseline's screenshots")] });
   });
 
   // MOCKED (FakeProvider, which has no device settings): the tool's arguments and the project-directory rule, not a matrix on a device.

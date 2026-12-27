@@ -395,6 +395,58 @@ describe("tapdance CLI (built)", () => {
     expect(tapdance(["--json", "run", ok, "--baseline", dir, "--baseline-changes", "maybe"]).code).toBe(2);
   });
 
+  // No device and no run here: the run's folder is written by this test, in the shape `tapdance run` writes it.
+  it("finding add: adds a claimed finding to a run folder and writes its page again; no run, no report and an unknown checkpoint are exit 2", () => {
+    const home = mkdtempSync(join(tmpdir(), "td-finding-home-"));
+    const none = tapdance(["--json", "finding", "add", "The total is wrong"], { TAPDANCE_HOME: home });
+    expect(none.code).toBe(2);
+    expect(JSON.parse(none.stdout).error).toMatchObject({ code: "USAGE", hint: expect.stringContaining("--run") });
+    const dir = mkdtempSync(join(tmpdir(), "td-finding-"));
+    const empty = tapdance(["--json", "finding", "add", "x", "--run", dir], { TAPDANCE_HOME: home });
+    expect([empty.code, JSON.parse(empty.stdout).error.message]).toEqual([2, expect.stringContaining("report.json")]);
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+    writeFileSync(join(dir, "step-01-checkpoint.png"), png);
+    writeFileSync(join(dir, "step-01-tree.json"), JSON.stringify({ elements: [{ ref: "@e1", role: "button", label: "Pay" }] }));
+    const report = {
+      scenario: "Shop",
+      status: "pass",
+      startedAt: "2026-12-27T10:00:00.000Z",
+      durationMs: 1200,
+      device: { platform: "android", model: "Pixel 8", osVersion: "34", leaseId: "lease-1", location: "local" },
+      environment: { tapdance: "0.0.0", node: "v22", host: "test" },
+      summary: { passed: 1, failed: 0, skipped: 0 },
+      steps: [{ index: 1, name: 'checkpoint "cart"', action: "checkpoint", status: "pass", durationMs: 5, checkpoint: { name: "cart" }, evidence: { screenshot: join(dir, "step-01-checkpoint.png"), tree: join(dir, "step-01-tree.json") } }],
+      checks: [],
+      verdict: { status: "pass", criteria: [{ kind: "step", name: '1. checkpoint "cart"', status: "pass", reason: "Passed" }] },
+      evidenceDir: dir,
+    };
+    writeFileSync(join(dir, "report.json"), JSON.stringify(report));
+    const unknown = tapdance(["--json", "finding", "add", "x", "--run", dir, "--checkpoint", "checkout"], { TAPDANCE_HOME: home });
+    expect([unknown.code, JSON.parse(unknown.stdout).error.message]).toEqual([2, expect.stringContaining("cart")]);
+    const added = tapdance(["--json", "finding", "add", "The total is wrong", "--run", dir, "--detail", "12.00 where 21.00 is due", "--checkpoint", "cart"], { TAPDANCE_HOME: home });
+    expect(added.code, added.stdout + added.stderr).toBe(0);
+    expect(JSON.parse(added.stdout)).toMatchObject({ count: 1, finding: { source: "agent", evidence: "screenshot", checkpoint: { name: "cart", step: 1, screenshot: "step-01-checkpoint.png" } } });
+    expect(JSON.parse(readFileSync(join(dir, "findings.json"), "utf8"))).toMatchObject({ version: 1, findings: [{ title: "The total is wrong", detail: "12.00 where 21.00 is due" }] });
+    expect(readFileSync(join(dir, "proof.html"), "utf8")).toContain("Claimed by the agent");
+    expect(readFileSync(join(dir, "proof-message.txt"), "utf8")).toContain("Claimed by the agent (screenshot): The total is wrong");
+    const text = tapdance(["finding", "add", "Pay is too easy to hit", "--run", dir], { TAPDANCE_HOME: home });
+    expect(text.code).toBe(0);
+    expect(text.stdout).toContain('checkpoint "cart" (step 1)');
+    expect(text.stdout).toContain(join(dir, "findings.json"));
+    expect(text.stdout).not.toContain("note:");
+    // A page that is written with less than it had says so: here the baseline's folder is not there.
+    writeFileSync(join(dir, "report.json"), JSON.stringify({ ...report, baseline: join(dir, "gone") }));
+    const less = tapdance(["finding", "add", "Third", "--run", dir], { TAPDANCE_HOME: home });
+    expect(less.code).toBe(0);
+    expect(less.stdout).toMatch(/note: The baseline's folder gone cannot be read: the page is written without the baseline's screenshots\./);
+    expect(JSON.parse(tapdance(["--json", "finding", "add", "Fourth", "--run", dir], { TAPDANCE_HOME: home }).stdout).notes).toHaveLength(1);
+    // A report the page cannot be made from is exit 2, and the finding is not kept.
+    writeFileSync(join(dir, "report.json"), JSON.stringify({ ...report, device: undefined }));
+    const broken = tapdance(["--json", "finding", "add", "Fifth", "--run", dir], { TAPDANCE_HOME: home });
+    expect([broken.code, JSON.parse(broken.stdout).error.code]).toEqual([2, "USAGE"]);
+    expect(JSON.parse(readFileSync(join(dir, "findings.json"), "utf8")).findings).toHaveLength(4);
+  });
+
   it("proof comment: one comment from run folders, the same on stdout and in --out, and exit 2 for what is not a report", () => {
     const dir = mkdtempSync(join(tmpdir(), "td-proof-"));
     const folder = (name: string, verdict: string, reason: string) => {

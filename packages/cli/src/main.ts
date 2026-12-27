@@ -15,6 +15,7 @@ import { registerHostCommands } from "./commands-host.js";
 import { defaultMachineIo, machineAutoOption, registerMachineCommands, runHousekeeping } from "./commands-machine.js";
 import { registerCloudCommands } from "./commands-cloud.js";
 import { registerProofCommands } from "./commands-proof.js";
+import { registerFindingCommands } from "./commands-finding.js";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 
@@ -39,6 +40,7 @@ export function buildProgram(): Command {
   registerRunCommand(program, globals);
   registerMatrixCommand(program, globals);
   registerProofCommands(program, globals);
+  registerFindingCommands(program, globals);
   registerWorkerCommands(program, globals);
   registerHostCommands(program, globals);
   registerMachineCommands(program, globals);

@@ -4,7 +4,7 @@ import { dirname, isAbsolute, relative, resolve } from "node:path";
 import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { DEVICE_SETTINGS, MATRIX_VARIANT_NAMES, TOOL_REGISTRY, TapdanceError, downscalePng, loadScenario, runMatrix, runScenario, validateScenario, parseTarget, redactObject, toTapdanceError, toolStatus, withInstallHintFor, type ArtifactRef, type DeviceSettingName, type ElementTarget, type IntentSpec, type Tapdance } from "@tapdance/sdk";
+import { DEVICE_SETTINGS, MATRIX_VARIANT_NAMES, TOOL_REGISTRY, TapdanceError, addFinding, downscalePng, latestRunDir, loadScenario, runMatrix, runScenario, validateScenario, parseTarget, redactObject, toTapdanceError, toolStatus, withInstallHintFor, type ArtifactRef, type DeviceSettingName, type ElementTarget, type IntentSpec, type Tapdance } from "@tapdance/sdk";
 
 /**
  * Tool definitions, kept apart from transport so tests can check every schema and handler without
@@ -648,6 +648,33 @@ export const TOOLS: ToolDefinition[] = [
         ...(a["variants"] ? { variants: a["variants"] as string[] } : {}),
       });
       return json(report);
+    },
+  },
+  {
+    name: "add_finding",
+    title: "Add a finding to a run",
+    description:
+      "Write down something you found, on a scenario run: a short title, an optional detail, and the checkpoint of that run that shows it (checkpoint: its name; default: the last checkpoint the run passed). Call it after run_scenario. The finding goes into findings.json in the run's folder, marked as claimed by the agent (source: agent), with the evidence label screenshot when that checkpoint's screenshot is in the folder and none when it is not or the run passed no checkpoint; you cannot set the label. proof.html and proof-message.txt are written again and list the findings: the ones with evidence, then the ones without, each with who says so. When a file the page is made from cannot be read (the baseline's folder is gone or outside the project directory, a screenshot is not in it or not in the run's folder), the page is written without it and the result's notes say what is missing. The findings Tapdance decides itself are already in the file: a failed crashes, fault_logs or accessibility check (source: tapdance). A finding you add never changes the run's verdict: for a claim to fail a run, put it into the scenario as an expect_visible or expect_not_visible step. run is the folder of a run inside the project directory (the out you gave run_scenario); default: this session's latest run.",
+    input: z
+      .object({
+        title: z.string().min(1).max(200).describe("What is wrong, in one line."),
+        detail: z.string().min(1).max(2000).optional().describe("What you saw and what you expected."),
+        checkpoint: z.string().min(1).max(100).optional().describe("The name of a checkpoint the run passed; default: the last one."),
+        run: z.string().min(1).max(4096).optional().describe("Folder of a run inside the project directory; default: this session's latest run."),
+      })
+      .strict(),
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    run: async (t, a) => {
+      const dir = a["run"] !== undefined ? confinePath(a["run"] as string) : await latestRunDir(t);
+      if (dir === undefined) throw new TapdanceError("USAGE", "This session has run no scenario, so there is no run to add a finding to", { hint: "Call run_scenario first, with a checkpoint step at the screen that shows the finding." });
+      return json(
+        await addFinding(
+          dir,
+          { title: a["title"] as string, ...(a["detail"] !== undefined ? { detail: a["detail"] as string } : {}), ...(a["checkpoint"] !== undefined ? { checkpoint: a["checkpoint"] as string } : {}) },
+          // The baseline's pictures go into the page again: its folder obeys the project-directory rule too.
+          { resolveBaseline: (folder) => confinePath(folder) },
+        ),
+      );
     },
   },
   {

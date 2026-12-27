@@ -35,7 +35,7 @@ Global flags for every command: `--json`, `-c, --config <path>`, `--session <id>
 | Apps | [`app install / launch / stop / kill / build / uninstall / clear / list`](#app) |
 | UI | [`ui inspect / audit / tap / type / swipe / wait / sequence / alert / key`](#ui) |
 | Evidence | [`screenshot`](#screenshot), [`record start / stop`](#record), [`logs`](#logs), [`artifacts`](#artifacts) |
-| Scenarios | [`run`](#run), [`proof comment`](#proof-comment), [`proof summary`](#proof-summary), [`proof media`](#proof-media) |
+| Scenarios | [`run`](#run), [`finding add`](#finding-add), [`proof comment`](#proof-comment), [`proof summary`](#proof-summary), [`proof media`](#proof-media) |
 | Hosting (on the host) | [`host up`](#host-up), [`host status / pause / resume / warm / builds / artifacts / token / gh-login / down`](#host) |
 | Hosting (on the agent's machine) | [`connect`](#connect), [`connect --list`](#connect), [`disconnect`](#connect) |
 | Machines in your own cloud (on the agent's machine) | [`machine create / list / stop / start / destroy`](#machine), [`machine auto / auto on / auto off`](#machine-auto) |
@@ -708,6 +708,39 @@ missed. On Android a custom font scale is put back to the nearest text size, and
 mode to light. It ran on an Android emulator inside a GitHub-hosted runner (Android 14, the Android
 demo app as it is and with `breaks/clipped-label.patch`:
 [evidence](testing/evidence/2026-12-26-screen-matrix-android.md)); iOS was not run.
+
+### `finding add`
+
+```text
+tapdance finding add <title> [--detail <text>] [--checkpoint <name>] [--run <folder>]
+```
+
+Adds a finding to a finished run: a line in the run's `findings.json` (written when the run had
+none), marked as claimed by the agent, and pointing at a checkpoint of that run. `<title>` is 1 to
+200 characters and `--detail` up to 2000. `--checkpoint` names a checkpoint the run passed; without
+it the finding points at the last one the run passed, and in a run that passed none it is kept
+with no checkpoint. `--run` is the folder `tapdance run` wrote (its `--out`); without it the command
+takes the latest run of this session. The evidence label is set by the command, not by the caller:
+`screenshot` when the checkpoint's screenshot is in the folder, `none` otherwise.
+
+The command then writes the run's `proof.html` and `proof-message.txt` again, with the findings
+listed. It never changes the run's verdict, and it leaves `report.json`, `report.md` and `proof.md`
+as they are. It needs no device. The page is made again from the run's files and the baseline's
+folder: when one of them cannot be read (the baseline's folder is gone, a screenshot is not in the
+run's folder) the page is written without it and the command prints a `note:` line that names it.
+With `--json` stdout is `{ finding, findingsPath, count, proofPath, proofMessagePath, notes? }`;
+`notes` is there only when the page was written with less. Exit code 2 for a folder with no
+`report.json` or one the page cannot be made from, a session with no run when `--run` is not
+given, a checkpoint the run does not have, a title or detail that is too long, a `findings.json`
+that cannot be read, and one that marks a finding as decided by Tapdance for a check that did not
+fail in the run; a refused call writes nothing. `findings.json` is written last: a write that
+fails leaves it as it was, and the call can be made again. Two processes adding to one folder at the same
+moment can lose one of the two findings: add to one run from one process at a time. The file's
+format, the findings a run writes itself and the SDK's merge are in [Findings](findings.md).
+Unit-tested; run on folders that runs on an Android emulator and an iOS simulator wrote
+([evidence](testing/evidence/2026-12-27-findings-file.md)). The notes, and the refusals of a
+report the page cannot be made from and of a finding no failed check stands behind, were added
+after those runs and are unit-tested only.
 
 ### `proof comment`
 
@@ -2726,6 +2759,43 @@ Options:
   --allow-missing  pass over a run folder that has no report.json instead of
                    refusing it
   -h, --help       display help for command
+```
+
+### `tapdance finding`
+
+```text
+Usage: tapdance finding [options] [command]
+
+The findings of a scenario run (findings.json in the run's folder)
+
+Options:
+  -h, --help             display help for command
+
+Commands:
+  add [options] <title>  Add a finding to a scenario run, marked as claimed by
+                         the agent and pointing at a checkpoint of that run, and
+                         write the run's proof.html and proof-message.txt again
+                         with it. Never changes the run's verdict. Needs no
+                         device
+  help [command]         display help for command
+```
+
+### `tapdance finding add`
+
+```text
+Usage: tapdance finding add [options] <title>
+
+Add a finding to a scenario run, marked as claimed by the agent and pointing at
+a checkpoint of that run, and write the run's proof.html and proof-message.txt
+again with it. Never changes the run's verdict. Needs no device
+
+Options:
+  --detail <text>      what was seen and what was expected
+  --checkpoint <name>  the checkpoint of the run that shows it (default: the
+                       last checkpoint the run passed)
+  --run <folder>       the folder of the run (default: this session's latest
+                       run)
+  -h, --help           display help for command
 ```
 
 ### `tapdance worker`

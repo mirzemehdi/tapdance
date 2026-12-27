@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { platform as osPlatform, release as osRelease } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -22,6 +22,7 @@ import {
 import { auditScreen } from "./audit.js";
 import { buildVerdict, compareCheckpoints, loadBaseline, writePairsSheet, type Verdict } from "./baseline.js";
 import { checksBefore, runChecks, type CheckResult, type CheckpointAudit } from "./checks.js";
+import { FINDINGS_FILE, findingsOfChecks, writeFindings } from "./findings.js";
 import { renewIfDue } from "./keepalive.js";
 import { proofData, renderProofHtml, renderProofMarkdown, renderProofMessage } from "./proof-page.js";
 import { leaseCommand, type Tapdance } from "./tapdance.js";
@@ -807,15 +808,25 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
 
   await writeFile(report.reportPath, `${JSON.stringify(report, null, 2)}\n`);
   await writeFile(report.summaryPath, renderScenarioMarkdown(report));
-  await writeFile(report.proofPath, renderProofHtml(await proofData(report, baseline)));
+  // What the checks decided, as findings; a run with none has no findings file, also not an earlier run's.
+  // The file is an extra: when it cannot be written or taken away, the run still gets its page and its message, without findings.
+  const findings = await findingsOfChecks(dir, reports, checks, ctx.audits)
+    .then(async (decided) => {
+      if (decided.length) return writeFindings(dir, decided);
+      await rm(join(dir, FINDINGS_FILE), { force: true });
+      return [];
+    })
+    .catch(() => []);
+  await writeFile(report.proofPath, renderProofHtml(await proofData(report, baseline, findings)));
   await writeFile(report.proofMarkdownPath, renderProofMarkdown(report));
-  await writeFile(report.proofMessagePath, renderProofMessage(report));
+  await writeFile(report.proofMessagePath, renderProofMessage(report, findings));
   const base = { kind: "other" as const, sessionId: tapdance.sessionId, leaseId: h.leaseId };
   await tapdance.artifacts.record({ ...base, path: report.reportPath, note: `scenario "${scenario.name}" ${report.status.toUpperCase()}: report.json` });
   await tapdance.artifacts.record({ ...base, path: report.summaryPath, note: `scenario "${scenario.name}" ${report.status.toUpperCase()}: report.md` });
   await tapdance.artifacts.record({ ...base, path: report.proofPath, note: `scenario "${scenario.name}" ${report.verdict.status.toUpperCase()}: proof.html` });
   await tapdance.artifacts.record({ ...base, path: report.proofMarkdownPath, note: `scenario "${scenario.name}" ${report.verdict.status.toUpperCase()}: proof.md` });
   await tapdance.artifacts.record({ ...base, path: report.proofMessagePath, note: `scenario "${scenario.name}" ${report.verdict.status.toUpperCase()}: proof-message.txt` });
+  if (findings.length) await tapdance.artifacts.record({ ...base, path: join(dir, FINDINGS_FILE), note: `scenario "${scenario.name}": findings.json, ${findings.length} finding(s) decided by Tapdance` });
   if (report.pairs) await tapdance.artifacts.record({ ...base, path: report.pairs.path, note: `scenario "${scenario.name}": proof-pairs.png, before and after of ${report.pairs.rows.length} checkpoint(s)` });
   for (const c of compared.filter((x) => /-diff\.(png|json)$/.test(x.files?.at(-1) ?? ""))) await tapdance.artifacts.record({ ...base, path: c.files!.at(-1)!, note: `differences from the baseline at checkpoint: ${c.name}` });
   return report;
@@ -883,6 +894,7 @@ const NOT_REPLAYED = new Set([
   "get_test_artifacts",
   "run_scenario",
   "run_screen_matrix",
+  "add_finding",
 ]);
 
 /**
