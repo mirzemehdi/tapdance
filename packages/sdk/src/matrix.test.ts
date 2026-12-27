@@ -1,13 +1,13 @@
 // Every test here runs against a FakeProvider subclass (an in-memory stand-in, not a device): it keeps
 // the settings it was given and answers with a screen and a screenshot that depend on them.
 import { existsSync, readFileSync } from "node:fs";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { Tapdance, TapdanceError, runMatrix, runScenario, validateScenario, type DeviceOperation, type DeviceOperationResult, type LeaseHandle, type ScreenInspection, type UiElement } from "./index.js";
+import { Tapdance, TapdanceError, runMatrix, runScenario, validateScenario, type CatalogEntry, type DeviceOperation, type DeviceOperationResult, type LeaseHandle, type ScreenInspection, type UiElement } from "./index.js";
 import { encodePng, pngSize } from "./image.js";
-import { clipFlags } from "./matrix.js";
+import { chooseOwnDevice, clipFlags } from "./matrix.js";
 import { FakeProvider } from "./testing.js";
 
 const LARGEST = "extra-extra-extra-large";
@@ -50,14 +50,25 @@ class FakeMatrixProvider extends FakeProvider {
   noContrast = false;
   /** What the lease says of the OS: on Android the API level. */
   osVersion = "35";
+  /** What the host offers, as `tapdance devices` lists it. */
+  catalog: CatalogEntry[] = [{ platform: "android", models: ["Pixel 8"], osVersions: ["35"] }];
+  /** The host has no room for this model: its lease is refused. */
+  noRoomFor?: string;
   /** The setting change with this number fails (1 is the first change of the matrix; each run makes two). */
   refuseAt?: number;
   private changes = 0;
   /** The welcome text grows with the text size unless a test says otherwise. */
   screenFor: (textSize: string, appearance: string) => ScreenInspection = (size) => screenOf(text("Welcome, ada@example.com", size === "large" ? 63 : 85, { identifier: "result" }), { role: "button", label: "Sign in", rect: { x: 40, y: 400, width: 300, height: 126 } });
 
+  /** What the host says beside its list, as `tapdance devices` prints it. */
+  notes: string[] = [];
+  async inventory() {
+    this.calls.push({ method: "inventory", args: [] });
+    return { ...(await super.inventory()), catalog: this.catalog, notes: this.notes };
+  }
   async lease(...args: Parameters<FakeProvider["lease"]>) {
-    return { ...(await super.lease(...args)), osVersion: this.osVersion };
+    if (args[1].device !== undefined && args[1].device === this.noRoomFor) throw new TapdanceError("NO_CAPACITY", `The host has no room for ${args[1].device}`, { hint: "Try again later.", retryable: false });
+    return { ...(await super.lease(...args)), osVersion: args[1].osVersion ?? this.osVersion };
   }
   async device(_handle: LeaseHandle, operation: DeviceOperation): Promise<DeviceOperationResult> {
     this.calls.push({ method: "device", args: [operation] });
@@ -137,6 +148,16 @@ function trace(provider: FakeProvider): string[] {
   });
 }
 
+/** The leases with the device each asked for, the releases, and between them what `trace` lists. */
+function leases(provider: FakeProvider): string[] {
+  return provider.calls.flatMap((c) => {
+    if (c.method === "release") return ["release"];
+    if (c.method !== "lease") return trace({ calls: [c] } as FakeProvider);
+    const asked = c.args[1] as { device?: string; osVersion?: string };
+    return [`lease ${[asked.device ?? "any model", ...(asked.osVersion ? [asked.osVersion] : [])].join(" ")}`];
+  });
+}
+
 describe("runScenario's beforeSteps hook (FakeProvider)", () => {
   it("is called once, after the lease and before the first step, and says whether this run leased the device", async () => {
     const { t, provider } = await setup();
@@ -191,6 +212,11 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     // The only thing asked of the emulator's shell is the appearance: orientation, animations and language are not read,
     // and the trace above holds every setting and every change of the app's own language: there is none.
     expect(provider.calls.flatMap((c) => ((c.args[0] as DeviceOperation | undefined)?.kind === "shell" ? [(c.args[0] as { command: string }).command] : []))).toEqual(["cmd uimode night"]);
+    // One lease, of the scenario's device, and one release; what the host offers is not asked, and no variant names a device of its own.
+    expect(provider.calls.map((c) => c.method).filter((method) => ["lease", "release", "inventory"].includes(method))).toEqual(["lease", "release"]);
+    expect(provider.calls.find((c) => c.method === "lease")!.args[1]).toMatchObject({ platform: "android", device: "Pixel 8" });
+    expect(m.variants.some((v) => "device" in v || "ownDevice" in v || "restored" in v || "error" in v)).toBe(false);
+    expect(m).not.toHaveProperty("notRun");
     // Each variant is a normal run folder under the matrix folder, with the matrix's own last screen and full tree.
     for (const v of m.variants) {
       expect(v.runDir).toBe(join(out, v.name));
@@ -255,6 +281,7 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     const m = await runMatrix(t, SCENARIO, { artifactsDir: out });
     expect(m.status).toBe("fail");
     expect(m.error).toEqual({ code: "DEVICE_ERROR", message: "appearance dark was refused", variant: "dark-default" });
+    expect(m.notRun).toEqual(["dark-largest"]);
     expect(m.variants.map((v) => [v.name, v.status])).toEqual([["light-default", "pass"], ["light-largest", "pass"]]);
     // Put back from light and the largest size to what the device had, and the device given back.
     expect([provider.textSize, provider.appearance]).toEqual(["extra-large", "dark"]);
@@ -270,6 +297,7 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     expect(html.match(/src="data:image\/png;base64,/g)).toHaveLength(2);
     expect(html).toContain("Stopped at variant dark-default");
     expect(html).toContain("appearance dark was refused");
+    expect(html).toContain("Not run: <code>dark-largest</code>.");
   });
 
   it("a run that throws in the first variant throws, after the settings are put back; its device is released, or kept with keepLease", async () => {
@@ -495,7 +523,7 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     for (const variants of [["light-default", "sideways"], ["landscape", "landscape"], []]) {
       await expect(runMatrix(t, SCENARIO, { variants })).rejects.toMatchObject({ code: "USAGE" });
     }
-    await expect(runMatrix(t, SCENARIO, { variants: ["sideways"] })).rejects.toThrow(/light-default, light-largest, dark-default, dark-largest, landscape, reduced-motion, right-to-left, long-words, high-contrast$/);
+    await expect(runMatrix(t, SCENARIO, { variants: ["sideways"] })).rejects.toThrow(/light-default, light-largest, dark-default, dark-largest, landscape, reduced-motion, right-to-left, long-words, high-contrast, small-screen, tablet, oldest-os$/);
     expect(provider.calls.some((c) => c.method === "lease")).toBe(false);
   });
 
@@ -847,6 +875,446 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
   });
 });
 
+/** What a real host listed: four Android models and three API levels. */
+const ANDROID_HOST: CatalogEntry[] = [{ platform: "android", models: ["Pixel 8", "Small Phone", "Medium Tablet", "Nexus 10"], osVersions: ["31", "33", "34"], defaultOsVersion: "34" }];
+const IOS_MODELS = ["iPhone 16", "iPhone 16e", "iPhone 17 Pro", "iPhone SE (2nd generation)", "iPhone SE (3rd generation)", "iPhone 13 mini", "iPad (A16)", "iPad Air 13-inch (M3)", "iPad Pro 11-inch (M4)", "iPad Pro 13-inch (M4)", "iPad mini (A17 Pro)"];
+
+describe("chooseOwnDevice (pure: what the host offers in, the device to lease out)", () => {
+  const android = (models: string[], more: Partial<CatalogEntry> = {}): CatalogEntry[] => [{ platform: "android", models, osVersions: ["31", "33", "34"], defaultOsVersion: "34", ...more }];
+  const ios = (models: string[], more: Partial<CatalogEntry> = {}): CatalogEntry[] => [{ platform: "ios", models, osVersions: ["18.5", "26.5"], defaultOsVersion: "26.5", ...more }];
+  const pixel = { platform: "android" as const, device: "Pixel 8" };
+  const iphone = { platform: "ios" as const, device: "iPhone 16" };
+
+  it("small-screen on Android: Small Phone, else Nexus S, else Nexus One; with the OS version the scenario names", () => {
+    expect(chooseOwnDevice("small-screen", pixel, ANDROID_HOST)).toEqual({ model: "Small Phone" });
+    expect(chooseOwnDevice("small-screen", { ...pixel, os_version: "33" }, ANDROID_HOST)).toEqual({ model: "Small Phone", osVersion: "33" });
+    expect(chooseOwnDevice("small-screen", pixel, android(["Pixel 8", "Nexus One", "Nexus S", "Small Desktop"]))).toEqual({ model: "Nexus S" });
+    expect(chooseOwnDevice("small-screen", pixel, android(["Pixel 8", "Nexus One"]))).toEqual({ model: "Nexus One" });
+  });
+
+  it("tablet on Android: Pixel Tablet, else Medium Tablet, else another name that says Tablet, else Nexus 10, Nexus 9, Pixel C", () => {
+    expect(chooseOwnDevice("tablet", pixel, ANDROID_HOST)).toEqual({ model: "Medium Tablet" });
+    expect(chooseOwnDevice("tablet", pixel, android(["Pixel 8", "Medium Tablet", "Pixel Tablet", "Nexus 10"]))).toEqual({ model: "Pixel Tablet" });
+    expect(chooseOwnDevice("tablet", pixel, android(["Pixel 8", '7" WSVGA (Tablet)', '10.1" WXGA (Tablet)', "Nexus 10"]))).toEqual({ model: '10.1" WXGA (Tablet)' });
+    expect(chooseOwnDevice("tablet", pixel, android(["Pixel 8", "Pixel C", "Nexus 9", "Nexus 10"]))).toEqual({ model: "Nexus 10" });
+    expect(chooseOwnDevice("tablet", pixel, android(["Pixel 8", "Pixel C", "Nexus 9"]))).toEqual({ model: "Nexus 9" });
+    expect(chooseOwnDevice("tablet", pixel, android(["Pixel 8", "Pixel C"]))).toEqual({ model: "Pixel C" });
+  });
+
+  it("on iOS a small phone is an iPhone SE, else an iPhone mini, and a tablet an iPad that is no mini, else an iPad mini; among several the name that sorts last", () => {
+    expect(chooseOwnDevice("small-screen", iphone, ios(IOS_MODELS))).toEqual({ model: "iPhone SE (3rd generation)" });
+    expect(chooseOwnDevice("small-screen", iphone, ios(["iPhone 16", "iPhone 12 mini", "iPhone 13 mini", "iPad mini (A17 Pro)"]))).toEqual({ model: "iPhone 13 mini" });
+    expect(chooseOwnDevice("tablet", { ...iphone, os_version: "18.5" }, ios(IOS_MODELS))).toEqual({ model: "iPad Pro 13-inch (M4)", osVersion: "18.5" });
+    expect(chooseOwnDevice("tablet", iphone, ios(["iPhone 16", "iPad mini (A17 Pro)"]))).toEqual({ model: "iPad mini (A17 Pro)" });
+  });
+
+  it("refuses when the host offers no model the rule accepts, and names the models it does offer; a device profile is no model of the host", () => {
+    expect(() => chooseOwnDevice("tablet", pixel, android(["Pixel 8", "Pixel 9"]))).toThrow(expect.objectContaining({ code: "NOT_SUPPORTED", message: expect.stringMatching(/tablet.*Android.*Pixel 8, Pixel 9/), hint: expect.stringMatching(/Leave tablet out.*tapdance devices/) }));
+    expect(() => chooseOwnDevice("small-screen", iphone, ios(["iPhone 16", "iPhone 16e", "iPhone 17 Pro"]))).toThrow(expect.objectContaining({ code: "NOT_SUPPORTED", message: expect.stringMatching(/small-screen.*iPhone 16, iPhone 16e, iPhone 17 Pro/) }));
+    // The other platform's models do not count, and a host that lists nothing is said so.
+    expect(() => chooseOwnDevice("tablet", pixel, ios(IOS_MODELS))).toThrow(expect.objectContaining({ code: "NOT_SUPPORTED", message: expect.stringMatching(/lists no Android model/) }));
+    expect(() => chooseOwnDevice("tablet", pixel, [...android(["Pixel 8"]), { platform: "android", models: ["profile:Medium Tablet"], osVersions: ["30"] }])).toThrow(expect.objectContaining({ code: "NOT_SUPPORTED", message: expect.stringMatching(/Pixel 8$/) }));
+    // A long list is cut.
+    const many = Array.from({ length: 30 }, (_, i) => `Phone ${i + 1}`);
+    expect(() => chooseOwnDevice("tablet", pixel, android(many))).toThrow(/Phone 25 and 5 more$/);
+  });
+
+  it("refuses a variant that would run on the scenario's own device", () => {
+    expect(() => chooseOwnDevice("small-screen", { platform: "android", device: "Small Phone" }, ANDROID_HOST)).toThrow(expect.objectContaining({ code: "USAGE", message: expect.stringMatching(/small-screen.*scenario's own device.*Small Phone/) }));
+    expect(() => chooseOwnDevice("tablet", { platform: "ios", device: "iPad Pro 13-inch (M4)" }, ios(IOS_MODELS))).toThrow(expect.objectContaining({ code: "USAGE" }));
+    // The lowest version the host offers is the one the scenario names, or the one a lease gets when it names none.
+    expect(() => chooseOwnDevice("oldest-os", { ...pixel, os_version: "31" }, ANDROID_HOST)).toThrow(expect.objectContaining({ code: "USAGE", message: expect.stringMatching(/oldest-os.*scenario's own device.*31/) }));
+    expect(() => chooseOwnDevice("oldest-os", pixel, android(["Pixel 8"], { osVersions: ["34"] }))).toThrow(expect.objectContaining({ code: "USAGE" }));
+    expect(() => chooseOwnDevice("oldest-os", pixel, ANDROID_HOST, "34")).toThrow(expect.objectContaining({ code: "USAGE", message: expect.stringMatching(/the app runs on 34 or later/) }));
+  });
+
+  it("oldest-os: the lowest OS version the host offers for the scenario's model that is not below the app's lowest", () => {
+    expect(chooseOwnDevice("oldest-os", pixel, ANDROID_HOST)).toEqual({ model: "Pixel 8", osVersion: "31" });
+    expect(chooseOwnDevice("oldest-os", pixel, ANDROID_HOST, "32")).toEqual({ model: "Pixel 8", osVersion: "33" });
+    expect(chooseOwnDevice("oldest-os", pixel, ANDROID_HOST, "33")).toEqual({ model: "Pixel 8", osVersion: "33" });
+    // Versions are compared as numbers, part by part: 9 is below 10, and 18.5 below 26.
+    expect(chooseOwnDevice("oldest-os", pixel, android(["Pixel 8"], { osVersions: ["34", "10", "9"] }))).toEqual({ model: "Pixel 8", osVersion: "9" });
+    expect(chooseOwnDevice("oldest-os", iphone, ios(IOS_MODELS, { osVersions: ["26.5", "18.5", "18.10"] }), "18.6")).toEqual({ model: "iPhone 16", osVersion: "18.10" });
+    expect(chooseOwnDevice("oldest-os", iphone, ios(IOS_MODELS), "17.0")).toEqual({ model: "iPhone 16", osVersion: "18.5" });
+    // What the host says the scenario's model can boot goes before its whole list.
+    expect(chooseOwnDevice("oldest-os", pixel, android(["Pixel 8", "Pixel 9"], { modelOsVersions: { "Pixel 8": ["33", "34"], "Pixel 9": ["34"] } }))).toEqual({ model: "Pixel 8", osVersion: "33" });
+    expect(() => chooseOwnDevice("oldest-os", { platform: "ios", device: "iPhone 17 Pro" }, ios(IOS_MODELS, { modelOsVersions: { "iPhone 17 Pro": ["26.5"] } }))).toThrow(expect.objectContaining({ code: "USAGE" }));
+    // A scenario that names no model leaves the model to the host, and takes the lowest version of the whole list.
+    expect(chooseOwnDevice("oldest-os", { platform: "android" }, ANDROID_HOST)).toEqual({ osVersion: "31" });
+    // A range is no version to compare with: the variant runs.
+    expect(chooseOwnDevice("oldest-os", { ...pixel, os_version: ">=31" }, ANDROID_HOST)).toEqual({ model: "Pixel 8", osVersion: "31" });
+    // A version that is no number is passed over, and a device profile's versions are not the host's.
+    expect(chooseOwnDevice("oldest-os", pixel, [...android(["Pixel 8"], { osVersions: ["Baklava", "33", "34"] }), { platform: "android", models: ["profile:old"], osVersions: ["28"] }])).toEqual({ model: "Pixel 8", osVersion: "33" });
+  });
+
+  it("small-screen and tablet pass over a model that cannot start the OS version the scenario names", () => {
+    const host = ios(["iPhone 16", "iPad Pro 13-inch (M4)", "iPad Pro 13-inch (M5)", "iPad mini (A17 Pro)"], { osVersions: ["17.5", "26.5"], modelOsVersions: { "iPad Pro 13-inch (M4)": ["17.5", "26.5"], "iPad Pro 13-inch (M5)": ["26.5"], "iPad mini (A17 Pro)": ["26.5"] } });
+    expect(chooseOwnDevice("tablet", { ...iphone, os_version: "17.5" }, host)).toEqual({ model: "iPad Pro 13-inch (M4)", osVersion: "17.5" });
+    // A major version alone fits its minor versions.
+    expect(chooseOwnDevice("tablet", { ...iphone, os_version: "17" }, host)).toEqual({ model: "iPad Pro 13-inch (M4)", osVersion: "17" });
+    // With no version named, or a range, the name alone decides.
+    expect(chooseOwnDevice("tablet", iphone, host)).toEqual({ model: "iPad Pro 13-inch (M5)" });
+    expect(chooseOwnDevice("tablet", { ...iphone, os_version: ">=17" }, host)).toEqual({ model: "iPad Pro 13-inch (M5)", osVersion: ">=17" });
+    // A model the host says nothing of can start any version of its list.
+    expect(chooseOwnDevice("tablet", { ...iphone, os_version: "17.5" }, ios(["iPhone 16", "iPad (A16)", "iPad Air 13-inch (M3)"], { modelOsVersions: { "iPad Air 13-inch (M3)": ["26.5"] } }))).toEqual({ model: "iPad (A16)", osVersion: "17.5" });
+    // The rules keep their order among the models that are left.
+    expect(chooseOwnDevice("tablet", { ...pixel, os_version: "31" }, android(["Pixel 8", "Pixel Tablet", "Medium Tablet"], { modelOsVersions: { "Pixel Tablet": ["34"], "Medium Tablet": ["31", "34"] } }))).toEqual({ model: "Medium Tablet", osVersion: "31" });
+    expect(chooseOwnDevice("small-screen", { ...pixel, os_version: "33" }, android(["Pixel 8", "Small Phone", "Nexus S"], { modelOsVersions: { "Small Phone": ["34"], "Nexus S": ["33"] } }))).toEqual({ model: "Nexus S", osVersion: "33" });
+    // None is left: the error says which version, and still names the models.
+    expect(() => chooseOwnDevice("tablet", { ...iphone, os_version: "18.5" }, host)).toThrow(expect.objectContaining({ code: "NOT_SUPPORTED", message: expect.stringMatching(/tablet needs a tablet that starts iOS 18\.5, and the host offers none.*iPad Pro 13-inch \(M4\)/) }));
+    expect(() => chooseOwnDevice("tablet", { ...iphone, os_version: "18.5" }, ios(["iPhone 16"]))).toThrow(expect.objectContaining({ message: expect.stringMatching(/needs a tablet, and the host offers none/) }));
+  });
+
+  it("oldest-os compares with the version the scenario's device gets: a model that starts one version only is the scenario's own device, whatever the host's default", () => {
+    const eight = { platform: "ios" as const, device: "iPhone 8" };
+    expect(() => chooseOwnDevice("oldest-os", eight, ios(["iPhone 8", "iPhone 16"], { osVersions: ["16.4", "18.5"], defaultOsVersion: "18.5", modelOsVersions: { "iPhone 8": ["16.4"] } }))).toThrow(
+      expect.objectContaining({ code: "USAGE", message: expect.stringMatching(/oldest-os.*scenario's own device: iOS 16\.4 is the oldest the host offers for iPhone 8/) }),
+    );
+    // The same with one version and no default.
+    expect(() => chooseOwnDevice("oldest-os", eight, [{ platform: "ios", models: ["iPhone 8"], osVersions: ["16.4"] }])).toThrow(expect.objectContaining({ code: "USAGE" }));
+    expect(() => chooseOwnDevice("oldest-os", { platform: "android" }, [{ platform: "android", models: ["Pixel 8"], osVersions: ["34"] }])).toThrow(expect.objectContaining({ code: "USAGE" }));
+    // The host's default counts only when the model can start it: with several versions and a default that is not one of them, what the scenario's device gets is not known, and the variant runs.
+    expect(chooseOwnDevice("oldest-os", eight, ios(["iPhone 8", "iPhone 16"], { osVersions: ["15.5", "16.4", "18.5"], defaultOsVersion: "18.5", modelOsVersions: { "iPhone 8": ["15.5", "16.4"] } }))).toEqual({ model: "iPhone 8", osVersion: "15.5" });
+  });
+
+  it("finds the scenario's model whatever its letter case, as a host does", () => {
+    const lower = { platform: "android" as const, device: "pixel 8" };
+    expect(chooseOwnDevice("oldest-os", lower, android(["Pixel 8", "Pixel 9"], { modelOsVersions: { "Pixel 8": ["33", "34"], "Pixel 9": ["31", "34"] } }))).toEqual({ model: "Pixel 8", osVersion: "33" });
+    expect(() => chooseOwnDevice("small-screen", { platform: "android", device: "small phone" }, ANDROID_HOST)).toThrow(expect.objectContaining({ code: "USAGE", message: expect.stringMatching(/scenario's own device/) }));
+    expect(() => chooseOwnDevice("tablet", { platform: "ios", device: "IPAD PRO 13-INCH (M4)" }, ios(IOS_MODELS))).toThrow(expect.objectContaining({ code: "USAGE" }));
+  });
+
+  it("a host that lists nothing: the refusal carries what the host says of itself", () => {
+    const notes = ["Tapdance Cloud machine (Android): Stopped. The next Android lease starts it."];
+    expect(() => chooseOwnDevice("tablet", pixel, [], undefined, notes)).toThrow(expect.objectContaining({ code: "NOT_SUPPORTED", message: "The variant tablet needs a tablet, and the host lists no Android model. Tapdance Cloud machine (Android): Stopped. The next Android lease starts it." }));
+    expect(() => chooseOwnDevice("oldest-os", pixel, [], undefined, notes)).toThrow(expect.objectContaining({ code: "NOT_SUPPORTED", message: expect.stringMatching(/the host lists none\. Tapdance Cloud machine \(Android\): Stopped\./) }));
+    // A host that lists models has said what it offers: its notes are left out.
+    expect(() => chooseOwnDevice("tablet", pixel, android(["Pixel 8"]), undefined, notes)).toThrow(expect.objectContaining({ message: expect.stringMatching(/Pixel 8$/) }));
+  });
+
+  it("oldest-os refuses when the host offers no OS version the app runs on, and names the ones it offers", () => {
+    expect(() => chooseOwnDevice("oldest-os", pixel, ANDROID_HOST, "35")).toThrow(expect.objectContaining({ code: "NOT_SUPPORTED", message: expect.stringMatching(/oldest-os.*35 or later.*31, 33, 34/) }));
+    expect(() => chooseOwnDevice("oldest-os", pixel, android(["Pixel 8"], { osVersions: [] }))).toThrow(expect.objectContaining({ code: "NOT_SUPPORTED", message: expect.stringMatching(/none$/) }));
+  });
+});
+
+describe("runMatrix with variants on a device of their own (FakeProvider subclass, not a device)", () => {
+  const host = async (catalog = ANDROID_HOST) => {
+    const s = await setup();
+    s.provider.catalog = catalog;
+    s.provider.osVersion = "34";
+    return s;
+  };
+  const RUN = ["text-size=?", "appearance=light", "text-size=large", "launch", "text-size=large", "appearance=light"];
+
+  it("runs them after the scenario's device is put back and released, each on its own lease, in the order given", async () => {
+    const { t, provider, cwd } = await host();
+    const out = join(cwd, "matrix");
+    const seen: string[] = [];
+    const m = await runMatrix(t, SCENARIO, { artifactsDir: out, variants: ["tablet", "light-default", "small-screen", "oldest-os"], onVariant: (v) => seen.push(v.name) });
+    expect(leases(provider)).toEqual([
+      "lease Pixel 8", ...RUN, "release",
+      "lease Medium Tablet", ...RUN, "release",
+      "lease Small Phone", ...RUN, "release",
+      "lease Pixel 8 31", ...RUN, "release",
+    ]);
+    // What the host offers is asked once, before the first lease.
+    expect(provider.calls.map((c) => c.method).filter((method) => method === "lease" || method === "inventory").slice(0, 2)).toEqual(["inventory", "lease"]);
+    expect(provider.calls.filter((c) => c.method === "inventory")).toHaveLength(1);
+    expect(seen).toEqual(["light-default", "tablet", "small-screen", "oldest-os"]);
+    expect(m.variants.map((v) => [v.name, v.ownDevice, v.status, v.device])).toEqual([
+      ["light-default", undefined, "pass", undefined],
+      ["tablet", "tablet", "pass", { model: "Medium Tablet", osVersion: "34", leased: true, released: true }],
+      ["small-screen", "small-screen", "pass", { model: "Small Phone", osVersion: "34", leased: true, released: true }],
+      ["oldest-os", "oldest-os", "pass", { model: "Pixel 8", osVersion: "31", leased: true, released: true }],
+    ]);
+    // The matrix's own device and put-back are the scenario's; each other device says its own.
+    expect(m).toMatchObject({ status: "pass", device: { model: "Pixel 8", osVersion: "34" }, leased: true, released: true, flags: [] });
+    expect(m.restored).toEqual({ textSize: { value: "large", source: "read", done: true }, appearance: { value: "light", source: "read", done: true } });
+    for (const v of m.variants.slice(1)) {
+      expect(v.restored).toEqual(m.restored);
+      expect(v.runDir).toBe(join(out, v.name));
+      expect(existsSync(join(v.runDir, "report.json"))).toBe(true);
+      expect(v.screenshot).toBe(join(v.runDir, "matrix-screen.png"));
+    }
+    expect(m.variants[0]).not.toHaveProperty("restored");
+    expect(provider.active.size).toBe(0);
+    expect(await t.current()).toBeUndefined();
+    expect(JSON.parse(readFileSync(m.reportPath, "utf8"))).toEqual(JSON.parse(JSON.stringify(m)));
+    // The sheet: the scenario's device first, then a row per other device.
+    expect(pngSize(readFileSync(m.sheetPath))).toEqual({ width: 16 + 100 + 16, height: 16 + 4 * (200 + 16) });
+    // The page names the device of each such picture, and says the screens are not compared.
+    const html = readFileSync(m.pagePath, "utf8");
+    expect(html.match(/src="data:image\/png;base64,/g)).toHaveLength(4);
+    expect(html).toContain("<figcaption>Light, default text size, on Medium Tablet (Android API 34)</figcaption>");
+    expect(html).toContain("<figcaption>Light, default text size, on Pixel 8 (Android API 31)</figcaption>");
+    expect(html).toContain("<figcaption>Light, default text size</figcaption>");
+    expect(html).toContain("3 of them on a device of their own");
+    expect(html).toContain("Screens of different devices are side by side and are not compared.");
+    expect(html).toContain("<dd>Pixel 8, Android API 34</dd>");
+    expect(html).toContain("The device of <code>small-screen</code> (Small Phone): Text size put back to <code>large</code> (read before its run). Appearance put back to <code>light</code> (read before its run).");
+    // The first line of that section is still the scenario's device's.
+    expect(html).toContain("<p>Text size put back to <code>large</code> (read before the first run). Appearance put back to <code>light</code> (read before the first run).</p>");
+  });
+
+  it("high-contrast and tablet in one matrix: the scenario's device has high contrast put back before it is released, and the tablet gets no high-contrast call", async () => {
+    const { t, provider } = await host();
+    const m = await runMatrix(t, SCENARIO, { variants: ["tablet", "high-contrast", "light-default"] });
+    expect(leases(provider)).toEqual([
+      "lease Pixel 8",
+      "text-size=?", "high-contrast=?",
+      "appearance=light", "text-size=large", "high-contrast=on", "launch",
+      "appearance=light", "text-size=large", "high-contrast=off", "launch",
+      "text-size=large", "appearance=light", "high-contrast=off",
+      "release",
+      "lease Medium Tablet", ...RUN, "release",
+    ]);
+    expect(m.variants.map((v) => [v.name, v.highContrast, v.ownDevice, v.status])).toEqual([["high-contrast", "on", undefined, "pass"], ["light-default", undefined, undefined, "pass"], ["tablet", undefined, "tablet", "pass"]]);
+    expect(m.restored.highContrast).toEqual({ value: "off", source: "read", done: true });
+    expect(m.variants[2]!.restored).toEqual({ textSize: { value: "large", source: "read", done: true }, appearance: { value: "light", source: "read", done: true } });
+    expect(m.flags).toEqual([]);
+    expect(provider.active.size).toBe(0);
+  });
+
+  it("two variants on the scenario's device share the first rows of the sheet, two to a row", async () => {
+    const { t } = await host();
+    const m = await runMatrix(t, SCENARIO, { variants: ["light-default", "tablet", "dark-default", "light-largest"] });
+    expect(m.variants.map((v) => v.name)).toEqual(["light-default", "dark-default", "light-largest", "tablet"]);
+    expect(pngSize(readFileSync(m.sheetPath))).toEqual({ width: 16 + 2 * (100 + 16), height: 16 + 3 * (200 + 16) });
+  });
+
+  it("puts each other device back to what it had, and says so on its variant", async () => {
+    const { t, provider } = await host();
+    // What every device of this host has before its first change.
+    const lease = provider.lease.bind(provider);
+    provider.lease = async (...args) => {
+      provider.textSize = "small";
+      provider.appearance = "dark";
+      return lease(...args);
+    };
+    const m = await runMatrix(t, SCENARIO, { variants: ["light-default", "tablet"] });
+    expect(leases(provider).slice(8)).toEqual(["lease Medium Tablet", "text-size=?", "appearance=light", "text-size=large", "launch", "text-size=small", "appearance=dark", "release"]);
+    expect(m.variants[1]!.restored).toEqual({ textSize: { value: "small", source: "read", done: true }, appearance: { value: "dark", source: "read", done: true } });
+  });
+
+  it("refuses before anything is leased or changed: a host with no such model, keepLease, a held device, a scenario with no device block, no variant on the scenario's device, the scenario's own device", async () => {
+    const none = await host([{ platform: "android", models: ["Pixel 8", "Pixel 9"], osVersions: ["34"], defaultOsVersion: "34" }]);
+    await expect(runMatrix(none.t, SCENARIO, { variants: ["light-default", "tablet"] })).rejects.toMatchObject({ code: "NOT_SUPPORTED", message: expect.stringMatching(/tablet.*Pixel 8, Pixel 9/) });
+    await expect(runMatrix(none.t, SCENARIO, { variants: ["light-default", "oldest-os"] })).rejects.toMatchObject({ code: "USAGE", message: expect.stringMatching(/scenario's own device/) });
+    expect(none.provider.calls.map((c) => c.method)).toEqual(["inventory", "inventory"]);
+
+    const { t, provider } = await host();
+    await expect(runMatrix(t, SCENARIO, { variants: ["light-default", "small-screen"], keepLease: true })).rejects.toMatchObject({ code: "USAGE", message: expect.stringMatching(/small-screen.*device of its own/) });
+    await expect(runMatrix(t, validateScenario({ name: "Sign in", platform: "android", steps: [{ tap: { text: "Sign in" } }] }), { variants: ["light-default", "tablet"] })).rejects.toMatchObject({ code: "USAGE", message: expect.stringMatching(/device: block/) });
+    await expect(runMatrix(t, SCENARIO, { variants: ["tablet", "small-screen"] })).rejects.toMatchObject({ code: "USAGE", message: expect.stringMatching(/tablet.*beside.*scenario's device/), hint: expect.stringMatching(/light-default/) });
+    expect(provider.calls).toEqual([]);
+
+    // A device the session holds would have to be released: it is left alone, with nothing changed on it.
+    await t.lease({ platform: "android" });
+    await expect(runMatrix(t, SCENARIO, { variants: ["light-default", "oldest-os"] })).rejects.toMatchObject({ code: "LEASE_ALREADY_HELD", message: expect.stringMatching(/oldest-os.*already holds Pixel 8/), hint: expect.stringMatching(/tapdance device release/) });
+    expect(leases(provider)).toEqual(["lease any model"]);
+    expect(await t.current()).toBeDefined();
+    // The other variants still run there.
+    expect((await runMatrix(t, SCENARIO, { variants: ["light-default", "landscape"] })).status).toBe("pass");
+    await t.release();
+  });
+
+  it("a device that cannot be leased is a failed variant with the reason, and the others still run; every device is given back", async () => {
+    const { t, provider, cwd } = await host();
+    provider.noRoomFor = "Medium Tablet";
+    const out = join(cwd, "matrix");
+    const m = await runMatrix(t, SCENARIO, { artifactsDir: out, variants: ["light-default", "tablet", "small-screen"] });
+    expect(m.status).toBe("fail");
+    expect(m.error).toBeUndefined();
+    expect(m.variants.map((v) => [v.name, v.status, v.verdictStatus])).toEqual([["light-default", "pass", "pass"], ["tablet", "fail", "fail"], ["small-screen", "pass", "pass"]]);
+    expect(m.variants[1]).toMatchObject({ runDir: join(out, "tablet"), device: { model: "Medium Tablet", leased: false, released: false }, error: { code: "NO_CAPACITY", message: "The host has no room for Medium Tablet", hint: "Try again later." } });
+    expect(m.variants[1]).not.toHaveProperty("screenshot");
+    expect(m.variants[1]).not.toHaveProperty("restored");
+    expect(leases(provider)).toEqual(["lease Pixel 8", ...RUN, "release", "lease Small Phone", ...RUN, "release"]);
+    expect(provider.active.size).toBe(0);
+    // The page says why, and links no proof page that was never written; the sheet has the two screens that were taken.
+    const html = readFileSync(m.pagePath, "utf8");
+    expect(html).toContain("No run: NO_CAPACITY: The host has no room for Medium Tablet Try again later.");
+    expect(html).not.toContain('href="tablet/proof.html"');
+    expect(html).toContain('href="small-screen/proof.html"');
+    expect(pngSize(readFileSync(m.sheetPath))).toEqual({ width: 16 + 100 + 16, height: 16 + 2 * (200 + 16) });
+  });
+
+  it("a setting the other device refuses before its first step fails that variant only: what was changed is put back and the device given back", async () => {
+    const { t, provider } = await host();
+    // The first run makes two changes and the put-back two more: the sixth is the tablet's text size, after its appearance was set.
+    provider.refuseAt = 6;
+    const m = await runMatrix(t, SCENARIO, { variants: ["light-default", "tablet", "small-screen"] });
+    expect(m.variants.map((v) => [v.name, v.status])).toEqual([["light-default", "pass"], ["tablet", "fail"], ["small-screen", "pass"]]);
+    expect(m.variants[1]).toMatchObject({ device: { model: "Medium Tablet", osVersion: "34", leased: true, released: true }, error: { code: "DEVICE_ERROR", message: "text-size large was refused" }, restored: { textSize: { done: true }, appearance: { done: true } } });
+    expect(leases(provider).slice(8, 15)).toEqual(["lease Medium Tablet", "text-size=?", "appearance=light", "text-size=large", "text-size=large", "appearance=light", "release"]);
+    expect(provider.active.size).toBe(0);
+  });
+
+  it("a variant whose run fails on its own device is a failed variant, its device is given back, and the next one runs", async () => {
+    const { t, provider } = await host();
+    let taps = 0;
+    const tap = provider.tap.bind(provider);
+    provider.tap = async (...args) => {
+      if (++taps === 2) throw new TapdanceError("ELEMENT_NOT_FOUND", 'No element matches text "Sign in"');
+      return tap(...args);
+    };
+    const m = await runMatrix(t, SCENARIO, { variants: ["light-default", "tablet", "small-screen"] });
+    expect(m.variants.map((v) => [v.name, v.status, v.device?.released])).toEqual([["light-default", "pass", undefined], ["tablet", "fail", true], ["small-screen", "pass", true]]);
+    expect(m.variants[1]).not.toHaveProperty("error");
+    expect(m.status).toBe("fail");
+    expect(provider.active.size).toBe(0);
+  });
+
+  it("a device that is lost under such a variant fails that variant; nothing is leased in its place, and the next one runs", async () => {
+    const { t, provider } = await host();
+    let taps = 0;
+    const tap = provider.tap.bind(provider);
+    provider.tap = async (...args) => {
+      if (++taps === 2) provider.active.clear();
+      return tap(...args);
+    };
+    const m = await runMatrix(t, SCENARIO, { variants: ["light-default", "tablet", "small-screen"] });
+    expect(m.variants.map((v) => [v.name, v.status])).toEqual([["light-default", "pass"], ["tablet", "fail"], ["small-screen", "pass"]]);
+    expect(leases(provider).filter((c) => c.startsWith("lease"))).toEqual(["lease Pixel 8", "lease Medium Tablet", "lease Small Phone"]);
+    expect(provider.active.size).toBe(0);
+    expect(await t.current()).toBeUndefined();
+  });
+
+  it("a host that lists nothing refuses with what it says of itself, before anything is leased", async () => {
+    const { t, provider } = await host([]);
+    provider.notes = ["Tapdance Cloud machine (Android): Stopped. The next Android lease starts it."];
+    await expect(runMatrix(t, SCENARIO, { variants: ["light-default", "tablet"] })).rejects.toMatchObject({ code: "NOT_SUPPORTED", message: expect.stringMatching(/lists no Android model\. Tapdance Cloud machine \(Android\): Stopped\./) });
+    expect(provider.calls.map((c) => c.method)).toEqual(["inventory"]);
+  });
+
+  it("a put-back the other device refuses is said on its variant, and the device is still given back", async () => {
+    const { t, provider } = await host();
+    // The first run makes two changes and its put-back two, the tablet's run two more: the seventh is the tablet's text size put back.
+    provider.refuseAt = 7;
+    const m = await runMatrix(t, SCENARIO, { variants: ["light-default", "tablet", "small-screen"] });
+    expect(m.variants.map((v) => [v.name, v.status])).toEqual([["light-default", "pass"], ["tablet", "pass"], ["small-screen", "pass"]]);
+    expect(m.variants[1]).toMatchObject({ device: { model: "Medium Tablet", leased: true, released: true }, restored: { textSize: { value: "large", source: "read", done: false }, appearance: { value: "light", source: "read", done: true } } });
+    expect(m.variants[1]).not.toHaveProperty("error");
+    expect(m.restored.textSize.done).toBe(true);
+    expect(readFileSync(m.pagePath, "utf8")).toContain("The device of <code>tablet</code> (Medium Tablet): Text size could not be put back to <code>large</code> (read before its run). Appearance put back to <code>light</code> (read before its run).");
+    expect(leases(provider).filter((c) => c.startsWith("lease") || c === "release")).toEqual(["lease Pixel 8", "release", "lease Medium Tablet", "release", "lease Small Phone", "release"]);
+    expect(provider.active.size).toBe(0);
+  });
+
+  it("an other device that cannot be released is said on its variant; the next variant is not leased while the session still holds it", async () => {
+    const { t, provider } = await host();
+    // The host does not answer the tablet's release, the second of the matrix: the session keeps its record of that lease.
+    const release = provider.release.bind(provider);
+    let releases = 0;
+    provider.release = async (...args) => (++releases === 2 ? { released: false, unreachable: true } : release(...args));
+    const m = await runMatrix(t, SCENARIO, { variants: ["light-default", "tablet", "small-screen"] });
+    expect(m).toMatchObject({ status: "fail", released: true });
+    expect(m.variants.slice(1).map((v) => [v.name, v.status, v.error?.code, v.device])).toEqual([
+      ["tablet", "pass", undefined, { model: "Medium Tablet", osVersion: "34", leased: true, released: false }],
+      ["small-screen", "fail", "LEASE_ALREADY_HELD", { model: "Small Phone", leased: false, released: false }],
+    ]);
+    expect(m.variants[2]!.error).toMatchObject({ message: expect.stringMatching(/still holds Medium Tablet.*small-screen was not leased/), hint: expect.stringMatching(/tapdance device release/) });
+    // Nothing was changed on the tablet for the next variant, and it is still this session's to release.
+    expect(leases(provider).slice(8)).toEqual(["lease Medium Tablet", ...RUN]);
+    expect((await t.current())?.handle.model).toBe("Medium Tablet");
+    const html = readFileSync(m.pagePath, "utf8");
+    expect(html).toContain("Its device could not be released.");
+    expect(html).toContain("No run: LEASE_ALREADY_HELD: This session still holds Medium Tablet");
+  });
+
+  it("an other device whose release the host refuses is said on its variant, and the next variant leases its own", async () => {
+    const { t, provider } = await host();
+    const release = provider.release.bind(provider);
+    let releases = 0;
+    provider.release = async (...args) => (++releases === 2 ? { released: false } : release(...args));
+    const m = await runMatrix(t, SCENARIO, { variants: ["light-default", "tablet", "small-screen"] });
+    expect(m.variants.slice(1).map((v) => [v.name, v.status, v.device])).toEqual([
+      ["tablet", "pass", { model: "Medium Tablet", osVersion: "34", leased: true, released: false }],
+      ["small-screen", "pass", { model: "Small Phone", osVersion: "34", leased: true, released: true }],
+    ]);
+    expect(m.status).toBe("pass");
+    expect(await t.current()).toBeUndefined();
+  });
+
+  it("a throw right after the other device is leased still gives it back", async () => {
+    const { t, provider } = await host();
+    // The session's record is read twice once a run holds its device: by the run, then by the matrix before it changes a setting. The second read fails.
+    const lease = provider.lease.bind(provider);
+    let reads: number | undefined;
+    provider.lease = async (...args) => {
+      if (args[1].device === "Medium Tablet") reads = 0;
+      return lease(...args);
+    };
+    const current = t.current.bind(t);
+    t.current = async () => {
+      if (reads !== undefined && ++reads === 2) throw new TapdanceError("INTERNAL", "The session record could not be read");
+      return current();
+    };
+    const m = await runMatrix(t, SCENARIO, { variants: ["light-default", "tablet"] });
+    expect(m.variants[1]).toMatchObject({ status: "fail", error: { message: "The session record could not be read" }, device: { model: "Medium Tablet", leased: true, released: true } });
+    expect(provider.active.size).toBe(0);
+  });
+
+  it("a matrix that stops early on the scenario's device runs no variant on another device, and names the ones not run", async () => {
+    const { t, provider } = await host();
+    // The third change is the second run's first.
+    provider.refuseAt = 3;
+    const m = await runMatrix(t, SCENARIO, { variants: ["light-default", "dark-default", "tablet", "light-largest", "small-screen"] });
+    expect(m).toMatchObject({ status: "fail", error: { code: "DEVICE_ERROR", variant: "dark-default" }, notRun: ["light-largest", "tablet", "small-screen"] });
+    expect(readFileSync(m.pagePath, "utf8")).toContain("Not run: <code>light-largest</code>, <code>tablet</code>, <code>small-screen</code>.");
+    expect(JSON.parse(readFileSync(m.reportPath, "utf8")).notRun).toEqual(["light-largest", "tablet", "small-screen"]);
+    expect(m.variants.map((v) => v.name)).toEqual(["light-default"]);
+    expect(leases(provider).filter((c) => c.startsWith("lease") || c === "release")).toEqual(["lease Pixel 8", "release"]);
+    expect(provider.active.size).toBe(0);
+  });
+
+  it("the first variant throwing before its first step throws, with its device given back and no other leased", async () => {
+    const { t, provider } = await host();
+    provider.refuseAt = 2;
+    await expect(runMatrix(t, SCENARIO, { variants: ["light-default", "tablet"] })).rejects.toThrow(/text-size large was refused/);
+    expect(leases(provider).filter((c) => c.startsWith("lease") || c === "release")).toEqual(["lease Pixel 8", "release"]);
+    expect(provider.active.size).toBe(0);
+  });
+
+  it("when the scenario's device cannot be released, the variants on another device fail with the reason and nothing is changed on it", async () => {
+    const { t, provider } = await host();
+    // The host does not answer the release: the session keeps its record of the lease, so that it can be released later.
+    provider.release = async () => ({ released: false, unreachable: true });
+    const m = await runMatrix(t, SCENARIO, { variants: ["light-default", "tablet", "small-screen"] });
+    expect(m).toMatchObject({ status: "fail", leased: true, released: false });
+    expect(m.variants.slice(1).map((v) => [v.name, v.status, v.error?.code, v.device])).toEqual([
+      ["tablet", "fail", "LEASE_ALREADY_HELD", { model: "Medium Tablet", leased: false, released: false }],
+      ["small-screen", "fail", "LEASE_ALREADY_HELD", { model: "Small Phone", leased: false, released: false }],
+    ]);
+    expect(m.variants[1]!.error!.message).toMatch(/still holds Pixel 8/);
+    expect(leases(provider)).toEqual(["lease Pixel 8", ...RUN]);
+  });
+
+  it("oldest-os reads the app's lowest version from the build file the scenario installs: an APK's minSdkVersion, a simulator app's MinimumOSVersion", async () => {
+    // `aapt2 link` (build-tools 36.0.0) of a manifest with <uses-sdk android:minSdkVersion="26">, as in the provider's own test of the reader.
+    const apk = "UEsDBAAAAAAIAAAAIQBserENBAIAAFQFAAATAAAAQW5kcm9pZE1hbmlmZXN0LnhtbJWTzW7TQBSFz9g1TaE/aUkRtF2yqJBwgQWqWBaxQEJZQMTeNJREbdIoDhVLHqFLHoIFK56JBU+AkOCbm3EztRIJxjoez5l7j8+9Y6dqqJNJTnvaT6U7mo1J9LwOdsAheA3OwCX4Dn6CXyBxUgu0QQ9cgh/gN1hPpCNwAb6AryBDpdA7vTe1JQ1ZDVhJa8x91m/U1anewo1VwpzDSbd0cY15zr1refWd9pVik2oKdj6wmizQ3dQxTwONYM7Ymx917x+iKkezijI9Vq4n4JHvFKunzMvsD4kcE99nlnZrTM57vLLvR3mln+sltXX0grNoc+9Y7QWxIzz1cVhQZeV4KzjOUfpkjkbmPA9dLq0C6YF6ZE3YfaYDrpK8HnEDckqi686mqgf23lPmMbGlra/X1DCFIasTi5hY5SO4Y/IKOxPprrnyvk/I9BUf6aP1uLugu/+TM/sSNogozcfDub31fmcRVW8cnfPjs2to39bOpWA1cW4X7IERGGfOlUCuiTt/0tIfxs3wDyXw3yLejw2eW1zL0b+Whv0Gn24auCXzZkgbgbsRxd0PnNdZCXErYb9pf9WUWwvcZi3XP29FXDP4PYz8+HE7+HWRX2df4FTfz2mov57n9V6FWiq+FfSSSC+JfOwELqv5rd5R16o8ZxG/OsezH9vB83akV89La2dZnZlbcMZ/AVBLAwQAAAAAAAAAACEAC1A2EygAAAAoAAAADgADAHJlc291cmNlcy5hcnNjAAAAAgAMACgAAAAAAAAAAQAcABwAAAAAAAAAAAAAAAABAAAcAAAAAAAAAFBLAQIAAAAAAAAIAAAAIQBserENBAIAAFQFAAATAAAAAAAAAAAAAAAAAAAAAABBbmRyb2lkTWFuaWZlc3QueG1sUEsBAgAAAAAAAAAAAAAhAAtQNhMoAAAAKAAAAA4AAAAAAAAAAAAAAAAANQIAAHJlc291cmNlcy5hcnNjUEsFBgAAAAACAAIAfQAAAIwCAAAAAA==";
+    const android = await host([{ platform: "android", models: ["Pixel 8"], osVersions: ["24", "28", "34"], defaultOsVersion: "34" }]);
+    await writeFile(join(android.cwd, "demo.apk"), Buffer.from(apk, "base64"));
+    const file = join(android.cwd, "x.scenario.json");
+    const m = await runMatrix(android.t, { ...SCENARIO, app: { id: "dev.tapdance.demo", path: "demo.apk" } }, { file, variants: ["light-default", "oldest-os"] });
+    expect(m.variants[1]!.device).toMatchObject({ model: "Pixel 8", osVersion: "28" });
+    // An install_app step counts the same way; a file that cannot be read leaves the lowest version the host offers.
+    const step = await host(android.provider.catalog);
+    const steps = [...validateScenario({ name: "Install", steps: [{ install_app: { path: join(android.cwd, "demo.apk") } }] }).steps, ...SCENARIO.steps];
+    expect((await runMatrix(step.t, { ...SCENARIO, steps }, { variants: ["light-default", "oldest-os"] })).variants[1]!.device).toMatchObject({ osVersion: "28" });
+    const unread = await host(android.provider.catalog);
+    expect((await runMatrix(unread.t, { ...SCENARIO, app: { id: "dev.tapdance.demo", path: "missing.apk" } }, { file, variants: ["light-default", "oldest-os"] })).variants[1]!.device).toMatchObject({ osVersion: "24" });
+
+    const ios = await host([{ platform: "ios", models: ["iPhone 16"], osVersions: ["17.5", "18.5", "26.5"], defaultOsVersion: "26.5" }]);
+    await mkdir(join(ios.cwd, "Demo.app"));
+    await writeFile(join(ios.cwd, "Demo.app", "Info.plist"), '<plist version="1.0"><dict><key>MinimumOSVersion</key><string>18.0</string></dict></plist>');
+    const i = await runMatrix(ios.t, validateScenario({ name: "Sign in", device: { platform: "ios", device: "iPhone 16" }, app: { id: "dev.tapdance.demo", path: "Demo.app" }, steps: [{ launch_app: { app_id: "dev.tapdance.demo", relaunch: true } }] }), { resolvePath: (p) => join(ios.cwd, p), variants: ["light-default", "oldest-os"] });
+    expect(i.variants[1]!.device).toMatchObject({ model: "iPhone 16", osVersion: "18.5" });
+    expect(readFileSync(i.pagePath, "utf8")).toContain("on iPhone 16 (iOS 18.5)");
+  });
+});
+
 describe("clipFlags (pure: UI trees in, flags out)", () => {
   const variants = (at: (textSize: string, appearance: string) => ScreenInspection | undefined) =>
     (["light", "dark"] as const).flatMap((appearance) => ([["default", "large"], ["largest", LARGEST]] as const).map(([size, textSize]) => ({ name: `${appearance}-${size}`, appearance, textSize, screen: at(textSize, appearance) })));
@@ -875,6 +1343,9 @@ describe("clipFlags (pure: UI trees in, flags out)", () => {
     expect(clipFlags([{ name: "high-contrast", appearance: "light", textSize: "large", highContrast: "on", screen: at(LARGEST) }, largest])).toEqual([]);
     // Nor one in another language: its texts are other texts.
     expect(clipFlags([{ name: "long-words", appearance: "light", textSize: "large", language: "de", screen: at(LARGEST) }, largest])).toEqual([]);
+    // Nor one that ran on a device of its own: the two screens are of different devices.
+    expect(clipFlags([{ name: "tablet", appearance: "light", textSize: "large", ownDevice: "tablet", screen: at(LARGEST) }, largest])).toEqual([]);
+    expect(clipFlags([small, { name: "oldest-os", appearance: "light", textSize: LARGEST, ownDevice: "oldest-os", screen: at("large") }])).toEqual([]);
     // A text that does not grow is still flagged when the largest comes first.
     const fixed = (size: string) => screenOf(text("Welcome", 63, { identifier: "result" }), text("Hint", grows(size)));
     expect(clipFlags([{ ...largest, screen: fixed(LARGEST) }, { ...small, screen: fixed("large") }])).toEqual([{ label: "Welcome", identifier: "result", reason: GROW, variants: ["light-largest"] }]);

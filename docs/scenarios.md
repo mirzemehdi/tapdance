@@ -639,8 +639,9 @@ name, each once, in your order:
 tapdance matrix examples/android-demo/signin.scenario.yaml --variants light-default,landscape,reduced-motion
 ```
 
-The names are the four above and five more. Each of the five is light at the default text size with
-one more setting:
+The names are the four above, five more that set one more thing on the scenario's device, and
+three that run on another device (they have their own part below). Each of the five is light at
+the default text size with one more setting:
 
 | Variant | The one more setting | Devices |
 | --- | --- | --- |
@@ -752,6 +753,109 @@ Contrast on the iOS simulator.
   honour it draw. An app that ignores it shows the same screen as `light-default`, and the matrix
   does not compare the two.
 
+**The three variants on another device.** `small-screen`, `tablet` and `oldest-os` run the scenario
+on a device of their own, in light at the default text size. They are unit-tested with a fake
+provider, and all three ran from the command line on one Mac's local worker, on Android emulators
+and iOS simulators with the demo apps
+([evidence](testing/evidence/2026-12-27-matrix-variants-other-device.md)). They are in no release
+yet.
+
+- **What was seen.** Android: `small-screen` on Small Phone and `tablet` on Pixel Tablet passed
+  beside Pixel 8, and `oldest-os` passed on Pixel 6 with API 31 beside API 34. iOS: `small-screen`
+  on iPhone SE (3rd generation) and `oldest-os` on iPhone 16 with iOS 18.5 passed beside iPhone 16
+  with iOS 26.5.
+- **`tablet` failed on the iPad.** The iOS demo app is built for iPhone only, and iPadOS shows
+  such an app in a window. Its install, launch and first `expect_visible` passed; the `type_text`
+  step failed with `ELEMENT_NOT_FOUND` ("No focused text input was available for typing"), and
+  the later steps were not run. Whether typing works on an iPad with an app built for iPad is not
+  known. Expect the same from an iPhone-only app until that is.
+- **Each lease of another device took about 60 to 100 s more** on that host than a variant on the
+  kept device: 274.6 s for three variants on three Android devices, 391.0 s for four on four iOS
+  devices.
+- **Not seen on a device:** the MCP tool with these variants, a host with no model that fits, a
+  device that cannot be leased, `oldest-os` held back by an iOS app's `MinimumOSVersion`, Tapdance
+  Cloud, and the rules that came after these runs: a model passed over for the scenario's OS
+  version, a model that starts one version only, a model name in another letter case, the note of a
+  host that lists nothing, and the list of variants not run after an early stop.
+
+| Variant | Its device |
+| --- | --- |
+| `small-screen` | a small phone, with the OS version the scenario names |
+| `tablet` | a tablet, with the OS version the scenario names |
+| `oldest-os` | the scenario's model, on the oldest OS version the host offers that the app runs on |
+
+```bash
+tapdance matrix examples/android-demo/signin.scenario.yaml --variants light-default,small-screen,tablet,oldest-os
+```
+
+- **Each is a lease of its own, and the devices are used one after another.** These variants run
+  after the others, in the order you named them. The scenario's device is put back and released
+  first; then each one leases its device, runs, puts its text size and appearance back and
+  releases the device. So the matrix takes one more lease per such variant, with the start of a
+  device that is not running yet. Nothing else is set on that device: the orientation, the
+  animations, high contrast and the language of the other variants stay on the scenario's device.
+- **The device is chosen by name, from what the host lists** (`tapdance devices`: its models and
+  OS versions). There is no flag for it. The first rule that a model of the host fits is taken:
+
+  | | Android | iOS |
+  | --- | --- | --- |
+  | `small-screen` | `Small Phone`, else `Nexus S`, else `Nexus One` | an `iPhone SE`, else an iPhone whose name says `mini` |
+  | `tablet` | `Pixel Tablet`, else `Medium Tablet`, else another model whose name says `Tablet`, else `Nexus 10`, else `Nexus 9`, else `Pixel C` | an iPad that is no `iPad mini`, else an `iPad mini` |
+
+  When several models fit one rule, the one whose name sorts last is taken (`iPhone SE (3rd
+  generation)` before the 2nd, `iPad Pro 13-inch` before `iPad Air`). The choice reads names only:
+  it does not know a screen's size. Device profiles of this machine are not looked at. When the
+  scenario names an `os_version`, a model the host says cannot start that version is passed over
+  (`modelOsVersions` in `tapdance devices --json`; a major version alone, such as `18`, fits
+  `18.5`).
+- **`oldest-os`** takes the lowest OS version the host offers for the scenario's model (what the
+  host says that model can start, else the host's whole list) that is not below the lowest
+  version the app runs on. That one is read from the build file the scenario installs (`app.path`,
+  else its first `install_app` step): the `minSdkVersion` of a local `.apk`, or the
+  `MinimumOSVersion` of a simulator `.app` (a binary `Info.plist` is read with `plutil`, which a
+  Mac has). With no build file, or one that cannot be read, it is the lowest version the host
+  offers, and an app that does not run there fails its install in that variant. A scenario that
+  names no model leaves the model to the host. The scenario's model is found in the host's list
+  whatever its letter case; another spelling of it (`small_phone` for `Small Phone`) is not, and
+  the host's whole list of versions is then used. The choice does not know which system image a
+  version has: with no `image_tag` in the scenario, the lease gets the image the host gives that
+  version.
+- **The lease asks for that model and version.** `small-screen` and `tablet` keep the scenario's
+  `os_version` and `image_tag`, `oldest-os` its model and `image_tag`. A host that cannot start
+  that model with that version refuses the lease.
+- **Refused before a device is leased or a setting is changed:** a host that offers no model the
+  rule accepts, or no OS version the app runs on (`NOT_SUPPORTED`; the error names the models or
+  versions the host does offer); a choice that is the scenario's own device (`USAGE`): the same
+  model, or for `oldest-os` the version the scenario's device gets, which is the one it names, else
+  the only one its model starts, else the host's default when the model starts it;
+  `--keep-lease`, a scenario with no `device` block, and a list with no variant on the scenario's
+  device (`USAGE`); and a session that already holds a device (`LEASE_ALREADY_HELD`: the matrix
+  would have to release it, so release it first). With Tapdance Cloud the list of models is empty
+  while the machine is not running, so these variants are refused until it runs; the error of a
+  host that lists nothing carries what the host says of itself (the notes of `tapdance devices`).
+- **A device that cannot be leased is a failed variant, not the end of the matrix.** The variant
+  has `error` (the code, the message, the hint) and no picture; `runDir` still names its folder,
+  which then holds no report. The next one still runs. The same holds when its run cannot start (a
+  setting its device refuses): what was changed is put back and the device is released. A matrix
+  that stopped early on the scenario's device (see below) runs none of them and names them in
+  `notRun`.
+- **A device that could not be given back.** When a put-back is refused, `restored` of that
+  variant has `done: false` and the device is still released. When the release itself fails,
+  `device.released` is `false`, and the command line and the page say so on that variant. If the
+  session still holds that device then (the host did not answer), the next such variant is not
+  leased and fails with `LEASE_ALREADY_HELD`: release the device with `tapdance device release`.
+- **`tapdance proof comment` and `tapdance proof summary` name one device for a matrix,** the
+  scenario's. They list these variants by name and verdict, without their devices.
+- **In `matrix.json`** such a variant has `ownDevice` (its name), `device` (`model`, `osVersion`,
+  `leased`, `released`: as its lease said them, or what was asked for when it could not be
+  leased) and `restored` (its device's text size and appearance as they were put back). `device`
+  and `restored` of the matrix itself stay the scenario's device's.
+- **Screens of different devices are shown side by side and are not compared.** The "may be
+  clipped" rule that compares two text sizes never takes such a variant. `matrix.html` names the
+  device under each of these pictures. `matrix.png` holds no text: the screens of the scenario's
+  device come first, two to a row, and each other device has a row of its own, in the order of
+  `variants` in `matrix.json`.
+
 The device is leased once (or the one the session holds is used) and kept between the runs.
 Appearance and text size are set before each run's first step. Each run is a normal run folder
 inside the matrix folder (`<matrix>/light-default/` and so on, with its own `report.json` and
@@ -762,14 +866,16 @@ checkpoint for the matrix. The matrix folder is the one `--out` names, else
 
 - `matrix.png`: the last screens in one picture, two to a row in the order the variants ran. With
   the four default variants: rows light and dark, columns the default and the largest text size. A
-  screenshot that cannot be read leaves its place empty.
+  screenshot that cannot be read leaves its place empty. A variant on another device has a row of
+  its own, after the others.
 - `matrix.html`: the same as one page to open in a browser, with the status, each variant's verdict
   and a link to its `proof.html`, the texts that may be clipped, and what the settings were put back
   to. The screenshots are inside the file and it loads nothing from a network.
 - `matrix.json`: the scenario's name, the device, `status`, `variants` (name, appearance, text size,
   `orientation`, `animations`, `highContrast` or `language` on the variant that sets one, the run's status and verdict, its
-  folder, the screenshot and the tree, a `note` when there is one), `flags`, `restored` and the paths
-  of the three files.
+  folder, the screenshot and the tree, a `note` when there is one; `ownDevice`, `device`, `restored`
+  and, when it has no run, `error` on a variant on another device), `flags`, `restored`, `notRun`
+  after an early stop and the paths of the three files.
 
 `status` is `fail` when a variant's run failed, `unsure` when none failed and one is unsure, else
 `pass`. `tapdance matrix` exits with 12 on `fail`, as `tapdance run` does.
@@ -784,14 +890,17 @@ the `variant` it happened in. The settings are put back and the device is releas
 the device at the end is not the first one, nothing is put back on it (`done` is `false` in
 `restored`), and a device that a later run leased is released. `leased` says whether the first run
 leased its device. `tapdance matrix` prints the error and exits with 12. An error in the first run is an error of the
-command, as with `tapdance run`: nothing is written.
+command, as with `tapdance run`: nothing is written. No variant on another device runs after either.
+`notRun` lists the variants after the one that stopped the matrix, by name: the rest of the
+scenario's device's, then the ones on another device. The command line and the page name them too.
 
 **May be clipped.** `flags` lists texts to look at. A flag is a note and never changes `status`. It
 is read from the full UI trees, by two rules:
 
 - a text whose rectangle is no higher at the largest text size than at the default one, in the same
   appearance. It needs both variants of that appearance among the ones that ran; `landscape`,
-  `reduced-motion`, `right-to-left`, `long-words` and `high-contrast` are never one of the two. The two are matched by their id, else by a label that only one text has on both
+  `reduced-motion`, `right-to-left`, `long-words` and `high-contrast` are never one of the two, and neither is a
+  variant on another device. The two are matched by their id, else by a label that only one text has on both
   screens. The reason reads "Its height did not grow at the largest text size: it may be cut off, or
   it does not follow the text size." The note covers both cases: a text with a fixed font size is
   flagged on purpose;

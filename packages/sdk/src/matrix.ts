@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
-import { TapdanceError, redactObject, toTapdanceError, type DeviceOperationResult, type ErrorCode, type ScreenInspection, type UiElement } from "@tapdance/core";
+import { dirname, join, resolve } from "node:path";
+import { TapdanceError, redactObject, toTapdanceError, type CatalogEntry, type DeviceOperationResult, type ErrorCode, type Platform, type ScreenInspection, type UiElement } from "@tapdance/core";
+import { minimumOsVersionOf, readApkManifest } from "@tapdance/provider-simlock";
 import { parents } from "./audit.js";
 import type { VerdictStatus } from "./baseline.js";
 import { decodePng, downscale, encodePng } from "./image.js";
@@ -33,6 +34,8 @@ interface VariantSettings {
   highContrast?: "on";
   /** The language the app runs in: Arabic for a right-to-left layout, German for long words. */
   language?: "ar" | "de";
+  /** The variant runs on a device of its own, chosen by this rule from what the host offers. */
+  ownDevice?: "small-screen" | "tablet" | "oldest-os";
 }
 
 /** The variants run when none are named, in the order they run: the rows of the sheet are light and dark, its columns the default and the largest text size. */
@@ -52,7 +55,14 @@ const NAMED_VARIANTS = [
   { name: "high-contrast", appearance: "light", textSize: DEFAULT_TEXT_SIZE, highContrast: "on" },
 ] as const satisfies ReadonlyArray<VariantSettings>;
 
-const ALL_VARIANTS: ReadonlyArray<VariantSettings> = [...MATRIX_VARIANTS, ...NAMED_VARIANTS];
+/** The variants run only when named, each on a device of its own: light at the default text size, on a model or an OS version chosen from what the host offers. */
+const DEVICE_VARIANTS = [
+  { name: "small-screen", appearance: "light", textSize: DEFAULT_TEXT_SIZE, ownDevice: "small-screen" },
+  { name: "tablet", appearance: "light", textSize: DEFAULT_TEXT_SIZE, ownDevice: "tablet" },
+  { name: "oldest-os", appearance: "light", textSize: DEFAULT_TEXT_SIZE, ownDevice: "oldest-os" },
+] as const satisfies ReadonlyArray<VariantSettings>;
+
+const ALL_VARIANTS: ReadonlyArray<VariantSettings> = [...MATRIX_VARIANTS, ...NAMED_VARIANTS, ...DEVICE_VARIANTS];
 
 /** Every name `variants` takes. */
 export const MATRIX_VARIANT_NAMES: readonly string[] = ALL_VARIANTS.map((v) => v.name);
@@ -68,6 +78,92 @@ const SYSTEM_LANGUAGE = "system";
 /** Android 13, the first with a language per app. */
 const APP_LANGUAGE_API = 33;
 
+/**
+ * The model `small-screen` and `tablet` run on, by name: the first rule that a model of the host fits,
+ * a name as it is or a pattern; when several models fit one rule, the one whose name sorts last.
+ * The Android names are device definitions of the Android SDK, the iOS ones simulator device types.
+ */
+const MODEL_RULES: Record<"small-screen" | "tablet", Record<Platform, ReadonlyArray<string | RegExp>>> = {
+  "small-screen": { android: ["Small Phone", "Nexus S", "Nexus One"], ios: [/^iPhone SE\b/, /^iPhone .*\bmini\b/] },
+  tablet: { android: ["Pixel Tablet", "Medium Tablet", /tablet/i, "Nexus 10", "Nexus 9", "Pixel C"], ios: [/^iPad(?! mini)/, /^iPad/] },
+};
+
+/** What the lease of a variant with `ownDevice` asks for; a part that is absent is left to the host. */
+export interface OwnDevice {
+  model?: string;
+  osVersion?: string;
+}
+
+const isVersion = (v: string): boolean => /^\d+(\.\d+)*$/.test(v);
+/** Two OS versions as numbers, part by part: 9 is below 10, 18.5 below 18.10, and 17 is 17.0. */
+function byVersion(a: string, b: string): number {
+  const [x, y] = [a, b].map((v) => v.split(".").map(Number)) as [number[], number[]];
+  for (let i = 0; i < Math.max(x.length, y.length); i += 1) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+  return 0;
+}
+
+/**
+ * The device a variant with `ownDevice` runs on, from the catalog a host answers (`tapdance devices`).
+ * `small-screen` and `tablet`: a model by `MODEL_RULES`, with the OS version the scenario names; a
+ * model the host says cannot start that version is passed over.
+ * `oldest-os`: the scenario's model on the lowest OS version the host offers for it that is not below
+ * `minOsVersion`, the lowest the app runs on when that is known. Device profiles of this machine are
+ * not the host's. The scenario's model is found whatever its letter case. Refused: no model or
+ * version fits (the error names what the host offers, or `notes`, what a host that lists nothing
+ * says of itself), and a choice that is the scenario's own device.
+ */
+export function chooseOwnDevice(rule: NonNullable<VariantSettings["ownDevice"]>, device: { platform: Platform; device?: string; os_version?: string }, catalog: ReadonlyArray<CatalogEntry>, minOsVersion?: string, notes: ReadonlyArray<string> = []): OwnDevice {
+  const entries = catalog.filter((e) => e.platform === device.platform && !(e.models.length > 0 && e.models.every((m) => m.startsWith("profile:"))));
+  const told = !entries.some((e) => e.models.length > 0 || e.osVersions.length > 0) && notes.length ? `. ${notes.join(" ")}` : "";
+  const same = (m: string) => device.device !== undefined && m.toLowerCase() === device.device.toLowerCase();
+  const offered = (list: string[]) => (list.length ? `${list.slice(0, 25).join(", ")}${list.length > 25 ? ` and ${list.length - 25} more` : ""}` : "none");
+  const [os, version] = device.platform === "ios" ? ["iOS", "iOS"] : ["Android", "Android API"];
+  const hint = `Leave ${rule} out of the variants. \`tapdance devices\` lists what a host offers.`;
+  if (rule === "oldest-os") {
+    const model = entries.flatMap((e) => e.models).find(same) ?? device.device;
+    const listing = entries.filter((e) => model !== undefined && e.models.includes(model));
+    const from = listing.length ? listing : entries;
+    const versions = [...new Set(from.flatMap((e) => (model !== undefined ? e.modelOsVersions?.[model] : undefined) ?? e.osVersions))].filter(isVersion).sort(byVersion);
+    const lowest = versions.find((v) => minOsVersion === undefined || byVersion(v, minOsVersion) >= 0);
+    if (lowest === undefined) {
+      const needs = `The variant ${rule} needs ${version === "iOS" ? "an iOS version" : "an Android API level"}`;
+      const forModel = model ? ` for ${model}` : "";
+      throw new TapdanceError("NOT_SUPPORTED", versions.length ? `${needs} the app runs on (${minOsVersion} or later)${forModel}, and the host offers only ${offered(versions)}` : `${needs} of the host${forModel}, and the host lists none${told}`, { hint });
+    }
+    // What the scenario's device gets: the version it names, else the only one its model starts, else the host's default when the model starts it.
+    const usual = from.find((e) => e.defaultOsVersion)?.defaultOsVersion;
+    const own = device.os_version ?? (versions.length === 1 ? versions[0] : usual !== undefined && isVersion(usual) && versions.some((v) => byVersion(v, usual) === 0) ? usual : undefined);
+    if (own !== undefined && isVersion(own) && byVersion(own, lowest) === 0) {
+      throw new TapdanceError("USAGE", `The variant ${rule} would run on the scenario's own device: ${version} ${lowest} is the oldest the host offers${model ? ` for ${model}` : ""}${minOsVersion !== undefined ? `, and the app runs on ${minOsVersion} or later` : ""}`, { hint: `Leave ${rule} out of the variants.` });
+    }
+    return { ...(model ? { model } : {}), osVersion: lowest };
+  }
+  const models = [...new Set(entries.flatMap((e) => e.models))];
+  const pick = (among: string[]) => MODEL_RULES[rule][device.platform].map((r) => among.filter((m) => (typeof r === "string" ? m === r : r.test(m))).sort((a, b) => a.localeCompare(b, "en", { numeric: true })).at(-1)).find((m) => m !== undefined);
+  // A model the host says cannot start the version the scenario names is passed over; a major version alone fits its minor versions.
+  const pinned = device.os_version !== undefined && isVersion(device.os_version) ? device.os_version : undefined;
+  const starts = (m: string) => pinned === undefined || entries.some((e) => e.models.includes(m) && (e.modelOsVersions?.[m]?.some((v) => v === pinned || v.startsWith(`${pinned}.`)) ?? true));
+  const fit = pick(models.filter(starts));
+  if (fit === undefined) {
+    const needs = `The variant ${rule} needs ${rule === "tablet" ? "a tablet" : "a small phone"}${pinned !== undefined && pick(models) !== undefined ? ` that starts ${version} ${pinned}` : ""}`;
+    throw new TapdanceError("NOT_SUPPORTED", models.length ? `${needs}, and the host offers none: its ${os} models are ${offered(models)}` : `${needs}, and the host lists no ${os} model${told}`, { hint });
+  }
+  if (same(fit)) throw new TapdanceError("USAGE", `The variant ${rule} would run on the scenario's own device, ${fit}`, { hint: `Leave ${rule} out of the variants.` });
+  return { model: fit, ...(device.os_version ? { osVersion: device.os_version } : {}) };
+}
+
+/** The lowest OS version the app the scenario installs runs on, read from its build file: an .apk's minSdkVersion, a simulator .app's MinimumOSVersion. Not known with no such file, or with one that cannot be read. */
+async function lowestSupported(scenario: Scenario, resolvePath: (path: string) => string): Promise<string | undefined> {
+  const path = scenario.app?.path ?? scenario.steps.flatMap((step) => (step.action === "install_app" ? [step.args.path] : []))[0];
+  if (path === undefined) return undefined;
+  try {
+    const file = resolvePath(path);
+    return scenario.device?.platform === "ios" ? await minimumOsVersionOf(file) : (await readApkManifest(file))?.minSdkVersion?.toString();
+  } catch {
+    return undefined;
+  }
+}
+
 export interface MatrixVariant extends VariantSettings {
   /** The status and the verdict of this variant's scenario run. */
   status: ScenarioReport["status"];
@@ -79,6 +175,15 @@ export interface MatrixVariant extends VariantSettings {
   tree?: string;
   /** What a person should know about this variant's screen, such as a landscape variant whose last screen stayed portrait. Never a failure. */
   note?: string;
+  /**
+   * A variant with `ownDevice`: the device it ran on, as its lease said it, and whether that lease was released after the run.
+   * When it could not be leased (`leased` is false, `error` says why), what was asked for.
+   */
+  device?: OwnDevice & { leased: boolean; released: boolean };
+  /** A variant with `ownDevice`: its device's text size and appearance as they were put back before it was released. Absent when they were not read. */
+  restored?: Pick<MatrixReport["restored"], "textSize" | "appearance">;
+  /** A variant with `ownDevice` that has no run: its device could not be leased, or the run threw before its first step. `status` and `verdictStatus` are then fail, and `runDir` may hold nothing. */
+  error?: { code: ErrorCode; message: string; hint?: string };
 }
 
 /** A text that may be clipped. A note for a person to look at, never a failure. */
@@ -102,18 +207,22 @@ export interface MatrixReport {
   file?: string;
   /** fail when a variant's run failed or the matrix stopped early (`error`); unsure when none failed and one is unsure; else pass. Flags never change it. */
   status: VerdictStatus;
-  /** Why the matrix stopped before its last variant: a run that threw before its first step, also because it held another lease than the first run's (the device was lost). `variants` holds the ones finished before it. */
+  /** Why the matrix stopped before its last variant: a run on the scenario's device that threw before its first step, also because it held another lease than the first run's (the device was lost). `variants` holds the ones finished before it; no variant with `ownDevice` was run. */
   error?: { code: ErrorCode; message: string; hint?: string; variant: string };
   startedAt: string;
   finishedAt: string;
   durationMs: number;
+  /** A matrix that stopped early: the variants after `error.variant`, which were not run and are not in `variants`. */
+  notRun?: string[];
+  /** The scenario's device. A variant with `ownDevice` names its own. */
   device: ScenarioReport["device"];
   /** The first run leased the device, and whether the matrix released a device at the end: that one, or one a later run leased after the first was lost. */
   leased: boolean;
   released: boolean;
+  /** In the order they ran: the variants on the scenario's device, then the ones with `ownDevice`. */
   variants: MatrixVariant[];
   flags: MatrixFlag[];
-  /** `orientation`, `animations`, `highContrast` and `language` are there when a variant changed them. `language` is the device's on iOS; on Android it is `system`, the app's own language cleared. */
+  /** Of the scenario's device. `orientation`, `animations`, `highContrast` and `language` are there when a variant changed them. `language` is the device's on iOS; on Android it is `system`, the app's own language cleared. */
   restored: { textSize: MatrixRestoredSetting; appearance: MatrixRestoredSetting<MatrixAppearance> } & Partial<Record<Extra | "language", MatrixRestoredSetting>>;
   matrixDir: string;
   /** matrix.json, matrix.png and matrix.html in the matrix folder. */
@@ -125,9 +234,9 @@ export interface MatrixReport {
 export interface RunMatrixOptions extends Pick<RunScenarioOptions, "file" | "resolvePath" | "machineWaitSeconds" | "leaseRetry"> {
   /** The matrix folder; default `<session artifacts>/runs/<time>-<scenario name>-matrix`. Each variant's run is a folder inside it. */
   artifactsDir?: string;
-  /** Keep a device the first run leased instead of releasing it at the end. */
+  /** Keep a device the first run leased instead of releasing it at the end. Refused with a variant that runs on a device of its own. */
   keepLease?: boolean;
-  /** The variants to run, by name (`MATRIX_VARIANT_NAMES`), in this order; default `MATRIX_VARIANTS`. */
+  /** The variants to run, by name (`MATRIX_VARIANT_NAMES`), in this order; default `MATRIX_VARIANTS`. The ones that run on a device of their own (`small-screen`, `tablet`, `oldest-os`) run after the others. */
   variants?: string[];
   /** Called after each variant's run. */
   onVariant?: (variant: MatrixVariant) => void;
@@ -161,7 +270,7 @@ const REASON = { grow: "Its height did not grow at the largest text size: it may
 /**
  * Texts that may be clipped, from the full UI trees of the variants' last screens. Two rules:
  * a text whose rectangle is no higher at the largest text size than at the default one of the same
- * appearance, among the variants that set nothing else (matched by identifier, else by a label that
+ * appearance, among the variants that set nothing else and ran on the scenario's device (matched by identifier, else by a label that
  * is unique on both screens), which is a text that is cut off or one that does not follow the text
  * size; and a text whose rectangle reaches outside its parent's by more than 1 unit. One flag per identifier, else per label. Not flagged: the system's own texts, a
  * text with no rectangle or not found on the other screen, and by the first rule a rectangle with
@@ -171,7 +280,7 @@ const REASON = { grow: "Its height did not grow at the largest text size: it may
  * font; a tree whose roles are class names (the fallback reader) has no `text` role; a text inside
  * a scrolling area that moved.
  */
-export function clipFlags(variants: ReadonlyArray<Pick<VariantSettings, "name" | "appearance" | "textSize" | Extra | "language"> & { screen?: ScreenInspection }>): MatrixFlag[] {
+export function clipFlags(variants: ReadonlyArray<Pick<VariantSettings, "name" | "appearance" | "textSize" | Extra | "language" | "ownDevice"> & { screen?: ScreenInspection }>): MatrixFlag[] {
   const found = new Map<string, { element: UiElement; rules: Set<keyof typeof REASON>; variants: Set<string> }>();
   const flag = (e: UiElement, rule: keyof typeof REASON, variant: string): void => {
     const key = e.identifier ? `id ${e.identifier}` : `label ${e.label}`;
@@ -181,7 +290,7 @@ export function clipFlags(variants: ReadonlyArray<Pick<VariantSettings, "name" |
     found.set(key, entry);
   };
   for (const appearance of new Set(variants.map((v) => v.appearance))) {
-    const plain = variants.filter((v) => v.appearance === appearance && !v.orientation && !v.animations && !v.highContrast && !v.language);
+    const plain = variants.filter((v) => v.appearance === appearance && !v.orientation && !v.animations && !v.highContrast && !v.language && !v.ownDevice);
     const small = plain.find((v) => v.textSize === DEFAULT_TEXT_SIZE);
     const large = plain.find((v) => v.textSize === LARGEST_TEXT_SIZE);
     if (!small?.screen || !large?.screen) continue;
@@ -297,6 +406,16 @@ async function captureLast(tapdance: Tapdance, dir: string, name: string): Promi
  * finished before it, with status fail and `error`. A later run that holds another lease than the
  * first (the device was lost) is stopped that way before its first setting, and nothing is put back
  * on a device that is not the first one; a device a later run leased is released like the first.
+ *
+ * A variant with a device of its own (`small-screen`, `tablet`, `oldest-os`) is its own lease. Its
+ * device is chosen before anything is leased (`chooseOwnDevice`, from `tapdance.devices`), and the
+ * matrix is refused there when the host offers none, with `keepLease`, with a device the session
+ * already holds (it would have to be released), with a scenario that has no `device` block, and when
+ * no variant runs on the scenario's device. These variants run after the others, once the scenario's
+ * device is put back and released, in the order given: each leases its device, reads its text size
+ * and appearance, sets light and the default text size, runs, puts both back and releases the
+ * device. One that cannot be leased, or whose run throws before its first step, is a failed variant
+ * with `error`, and the next one still runs. A matrix that stopped early runs none of them.
  */
 export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options: RunMatrixOptions = {}): Promise<MatrixReport> {
   const chosen: Array<VariantSettings | undefined> = options.variants ? options.variants.map((name) => ALL_VARIANTS.find((v) => v.name === name)) : [...MATRIX_VARIANTS];
@@ -304,6 +423,7 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
     throw new TapdanceError("USAGE", `variants takes one or more of these names, each once: ${MATRIX_VARIANT_NAMES.join(", ")}`);
   }
   const variantsToRun = chosen as VariantSettings[];
+  const own = variantsToRun.filter((v) => v.ownDevice);
   const extras = (Object.keys(EXTRA) as Extra[]).filter((name) => variantsToRun.some((v) => v[name]));
   // Android drops a landscape lock when the Home Screen shows, as it does while an app is installed or started again:
   // a scenario that starts its app is turned to landscape after each launch_app, another one before its first step.
@@ -329,6 +449,25 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
   /** iOS: the device's language, which an app takes when it starts. Android: the app's own, cleared when there is no `value`. */
   const setLanguage = (value: string | undefined) =>
     platform === "ios" ? setSetting(tapdance, "language", value ?? ASSUMED_LANGUAGE) : tapdance.device({ kind: "app-locale", appId: appId!, ...(value ? { locale: value } : {}) });
+  // A variant on a device of its own: which device is settled here, from what the host offers, before anything is leased.
+  const ownDevices = new Map<string, OwnDevice>();
+  if (own.length) {
+    const names = own.map((v) => v.name).join(", ");
+    const alone = `The variant ${own[0]!.name} runs on a device of its own, leased after the scenario's device is released`;
+    if (options.keepLease) throw new TapdanceError("USAGE", `${alone}: the matrix cannot keep the scenario's device`, { hint: `Run it without keeping the lease, or leave ${names} out of the variants.` });
+    const held = await tapdance.current();
+    if (held) {
+      throw new TapdanceError("LEASE_ALREADY_HELD", `${alone}, and this session already holds ${held.handle.model}: the matrix would have to release it`, { hint: `Release it first with \`tapdance device release\`, or leave ${names} out of the variants.` });
+    }
+    if (!scenario.device) throw new TapdanceError("USAGE", `${alone}: the scenario needs a device: block that says what to lease`, { hint: "Add a device: block (platform, device) to the scenario." });
+    if (own.length === variantsToRun.length) {
+      throw new TapdanceError("USAGE", `The variant ${own[0]!.name} is shown beside the scenario's device: name at least one variant that runs there`, { hint: "Add light-default to the variants." });
+    }
+    const { catalog, notes } = await tapdance.devices(scenario.device.platform);
+    const baseDir = options.file ? dirname(resolve(options.file)) : process.cwd();
+    const minOsVersion = own.some((v) => v.ownDevice === "oldest-os") ? await lowestSupported(scenario, options.resolvePath ?? ((p) => resolve(baseDir, p))) : undefined;
+    for (const v of own) ownDevices.set(v.name, chooseOwnDevice(v.ownDevice!, scenario.device, catalog, minOsVersion, notes));
+  }
   const started = Date.now();
   const startedAt = new Date(started).toISOString();
   const dir = resolve(options.artifactsDir ?? join(tapdance.artifacts.sessionDir(tapdance.sessionId), "runs", `${startedAt.replace(/[:.]/g, "-")}-${slug(scenario.name)}-matrix`));
@@ -345,7 +484,7 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
   let released = false;
   let error: MatrixReport["error"];
   try {
-    for (const v of variantsToRun) {
+    for (const v of variantsToRun.filter((each) => !each.ownDevice)) {
       const runDir = join(dir, v.name);
       let report: ScenarioReport;
       try {
@@ -447,12 +586,69 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
     if (state.release && !options.keepLease) released = (await tapdance.release().catch(() => ({ released: false }))).released;
   }
 
+  // The variants on a device of their own, one lease each. A matrix that stopped early runs none.
+  for (const v of error ? [] : own) {
+    const asked = ownDevices.get(v.name)!;
+    const runDir = join(dir, v.name);
+    const mine: { leased: boolean; device?: OwnDevice; before?: { textSize?: string; appearance?: MatrixAppearance } } = { leased: false };
+    let variant: MatrixVariant;
+    let screen: ScreenInspection | undefined;
+    try {
+      const report = await runScenario(tapdance, { ...scenario, device: { ...scenario.device!, ...(asked.model ? { device: asked.model } : {}), ...(asked.osVersion ? { os_version: asked.osVersion } : {}) } }, {
+        ...(options.file !== undefined ? { file: options.file } : {}),
+        ...(options.resolvePath ? { resolvePath: options.resolvePath } : {}),
+        ...(options.machineWaitSeconds !== undefined ? { machineWaitSeconds: options.machineWaitSeconds } : {}),
+        ...(options.leaseRetry ? { leaseRetry: options.leaseRetry } : {}),
+        artifactsDir: runDir,
+        keepLease: true,
+        beforeSteps: async (info) => {
+          // Said first: whatever throws from here on, a device this run leased is released below.
+          mine.leased = info.leased;
+          const handle = (await tapdance.current())?.handle;
+          // An earlier device could not be released: nothing is changed on it.
+          if (!info.leased) throw new TapdanceError("LEASE_ALREADY_HELD", `This session still holds ${handle?.model ?? "a device"}, so the device of the variant ${v.name} was not leased`, { hint: "Release it with `tapdance device release` and run the matrix again." });
+          if (handle) mine.device = { model: handle.model, osVersion: handle.osVersion };
+          const textSize = await tapdance.device({ kind: "setting", change: { name: "text-size" } }).then(readTextSize, () => undefined);
+          const appearance = handle?.platform === "android" ? await readAppearance(tapdance) : undefined;
+          mine.before = { ...(textSize ? { textSize } : {}), ...(appearance ? { appearance } : {}) };
+          await setSetting(tapdance, "appearance", v.appearance);
+          await setSetting(tapdance, "text-size", v.textSize);
+        },
+      });
+      const last = await captureLast(tapdance, runDir, v.name);
+      screen = last.screen;
+      variant = { ...v, status: report.status, verdictStatus: report.verdict.status, runDir: report.evidenceDir, ...(last.screenshot ? { screenshot: last.screenshot } : {}), ...(last.tree ? { tree: last.tree } : {}) };
+    } catch (e) {
+      const t = toTapdanceError(e);
+      variant = { ...v, status: "fail", verdictStatus: "fail", runDir, error: { code: t.code, message: t.message, ...(t.hint ? { hint: t.hint } : {}) } };
+    }
+    // Best effort, as for the scenario's device: a device that is gone, or that refuses, leaves `done` false.
+    if (mine.before) {
+      const put = (name: "appearance" | "text-size", value: string) => setSetting(tapdance, name, value).then(() => true, () => false);
+      const textSize = mine.before.textSize ?? DEFAULT_TEXT_SIZE;
+      const appearance = mine.before.appearance ?? "light";
+      variant.restored = {
+        textSize: { value: textSize, source: mine.before.textSize ? "read" : "assumed", done: await put("text-size", textSize) },
+        appearance: { value: appearance, source: mine.before.appearance ? "read" : "assumed", done: await put("appearance", appearance) },
+      };
+    }
+    variant.device = { ...(mine.device ?? asked), leased: mine.leased, released: mine.leased && (await tapdance.release().catch(() => ({ released: false }))).released };
+    variants.push(variant);
+    screens.push({ ...v, ...(screen ? { screen } : {}) });
+    options.onVariant?.(variant);
+  }
+
+  // A matrix that stopped early names what it did not run: the variants after that one on the scenario's device, then the ones on a device of their own.
+  const onScenarioDevice = variantsToRun.filter((v) => !v.ownDevice);
+  const stoppedAt = error?.variant;
+  const notRun = stoppedAt !== undefined ? [...onScenarioDevice.slice(onScenarioDevice.findIndex((v) => v.name === stoppedAt) + 1), ...own].map((v) => v.name) : [];
   const status: VerdictStatus = error || variants.some((v) => v.status === "fail") ? "fail" : variants.some((v) => v.verdictStatus === "unsure") ? "unsure" : "pass";
   const report: MatrixReport = redactObject({
     scenario: scenario.name,
     ...(options.file ? { file: resolve(options.file) } : {}),
     status,
     ...(error ? { error } : {}),
+    ...(notRun.length ? { notRun } : {}),
     startedAt,
     finishedAt: new Date().toISOString(),
     durationMs: Date.now() - started,
@@ -479,7 +675,9 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
       }
     }),
   );
-  const rows = Array.from({ length: Math.ceil(cells.length / 2) }, (_, r) => cells.slice(2 * r, 2 * r + 2));
+  // Then a row for each variant that ran on a device of its own.
+  const shared = report.variants.filter((v) => !v.ownDevice).length;
+  const rows = [...Array.from({ length: Math.ceil(shared / 2) }, (_, r) => cells.slice(2 * r, Math.min(2 * r + 2, shared))), ...cells.slice(shared).map((cell) => [cell])];
   await writeFile(report.sheetPath, encodePng(rowsSheet(rows, { gap: SHEET_GAP, background: [240, 240, 240] })));
   await writeFile(report.pagePath, await renderMatrixHtml(report));
   await writeFile(report.reportPath, `${JSON.stringify(report, null, 2)}\n`);

@@ -429,6 +429,7 @@ export class SimlockProvider implements DeviceProvider {
           osVersions: [...osVersions],
           ...(p.defaultRuntime ? { defaultOsVersion: p.defaultRuntime } : {}),
           ...(imageTags.size > 0 ? { imageTags: [...imageTags] } : {}),
+          ...(runtimesOf ? { modelOsVersions: Object.fromEntries(models.flatMap((m) => (runtimesOf[m] ? [[m, runtimesOf[m]]] : []))) } : {}),
         };
       });
     // Simlock's capacity `used` counts devices that exist (shut-down ones too), not leases: count leases here.
@@ -2030,10 +2031,10 @@ function pinRef(element: UiElement, generation: number | undefined): UiElement {
 }
 
 /**
- * The bundle id of a simulator .app, read from its Info.plist: XML plists directly, binary ones
- * through `plutil` when the machine has it. Undefined when it cannot be read.
+ * One string of a simulator .app's Info.plist: XML plists directly, binary ones through `plutil`
+ * when the machine has it. Undefined when it cannot be read.
  */
-export async function bundleIdOf(appPath: string): Promise<string | undefined> {
+async function plistString(appPath: string, key: string): Promise<string | undefined> {
   const plist = join(appPath, "Info.plist");
   let data: Buffer;
   try {
@@ -2042,18 +2043,27 @@ export async function bundleIdOf(appPath: string): Promise<string | undefined> {
   } catch {
     return undefined;
   }
-  let id: string | undefined;
   if (data.subarray(0, 6).toString("latin1") === "bplist") {
     try {
-      const { stdout } = await promisify(execFile)("plutil", ["-extract", "CFBundleIdentifier", "raw", "-o", "-", plist], { timeout: 10_000 });
-      id = stdout.trim();
+      const { stdout } = await promisify(execFile)("plutil", ["-extract", key, "raw", "-o", "-", plist], { timeout: 10_000 });
+      return stdout.trim();
     } catch {
       return undefined;
     }
-  } else {
-    id = /<key>\s*CFBundleIdentifier\s*<\/key>\s*<string>\s*([^<]+?)\s*<\/string>/.exec(data.toString("utf8"))?.[1];
   }
+  return new RegExp(`<key>\\s*${key}\\s*</key>\\s*<string>\\s*([^<]+?)\\s*</string>`).exec(data.toString("utf8"))?.[1];
+}
+
+/** The bundle id of a simulator .app, read from its Info.plist. Undefined when it cannot be read. */
+export async function bundleIdOf(appPath: string): Promise<string | undefined> {
+  const id = await plistString(appPath, "CFBundleIdentifier");
   return id !== undefined && APP_ID.test(id) ? id : undefined;
+}
+
+/** The lowest iOS version a simulator .app runs on (`MinimumOSVersion` in its Info.plist), such as 17.0. Undefined when it cannot be read. */
+export async function minimumOsVersionOf(appPath: string): Promise<string | undefined> {
+  const version = await plistString(appPath, "MinimumOSVersion");
+  return version !== undefined && /^\d+(\.\d+)*$/.test(version) ? version : undefined;
 }
 
 const MAX_DIFF_LINES = 30;

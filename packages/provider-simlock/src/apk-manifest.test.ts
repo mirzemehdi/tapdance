@@ -14,10 +14,11 @@ import { SimlockProvider } from "./provider.js";
 /**
  * A compiled AndroidManifest.xml as aapt2 writes it (Android's binary XML): a UTF-16 string pool, the
  * resource-id map and a <manifest> start element. `strip` blanks the version attribute names, as some
- * shrinkers do, so only the resource-id map names them.
+ * shrinkers do, so only the resource-id map names them. `minSdk` adds an <application> and then a
+ * <uses-sdk> start element with that minSdkVersion.
  */
-function binaryManifest(opts: { appId: string; versionCode?: number; versionName?: string; strip?: boolean; utf8?: boolean }): Buffer {
-  const strings = [opts.strip ? "" : "versionCode", opts.strip ? "" : "versionName", "package", "manifest", opts.appId, opts.versionName ?? "1.0"];
+function binaryManifest(opts: { appId: string; versionCode?: number; versionName?: string; strip?: boolean; utf8?: boolean; minSdk?: number | string }): Buffer {
+  const strings = [opts.strip ? "" : "versionCode", opts.strip ? "" : "versionName", "package", "manifest", opts.appId, opts.versionName ?? "1.0", "minSdkVersion", "uses-sdk", "application", String(opts.minSdk ?? "")];
   const encoded = strings.map((s) => {
     if (opts.utf8) {
       const bytes = Buffer.from(s, "utf8");
@@ -72,7 +73,15 @@ function binaryManifest(opts: { appId: string; versionCode?: number; versionName
   element.writeUInt16LE(20, 24);
   element.writeUInt16LE(20, 26);
   element.writeUInt16LE(attrs.length, 28);
-  const body = Buffer.concat([pool, resMap, element, ...attrs]);
+  const child = (name: number, childAttrs: Buffer[]) => {
+    const e = Buffer.from(element);
+    e.writeUInt32LE(36 + childAttrs.length * 20, 4);
+    e.writeUInt32LE(name, 20);
+    e.writeUInt16LE(childAttrs.length, 28);
+    return Buffer.concat([e, ...childAttrs]);
+  };
+  const usesSdk = opts.minSdk === undefined ? [] : [child(8, []), child(7, [typeof opts.minSdk === "number" ? attr(6, 0xffffffff, 0x10, opts.minSdk) : attr(6, 9, 0x03, 9)])];
+  const body = Buffer.concat([pool, resMap, element, ...attrs, ...usesSdk]);
   const header = Buffer.alloc(8);
   header.writeUInt16LE(0x0003, 0);
   header.writeUInt16LE(8, 2);
@@ -125,6 +134,23 @@ describe("reading an APK's package without Android tools (#89)", () => {
     expect(parseBinaryManifest(binaryManifest({ appId: "com.example.app", versionCode: 42, utf8: true }))).toMatchObject({ appId: "com.example.app", versionCode: 42 });
     // Attribute names stripped by a shrinker: the resource-id map still names versionCode.
     expect(parseBinaryManifest(binaryManifest({ appId: "com.example.app", versionCode: 7, strip: true }))).toMatchObject({ appId: "com.example.app", versionCode: 7 });
+  });
+
+  it("reads minSdkVersion from <uses-sdk>, after other elements; a codename or no <uses-sdk> leaves it out", async () => {
+    expect(parseBinaryManifest(binaryManifest({ appId: "com.example.app", versionCode: 7, minSdk: 24 }))).toEqual({ appId: "com.example.app", versionCode: 7, versionName: "1.0", minSdkVersion: 24 });
+    expect(parseBinaryManifest(binaryManifest({ appId: "com.example.app", minSdk: "26", utf8: true }))).toMatchObject({ appId: "com.example.app", minSdkVersion: 26 });
+    expect(parseBinaryManifest(binaryManifest({ appId: "com.example.app", minSdk: "Baklava" }))).toEqual({ appId: "com.example.app", versionCode: 1, versionName: "1.0" });
+    // A manifest cut off inside <uses-sdk> still names the app.
+    const cut = binaryManifest({ appId: "com.example.app", minSdk: 24 });
+    expect(parseBinaryManifest(cut.subarray(0, cut.length - 4))).toEqual({ appId: "com.example.app", versionCode: 1, versionName: "1.0" });
+    // `aapt2 link` (build-tools 36.0.0, android-36) of a manifest with package com.example.minsdk, a
+    // <uses-permission>, then <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"> and an <application>.
+    const real =
+      "UEsDBAAAAAAIAAAAIQBserENBAIAAFQFAAATAAAAQW5kcm9pZE1hbmlmZXN0LnhtbJWTzW7TQBSFz9g1TaE/aUkRtF2yqJBwgQWqWBaxQEJZQMTeNJREbdIoDhVLHqFLHoIFK56JBU+AkOCbm3EztRIJxjoez5l7j8+9Y6dqqJNJTnvaT6U7mo1J9LwOdsAheA3OwCX4Dn6CXyBxUgu0QQ9cgh/gN1hPpCNwAb6AryBDpdA7vTe1JQ1ZDVhJa8x91m/U1anewo1VwpzDSbd0cY15zr1refWd9pVik2oKdj6wmizQ3dQxTwONYM7Ymx917x+iKkezijI9Vq4n4JHvFKunzMvsD4kcE99nlnZrTM57vLLvR3mln+sltXX0grNoc+9Y7QWxIzz1cVhQZeV4KzjOUfpkjkbmPA9dLq0C6YF6ZE3YfaYDrpK8HnEDckqi686mqgf23lPmMbGlra/X1DCFIasTi5hY5SO4Y/IKOxPprrnyvk/I9BUf6aP1uLugu/+TM/sSNogozcfDub31fmcRVW8cnfPjs2to39bOpWA1cW4X7IERGGfOlUCuiTt/0tIfxs3wDyXw3yLejw2eW1zL0b+Whv0Gn24auCXzZkgbgbsRxd0PnNdZCXErYb9pf9WUWwvcZi3XP29FXDP4PYz8+HE7+HWRX2df4FTfz2mov57n9V6FWiq+FfSSSC+JfOwELqv5rd5R16o8ZxG/OsezH9vB83akV89La2dZnZlbcMZ/AVBLAwQAAAAAAAAAACEAC1A2EygAAAAoAAAADgADAHJlc291cmNlcy5hcnNjAAAAAgAMACgAAAAAAAAAAQAcABwAAAAAAAAAAAAAAAABAAAcAAAAAAAAAFBLAQIAAAAAAAAIAAAAIQBserENBAIAAFQFAAATAAAAAAAAAAAAAAAAAAAAAABBbmRyb2lkTWFuaWZlc3QueG1sUEsBAgAAAAAAAAAAAAAhAAtQNhMoAAAAKAAAAA4AAAAAAAAAAAAAAAAANQIAAHJlc291cmNlcy5hcnNjUEsFBgAAAAACAAIAfQAAAIwCAAAAAA==";
+    const dir = await mkdtemp(join(tmpdir(), "td-apk-"));
+    const apk = join(dir, "minsdk.apk");
+    await writeFile(apk, Buffer.from(real, "base64"));
+    expect(await readApkManifest(apk)).toEqual({ appId: "com.example.minsdk", versionCode: 3, versionName: "1.2.0", minSdkVersion: 26 });
   });
 
   it("answers undefined, never throws, for anything else", () => {

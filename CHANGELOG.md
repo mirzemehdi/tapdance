@@ -98,6 +98,47 @@ file means the code exists, not that it has been tested on every platform.
   device: the refusal on a device that has no such setting, the MCP tool with this variant, and
   `high-contrast` in one matrix with `landscape` or a language variant
   ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
+- Screen matrix: three more variants by name that run on a device of their own, each light at the
+  default text size (`tapdance matrix --variants`, SDK `variants`, MCP `variants`): `small-screen`
+  (a small phone), `tablet` (a tablet) and `oldest-os` (the scenario's model on the oldest OS
+  version the host offers that the app runs on). Each is a lease of its own: they run after the
+  other variants, once the scenario's device is put back and released, one after another; each
+  leases its device, runs, puts its text size and appearance back and releases it. The device is
+  chosen by name from the models and OS versions the host lists, with no flag. Android: `Small
+  Phone`, else `Nexus S`, else `Nexus One`; `Pixel Tablet`, else `Medium Tablet`, else another model
+  whose name says `Tablet`, else `Nexus 10`, `Nexus 9`, `Pixel C`. iOS: an `iPhone SE`, else an
+  iPhone `mini`; an iPad that is no `iPad mini`, else an `iPad mini`. `oldest-os` reads the lowest
+  version the app runs on from the build file the scenario installs (an `.apk`'s `minSdkVersion`, a
+  simulator `.app`'s `MinimumOSVersion`), and takes the lowest the host offers when there is none
+  to read. Refused before a device is leased: a host with no such model or version (the error
+  names what it offers), a choice that is the scenario's own device, `--keep-lease`, a device the
+  session already holds, a scenario with no `device` block, and a list with no variant on the
+  scenario's device. A variant whose device cannot be leased is a failed variant with `error`, and
+  the next one still runs; a matrix that stopped early runs none of them. A model the host says
+  cannot start the scenario's `os_version` is passed over, the scenario's model is found whatever
+  its letter case, and the refusal of a host that lists nothing carries what the host says of
+  itself. `matrix.json` has
+  `ownDevice`, `device` (`model`, `osVersion`, `leased`, `released`) and `restored` on these
+  variants; `matrix.html` names the device under each of their pictures, and `matrix.png` gives
+  each a row of its own. Screens of different devices are shown side by side and are not compared:
+  the "may be clipped" rule that compares two text sizes never takes these variants. With none of
+  the three named, the matrix makes the same calls as before. Also: `tapdance devices --json` has
+  `modelOsVersions` on a catalog entry when the host says which OS versions each model can start
+  (MCP `list_devices` leaves it out). Unit-tested with fake providers, and run from the command
+  line on one Mac's local worker with the demo apps
+  ([evidence](docs/testing/evidence/2026-12-27-matrix-variants-other-device.md)): on Android
+  `small-screen` passed on Small Phone and `tablet` on Pixel Tablet beside Pixel 8, and `oldest-os`
+  on Pixel 6 with API 31 beside API 34; on iOS `small-screen` passed on iPhone SE (3rd generation)
+  and `oldest-os` on iPhone 16 with iOS 18.5 beside iOS 26.5, and `tablet` failed on an iPad, where
+  the iPhone-only demo app runs in a window and its `type_text` step found no focused text input.
+  Each lease of another device took about 60 to 100 s more than a variant on the kept device. Not
+  run on a device: the MCP tool with these variants, a host with no fitting model, a device that
+  cannot be leased, Tapdance Cloud, and what came after these runs: a model passed over for the
+  scenario's `os_version`, a model name in another letter case and the note of a host that lists
+  nothing
+  ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
+- Screen matrix: a matrix that stopped early names the variants it did not run, in `notRun` of
+  `matrix.json`, on the command line ("not run: …") and on the page. Unit-tested.
 - SDK: the `app-locale` device operation with no `locale` clears an app's own language on Android,
   so the app follows the device's language again. Through a worker guard that is one more exact
   command (`adb shell cmd locale set-app-locales <package>`). Unit-tested; the clear ran on an

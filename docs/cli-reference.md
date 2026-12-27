@@ -697,6 +697,21 @@ refused before a setting is changed. The setting changes what the system and the
 it draw: an app that ignores it shows the same screen. On a device that already has high contrast
 on, the other variants run with it on too, so their pictures do not differ from the
 `high-contrast` one.
+`small-screen`, `tablet` and `oldest-os` each run on a device of their own, light at the default
+text size: a small phone, a tablet, and the scenario's model on the oldest OS version the host
+offers that the app runs on (read from the `.apk` or simulator `.app` the scenario installs, when
+it can be). All three ran on Android emulators and iOS simulators of one Mac's worker with the demo
+apps ([evidence](testing/evidence/2026-12-27-matrix-variants-other-device.md)); `tablet` failed on
+the iPad, where the iPhone-only demo app runs in a window and its `type_text` step found no focused
+text input. The device is
+chosen by name from the models and OS versions the host lists (`tapdance devices`), by fixed rules
+([a screen matrix](scenarios.md#a-screen-matrix) has them), so a host with no such model refuses
+the matrix before a device is leased. So do `--keep-lease`, a device the session already holds, a
+scenario with no `device` block and a list with no variant on the scenario's device. These variants
+run after the others, each on one more lease, one after another (about 60 to 100 s more per
+device on that Mac), and a device that cannot be leased is a failed variant with the reason on its
+line. A matrix that stopped early names the variants it did not run. Screens of different devices are shown side
+by side and are not compared.
 It prints one line per variant (its verdict and the path of its `proof.html`), the texts that may be
 clipped, the error when the matrix stopped early, then PASS, FAIL or UNSURE, what appearance and
 text size were put back to, and the paths of `matrix.html` and `matrix.png`. The matrix folder
@@ -2628,8 +2643,8 @@ Options:
   --variants <names>  the variants to run, separated by commas, in the order
                       given; the names: light-default, light-largest,
                       dark-default, dark-largest, landscape, reduced-motion,
-                      right-to-left, long-words, high-contrast (default: the
-                      first 4)
+                      right-to-left, long-words, high-contrast, small-screen,
+                      tablet, oldest-os (default: the first 4)
   -h, --help          display help for command
 
 Writes matrix.png (the last screens), matrix.html (the same as a page, with each run's verdict
@@ -2649,6 +2664,15 @@ high-contrast is light at the default text size with the device's high-contrast 
 high contrast text on Android, Increase Contrast on the iOS simulator. When it is named, the
 other variants run with the setting the device had, and it is put back at the end. It changes
 what the system and the apps that honour it draw: an app that ignores it shows the same screen.
+small-screen, tablet and oldest-os each run on a device of their own, light at the default text
+size: a small phone, a tablet, and the scenario's model on the oldest OS version the host offers
+that the app runs on (read from the .apk or simulator .app the scenario installs, when it can be).
+The device is chosen by name from the models and OS versions the host lists (tapdance devices); a
+host with no such model is refused before a device is leased, and so are --keep-lease, a device
+the session already holds, a scenario with no device block and a list with no variant on the
+scenario's device. They run after the other variants, each on one more lease, one after another;
+one whose device cannot be leased is a failed variant. Screens of different devices are shown
+side by side and are not compared.
 The scenario format: tapdance run --help
 ```
 

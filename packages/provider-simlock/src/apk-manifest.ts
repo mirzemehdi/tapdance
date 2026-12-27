@@ -13,12 +13,15 @@ export interface ApkManifest {
   appId: string;
   versionCode?: number;
   versionName?: string;
+  /** The lowest API level the app runs on, from <uses-sdk>; absent when the manifest names none or names a codename. */
+  minSdkVersion?: number;
 }
 
 const MAX_MANIFEST_BYTES = 4 * 1024 * 1024;
 /** android:versionCode and android:versionName, for manifests whose attribute names were stripped. */
 const VERSION_CODE_ID = 0x0101021b;
 const VERSION_NAME_ID = 0x0101021c;
+const MIN_SDK_VERSION_ID = 0x0101020c;
 const APP_ID = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
 
 /** The compiled AndroidManifest.xml of an APK, or undefined when the file has none this can read. */
@@ -121,30 +124,37 @@ export function parseManifestDeclarations(buf: Buffer): ApkDeclarations | undefi
   return manifest ? {} : undefined;
 }
 
-/** The <manifest> element's package, versionCode and versionName from Android's binary XML. */
+/** The <manifest> element's package, versionCode and versionName, and <uses-sdk>'s minSdkVersion, from Android's binary XML. */
 export function parseBinaryManifest(buf: Buffer): ApkManifest | undefined {
   if (buf.length < 8 || buf.readUInt16LE(0) !== 0x0003) return undefined;
   let strings: string[] = [];
   let resourceIds: number[] = [];
+  let manifest: ApkManifest | undefined;
   let p = buf.readUInt16LE(2);
   for (let chunks = 0; p + 8 <= buf.length && chunks < 100_000; chunks++) {
     const type = buf.readUInt16LE(p);
     const headerSize = buf.readUInt16LE(p + 2);
     const size = buf.readUInt32LE(p + 4);
-    if (size < 8 || p + size > buf.length) return undefined;
+    if (size < 8 || p + size > buf.length) return manifest;
     if (type === 0x0001) strings = readStringPool(buf, p, headerSize, size);
     else if (type === 0x0180) resourceIds = Array.from({ length: Math.floor((size - headerSize) / 4) }, (_, i) => buf.readUInt32LE(p + headerSize + i * 4));
     else if (type === 0x0102) {
-      // RES_XML_START_ELEMENT: the first one is <manifest>.
+      // RES_XML_START_ELEMENT: the first one is <manifest>; <uses-sdk> is read after it, the others are passed over.
       const ext = p + headerSize;
-      if (ext + 20 > p + size) return undefined;
-      if (strings[buf.readUInt32LE(ext + 4)] !== "manifest") return undefined;
+      if (ext + 20 > p + size) return manifest;
+      const element = strings[buf.readUInt32LE(ext + 4)];
+      if (!manifest && element !== "manifest") return undefined;
+      if (manifest && element !== "uses-sdk") {
+        p += size;
+        continue;
+      }
       const attrStart = buf.readUInt16LE(ext + 8);
       const attrSize = buf.readUInt16LE(ext + 10);
       const attrCount = buf.readUInt16LE(ext + 12);
       let appId: string | undefined;
       let versionCode: number | undefined;
       let versionName: string | undefined;
+      let minSdkVersion: number | undefined;
       for (let i = 0; i < attrCount; i++) {
         const a = ext + attrStart + i * attrSize;
         if (a + 20 > p + size) break;
@@ -160,13 +170,18 @@ export function parseBinaryManifest(buf: Buffer): ApkManifest | undefined {
           if (dataType === 0x10 || dataType === 0x11) versionCode = value;
           else if (text && /^\d+$/.test(text)) versionCode = Number(text);
         } else if (name === "versionName" || resId === VERSION_NAME_ID) versionName = text;
+        else if (name === "minSdkVersion" || resId === MIN_SDK_VERSION_ID) {
+          if (dataType === 0x10 || dataType === 0x11) minSdkVersion = value;
+          else if (text && /^\d+$/.test(text)) minSdkVersion = Number(text);
+        }
       }
+      if (manifest) return { ...manifest, ...(minSdkVersion !== undefined ? { minSdkVersion } : {}) };
       if (!appId || !APP_ID.test(appId) || appId.length > 255) return undefined;
-      return { appId, ...(versionCode !== undefined ? { versionCode } : {}), ...(versionName ? { versionName: versionName.slice(0, 100) } : {}) };
+      manifest = { appId, ...(versionCode !== undefined ? { versionCode } : {}), ...(versionName ? { versionName: versionName.slice(0, 100) } : {}) };
     }
     p += size;
   }
-  return undefined;
+  return manifest;
 }
 
 function readStringPool(buf: Buffer, chunk: number, headerSize: number, size: number): string[] {

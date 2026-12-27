@@ -298,7 +298,17 @@ and each checkpoint's screenshot. Notes for the agent:
   setting. On a device that already has high contrast on, the other variants run with it on too,
   so their pictures do not differ from the `high-contrast` one. It ran on an Android emulator and
   an iOS simulator with the demo apps
-  ([evidence](testing/evidence/2026-12-27-matrix-variant-high-contrast.md)). Its "may be clipped" list is a note to
+  ([evidence](testing/evidence/2026-12-27-matrix-variant-high-contrast.md)).
+  `small-screen`, `tablet`
+  and `oldest-os` run the flow on another device each (a small phone, a tablet, the oldest OS
+  version the host offers that the app runs on), chosen by name from the host's list of models and OS versions:
+  release the session's device first, name at least one other variant, and expect one more lease
+  per variant (about 60 to 100 s each on one Mac's worker); a host with no such model refuses
+  them. Their screens stand beside the others and are not compared. They ran from the command line
+  on Android emulators and iOS simulators with the demo apps, not through the MCP tool
+  ([evidence](testing/evidence/2026-12-27-matrix-variants-other-device.md)); `tablet` failed on the
+  iPad, where the iPhone-only demo app runs in a window and typing found no focused text input, so
+  an iPhone-only app may fail there for that reason. Its "may be clipped" list is a note to
   look at and can be wrong. Run with the CLI on an Android 14 emulator
   ([evidence](testing/evidence/2026-12-26-screen-matrix-android.md)) and on an iOS 26.5 simulator
   ([evidence](testing/evidence/2026-12-26-screen-matrix-ios.md)).

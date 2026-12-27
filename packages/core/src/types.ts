@@ -82,6 +82,8 @@ export interface CatalogEntry {
   /** The OS version a lease gets when it names none. */
   defaultOsVersion?: string;
   imageTags?: string[];
+  /** The OS versions each model can boot, when the host says so; a model it does not name can boot any of `osVersions`. */
+  modelOsVersions?: Record<string, string[]>;
 }
 
 export interface CapacitySummary {

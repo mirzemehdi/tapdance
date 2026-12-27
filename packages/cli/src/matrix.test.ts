@@ -16,6 +16,19 @@ class SettingsProvider extends FakeProvider {
   /** The device refuses to clear an app's own language (Android). */
   refuseClear = false;
   private changes = 0;
+  /** What the host offers, and a model it has no room for: its lease is refused. */
+  catalog = [{ platform: "android" as const, models: ["Pixel 8", "Medium Tablet", "Small Phone"], osVersions: ["31", "35"], defaultOsVersion: "35" }];
+  noRoomFor?: string;
+  async inventory() {
+    return { ...(await super.inventory()), catalog: this.catalog };
+  }
+  async lease(...args: Parameters<FakeProvider["lease"]>) {
+    if (args[1].device !== undefined && args[1].device === this.noRoomFor) {
+      const { TapdanceError } = await import("@tapdance/sdk");
+      throw new TapdanceError("NO_CAPACITY", `The host has no room for ${args[1].device}`, { hint: "Try again later.", retryable: false });
+    }
+    return super.lease(...args);
+  }
   async device(_handle: LeaseHandle, operation: DeviceOperation): Promise<DeviceOperationResult> {
     this.calls.push({ method: "device", args: [operation] });
     if (operation.kind === "app-locale" && operation.locale === undefined && this.refuseClear) {
@@ -176,6 +189,71 @@ describe("tapdance matrix (MOCKED provider)", () => {
     await ios.t.close();
   });
 
+  it("--variants with a device of its own names that device on the variant's line; one that cannot be leased prints the reason and exits 12", async () => {
+    const { t, provider, cwd, file } = await setup([{ checkpoint: { name: "home" } }]);
+    provider.noRoomFor = "Small Phone";
+    const out = join(cwd, "matrix");
+    const r = await matrix(t, false, [file, "--out", out, "--variants", "tablet,light-default,small-screen"]);
+    expect(r.stdout).toMatch(/light-default PASS .*light-default\/proof\.html/);
+    expect(r.stdout).toMatch(/tablet PASS on Medium Tablet \(android 35\) .*tablet\/proof\.html/);
+    expect(r.stdout).toContain("small-screen FAIL on Small Phone NO_CAPACITY The host has no room for Small Phone Try again later.");
+    expect(r.stdout).not.toContain(join(out, "small-screen", "proof.html"));
+    expect(r.exitCode).toBe(ERROR_CODES.SCENARIO_FAILED);
+    // The device and the put-back lines stay the scenario's device's.
+    expect(r.stdout).toContain("device: Pixel 8 (android 35)");
+    expect(r.stdout).toContain("text size large (read), appearance light (assumed)");
+    const json = JSON.parse(readFileSync(join(out, "matrix.json"), "utf8")) as { variants: Array<{ name: string; device?: unknown; error?: unknown }> };
+    expect(json.variants.map((v) => [v.name, v.device])).toEqual([
+      ["light-default", undefined],
+      ["tablet", { model: "Medium Tablet", osVersion: "35", leased: true, released: true }],
+      ["small-screen", { model: "Small Phone", leased: false, released: false }],
+    ]);
+    // Both devices that were leased went back.
+    expect(provider.calls.filter((c) => c.method === "release")).toHaveLength(2);
+    expect(provider.active.size).toBe(0);
+    await t.close();
+  });
+
+  it("a matrix that stops on the scenario's device names the variants on another device as not run", async () => {
+    const { t, provider, file } = await setup([{ checkpoint: { name: "home" } }]);
+    // The third change is the second run's first.
+    provider.refuseAt = 3;
+    const r = await matrix(t, false, [file, "--variants", "light-default,dark-default,tablet,small-screen"]);
+    expect(r.exitCode).toBe(ERROR_CODES.SCENARIO_FAILED);
+    expect(r.stdout).toContain("stopped at dark-default: DEVICE_ERROR appearance dark was refused");
+    expect(r.stdout).toContain("not run: tablet, small-screen");
+    expect(provider.calls.filter((c) => c.method === "lease")).toHaveLength(1);
+    await t.close();
+  });
+
+  it("an other device whose settings were not put back, or that was not released, is said on its variant's line", async () => {
+    const { t, provider, file } = await setup([{ checkpoint: { name: "home" } }]);
+    // The seventh change is the tablet's text size put back; the host does not answer the tablet's release, the second of the matrix.
+    provider.refuseAt = 7;
+    const release = provider.release.bind(provider);
+    let releases = 0;
+    provider.release = async (...args) => (++releases === 2 ? { released: false, unreachable: true } : release(...args));
+    const r = await matrix(t, false, [file, "--variants", "light-default,tablet,small-screen"]);
+    expect(r.stdout).toMatch(/tablet PASS on Medium Tablet \(android 35\), not released, its settings not put back .*tablet\/proof\.html/);
+    expect(r.stdout).toMatch(/small-screen FAIL on Small Phone LEASE_ALREADY_HELD This session still holds Medium Tablet, so the device of the variant small-screen was not leased Release it with `tapdance device release` and run the matrix again\./);
+    expect(r.exitCode).toBe(ERROR_CODES.SCENARIO_FAILED);
+    await t.release();
+    await t.close();
+  });
+
+  it("--keep-lease with a variant on a device of its own is a usage error before a device is leased, and the help names the three", async () => {
+    const { t, provider, file } = await setup([{ checkpoint: { name: "home" } }]);
+    await expect(matrix(t, false, [file, "--variants", "light-default,oldest-os", "--keep-lease"])).rejects.toMatchObject({ code: "USAGE", message: expect.stringContaining("oldest-os") });
+    expect(provider.calls).toEqual([]);
+    const { registerMatrixCommand } = await import("./commands-run.js");
+    const program = new Command();
+    registerMatrixCommand(program, () => ({}));
+    let help = "";
+    program.commands[0]!.configureOutput({ writeOut: (text) => (help += text) }).outputHelp();
+    for (const word of ["small-screen", "tablet", "oldest-os", "tapdance devices", "--keep-lease", "one more lease", "not compared"]) expect(help, word).toContain(word);
+    await t.close();
+  });
+
   it("a matrix that stops in a later variant prints where and why, and exits 12", async () => {
     const { t, provider, cwd, file } = await setup([{ checkpoint: { name: "home" } }]);
     // The fifth change is the third run's first.
@@ -186,7 +264,9 @@ describe("tapdance matrix (MOCKED provider)", () => {
     expect(r.stdout).toContain("stopped at dark-default: DEVICE_ERROR appearance dark was refused");
     expect(r.stdout).toContain("fix: Try again.");
     expect(r.stdout).toMatch(/FAIL.* x .*0 failed, 0 unsure, 2 passed/);
-    expect(r.stdout).not.toContain("dark-largest");
+    // The variant after it has no line of its own: it is named as not run.
+    expect(r.stdout).toContain("not run: dark-largest");
+    expect(r.stdout).not.toMatch(/dark-largest (PASS|FAIL|UNSURE)/);
     expect(JSON.parse(readFileSync(join(out, "matrix.json"), "utf8"))).toMatchObject({ status: "fail", error: { variant: "dark-default" } });
     await t.close();
   });
