@@ -597,7 +597,14 @@ emulator ([evidence](testing/evidence/2026-12-27-matrix-variants-android.md)). `
 on an iOS simulator, from the command line and through the MCP tool
 ([evidence](testing/evidence/2026-12-27-matrix-variants-ios-and-locked-apps.md); [STATUS](../STATUS.md)
 Y-27). They are in no release yet. `right-to-left` and `long-words` are unit-tested with a fake
-provider only: neither has run on a device, and what follows about them is what the code does.
+provider, and both ran from the command line on an Android emulator (API 34) and on an iOS
+simulator, with the demo apps
+([evidence](testing/evidence/2026-12-27-matrix-variants-language.md)). The demo apps have no Arabic
+or German texts, so no translated screen has been seen: on Android the app's title bar was
+mirrored under `right-to-left` (the app built with `android:supportsRtl="true"` for the run), and
+on iOS the three screens looked the same. Not run on a device: an app with Arabic or German texts,
+Android 13 (API 33), the refusal below API 33, a scenario that does not install its app, the MCP
+tool with these variants, and a worker guard in front of the worker.
 
 - A name that is no variant, a name given twice, and `reduced-motion` on iOS (the simulator has no
   switch for animations) are refused before a device is leased.
@@ -636,6 +643,10 @@ The two language codes are fixed.
 
 - The scenario needs a `launch_app` step with `relaunch: true`: an app takes a new language when it
   starts.
+- Steps that find an element by its visible text (`tap: { text: Sign in }`, `into_text`, a text to
+  wait for) stop matching once the app shows its Arabic or German texts, and the variant fails.
+  A scenario for these variants needs ids for its targets (`tap: { id: … }`, `into_id`). An app
+  with no Arabic or German texts shows its usual texts, and its scenario runs as it is.
 - On iOS the language is the device's: the `language` device setting, which sets the region to
   match. It is read before the first change, set before each run's first step and put back at the
   end (`restored.language`; `en` is assumed when it cannot be read). The other variants of the
@@ -648,7 +659,9 @@ The two language codes are fixed.
   it is cleared at the end: `restored.language` is `system` and always `assumed`, because what the
   app had before is not read. A language the app was given before the matrix is therefore not kept.
 - Refused before a device is leased (`USAGE`): a scenario with no `launch_app` step that has
-  `relaunch: true`, and on Android a scenario with no `app.id`. Refused before a setting is read or
+  `relaunch: true`, and on Android a scenario with no `app.id`, or one whose `launch_app` step
+  with `relaunch: true` starts another app than `app.id` (the language would go to an app that is
+  not the one shown). Refused before a setting is read or
   changed (`NOT_SUPPORTED`): an Android device whose lease says an API level below 33; a device the
   run leased is released. A lease that does not say its API level is not refused there, and the
   device's own refusal is then the error.

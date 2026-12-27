@@ -43,14 +43,26 @@ file means the code exists, not that it has been tested on every platform.
   install in a scenario that installs its app, and cleared at the end. `matrix.json` has
   `language` on these variants and `restored.language` (on Android `system`). Refused before a
   device is leased: a scenario with no `launch_app` step that has `relaunch: true`, and on Android
-  one with no `app.id`; an Android device below API 33 is refused before a setting is changed. On
+  one with no `app.id` or whose such step starts another app than `app.id`; an Android device below
+  API 33 is refused before a setting is changed. Steps that find an element by its visible text
+  stop matching once the app shows its Arabic or German texts: such a scenario needs ids. On
   iOS an app with no Arabic or German localization keeps its own language and direction; on
   Android an app that supports right-to-left mirrors its layout even with no Arabic texts. The
   "may be clipped" rule that compares two text sizes never takes these variants. Unit-tested with
-  fake providers; not run on a device ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
+  fake providers. Both ran from the command line on an Android emulator (API 34) and on an iOS
+  simulator, with demo apps that have no Arabic or German texts: on Android the app's title bar
+  was mirrored under `right-to-left` (the app built with `android:supportsRtl="true"` for the run),
+  the language set after the install was still there after the relaunch, and the app's own
+  language was cleared after each run; on iOS the device's language was put back and the three
+  screens looked the same ([evidence](docs/testing/evidence/2026-12-27-matrix-variants-language.md)). Not run on a device: an app with Arabic or German
+  texts, Android 13 (API 33), the refusal below API 33, a scenario that does not install its app,
+  the MCP tool with these variants, and a worker guard in front of the worker
+  ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
 - SDK: the `app-locale` device operation with no `locale` clears an app's own language on Android,
   so the app follows the device's language again. Through a worker guard that is one more exact
-  command (`adb shell cmd locale set-app-locales <package>`). Unit-tested; not run on a device.
+  command (`adb shell cmd locale set-app-locales <package>`). Unit-tested; the clear ran on an
+  Android emulator (API 34), where the list of the app's own languages was empty afterwards
+  ([evidence](docs/testing/evidence/2026-12-27-matrix-variants-language.md)); the guard's rule did not run on a real worker guard.
 - SDK: `runScenario` option `afterStep`, called after each step that passed, with the step; what it
   throws fails that step.
 - `tapdance device setting high-contrast <on|off>` (MCP `set_device_setting`, name `high-contrast`):
