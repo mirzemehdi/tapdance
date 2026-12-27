@@ -296,9 +296,10 @@ Machine ios is ready and connected.
   endpoint: https://tapdance-ios.tail1234.ts.net:4720
 ```
 
-On a 16 GB Mac mini (M2-M and up) Tapdance keeps one iPhone booted as a spare, so the next one starts in
-seconds. The 8 GB M1-M has room for one iPhone at a time: there it keeps no spare, and each new iPhone
-takes one to two minutes to start. `--type` and `--zone` pick an offer yourself.
+Tapdance keeps no iPhone booted as a spare by default, so each new iPhone takes one to two minutes to
+start. On a 16 GB Mac mini (M2-M and up) `tapdance host warm android=0,ios=1`, run on the Mac, keeps one
+booted, so the next one starts in seconds. The 8 GB M1-M has room for one iPhone at a time. `--type` and
+`--zone` pick an offer yourself.
 
 ## 4. Create the Android machine
 

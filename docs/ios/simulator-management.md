@@ -83,8 +83,10 @@ A first lease on a fresh host has to create and boot a simulator. On the test Ma
 ([evidence](../testing/evidence/2026-11-01-local-ios.md)).
 
 Simlock's warm pool keeps idle simulators booted, wiped and unleased (**warm spares**) so leases are
-fast. It is on by default and learns from recent leases: it keeps as many of each kind (model, OS,
-mode) booted as were leased at once at the busiest moment of the last 24 hours.
+fast. Simlock 0.12.0 ships it off and calls it deprecated (0.6.0 had it on), so no spare is kept unless
+`tapdance host warm` or `host up --warm` sets a count. When on, it learns from recent leases: it keeps
+as many of each kind (model, OS, mode) booted as were leased at once at the busiest moment of the last
+24 hours.
 
 A warm spare holds memory. On a small Mac, turn the spares off on the host:
 
@@ -93,10 +95,10 @@ tapdance host warm ios=0
 ```
 
 `tapdance host warm` with no counts shows the setting and the spares; `tapdance host warm default`
-gives Simlock its learned default back. On an 8 GB rented Mac mini, a leased simulator plus a warm
+gives Simlock its default back: no warm spare. On an 8 GB rented Mac mini, a leased simulator plus a warm
 spare did not fit: swap grew, `simctl` calls slowed past 30 s and leases failed. With no spare,
 everything passed, but every lease was a cold boot (about 77-143 s)
-([evidence](../testing/evidence/2026-11-06-rented-mac-ios.md)). On a 16 GB Mac, keep the default. On a
+([evidence](../testing/evidence/2026-11-06-rented-mac-ios.md)). A 16 GB Mac has room for a spare. On a
 laptop, a spare also costs battery.
 
 You can also name kinds to keep ready in the host's `~/.simlock/config.json`:

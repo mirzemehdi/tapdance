@@ -132,7 +132,8 @@ tapdance device lease --platform android --image-tag google_apis_playstore
 With `--image-tag`, `devices install` runs the SDK's `sdkmanager` instead of Simlock's installer (it may
 ask you to accept a licence). An agent with a mixed test plan should lease `google_apis` for everything
 else and switch to a Play lease only for the purchase steps: release, then lease again with the tag.
-Simlock keeps one warm spare of each kind it has served, so a Play lease also leaves a Play spare booted;
+Where `tapdance host warm` or `host up --warm` set a count (Simlock 0.12.0 keeps no warm spare by
+default), Simlock keeps spares of the kinds it has served, so a Play lease also leaves a Play spare booted;
 on the host, `tapdance host warm android=0` turns spares off (it restarts the worker only when nothing
 is leased).
 

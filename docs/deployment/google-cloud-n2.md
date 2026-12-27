@@ -396,9 +396,10 @@ tapdance device release
 Add the MCP server that `connect` printed to your agent ([connect your agent](../agents.md)). The agent
 then uses the same tools as anywhere else (`lease_device`, `install_app`, `take_screenshot`, …).
 
-The VM serves one emulator at a time. After the first lease, Simlock keeps that emulator booted as a
-[warm spare](../glossary.md) so the next lease is fast; `tapdance host warm android=0,ios=0` on the VM
-turns that off. Other Android versions: `tapdance devices install android 35` on the VM.
+The VM serves one emulator at a time. Simlock 0.12.0 keeps no [warm spare](../glossary.md) by default,
+so each lease boots its emulator; `tapdance host warm android=1,ios=0` on the VM keeps one booted so the
+next lease is fast, and `tapdance host warm android=0,ios=0` turns that off. Other Android versions:
+`tapdance devices install android 35` on the VM.
 
 ### A busy guest after a boot or release
 
