@@ -33,8 +33,10 @@ class FakeMatrixProvider extends FakeProvider {
   orientation = "portrait";
   /** The emulator's animator scale, as its shell prints it. */
   animatorScale = "1.0";
-  /** An app locked to portrait: the screen keeps its shape whatever the orientation is set to. */
+  /** An app locked to portrait: the turn to landscape is refused, as the provider refuses it, and the screen keeps its shape. */
   lockedToPortrait = false;
+  /** Android drops a landscape lock when the Home Screen shows, as it does while an app is started again. */
+  homeDropsLandscape = false;
   /** A read of a setting fails, as when the backend cannot answer. */
   unreadable = false;
   /** The setting change with this number fails (1 is the first change of the matrix; each run makes two). */
@@ -57,11 +59,18 @@ class FakeMatrixProvider extends FakeProvider {
       return { ok: true, message: `Text size is ${this.textSize}`, data: { result: { setting: "text-size", category: this.textSize, platformValue: "1.0" } } };
     }
     if (++this.changes === this.refuseAt) throw new TapdanceError("DEVICE_ERROR", `${name} ${value} was refused`);
+    if (name === "orientation" && value === "landscape" && this.lockedToPortrait) {
+      throw new TapdanceError("DEVICE_ERROR", "The screen did not turn to landscape-left: dev.tapdance.demo stays portrait", { details: { reason: "app-keeps-orientation" } });
+    }
     if (name === "appearance") this.appearance = value;
     if (name === "text-size") this.textSize = value;
     if (name === "orientation") this.orientation = value;
     if (name === "animations") this.animatorScale = value === "off" ? "0.0" : "1.0";
     return { ok: true, message: `${name} → ${value}` };
+  }
+  async launchApp(...args: Parameters<FakeProvider["launchApp"]>) {
+    if (this.homeDropsLandscape) this.orientation = "portrait";
+    return super.launchApp(...args);
   }
   async inspect(handle: LeaseHandle) {
     const screen = this.screenFor(this.textSize, this.appearance);
@@ -112,6 +121,24 @@ describe("runScenario's beforeSteps hook (FakeProvider)", () => {
     await runScenario(t, SCENARIO, { beforeSteps });
     expect(seen).toEqual([{ leased: true, held: true, steps: 0 }, { leased: false, held: true, steps: 1 }]);
     await t.release();
+  });
+});
+
+describe("runScenario's afterStep hook (FakeProvider)", () => {
+  it("is called after each step that passed, with the step; what it throws fails that step and the rest is skipped", async () => {
+    const { t } = await setup();
+    const seen: string[] = [];
+    const ok = await runScenario(t, SCENARIO, { keepLease: true, afterStep: async (step) => void seen.push(step.action) });
+    expect(ok.status).toBe("pass");
+    expect(seen).toEqual(["launch_app", "tap", "checkpoint"]);
+
+    const failed = await runScenario(t, SCENARIO, {
+      afterStep: async (step) => {
+        if (step.action === "launch_app") throw new TapdanceError("DEVICE_ERROR", "refused after the launch");
+      },
+    });
+    expect(failed.steps.map((s) => s.status)).toEqual(["fail", "skipped", "skipped"]);
+    expect(failed.steps[0]?.error).toMatchObject({ code: "DEVICE_ERROR", message: "refused after the launch" });
   });
 });
 
@@ -358,7 +385,7 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     expect(trace(provider)).toEqual([
       "text-size=?", "orientation=?",
       "appearance=light", "text-size=large", "orientation=portrait", "animations=on", "launch",
-      "appearance=light", "text-size=large", "orientation=landscape", "animations=on", "launch",
+      "appearance=light", "text-size=large", "animations=on", "launch", "orientation=landscape",
       "appearance=light", "text-size=large", "orientation=portrait", "animations=off", "launch",
       "text-size=large", "appearance=light", "orientation=portrait", "animations=on",
     ]);
@@ -404,7 +431,7 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
   });
 
   it("puts orientation and animations back when a named variant cannot start, in a later run and in the first, and not on another device", async () => {
-    // Each run makes four changes here; the seventh is the second run's turn to landscape.
+    // The seventh change is one the second run makes before its first step.
     const later = await setup();
     later.provider.refuseAt = 7;
     const m = await runMatrix(later.t, SCENARIO, { variants: ["reduced-motion", "landscape", "light-default"] });
@@ -413,7 +440,7 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     expect(m.restored).toMatchObject({ orientation: { value: "portrait", source: "read", done: true }, animations: { value: "on", source: "read", done: true } });
     expect([later.provider.orientation, later.provider.animatorScale]).toEqual(["portrait", "1.0"]);
 
-    // The first run's turn to landscape is refused: the command fails, and what was changed before it is put back.
+    // A change before the first run's first step is refused: the command fails, and what was changed before it is put back.
     const first = await setup();
     first.provider.refuseAt = 3;
     await expect(runMatrix(first.t, SCENARIO, { variants: ["landscape", "reduced-motion"] })).rejects.toMatchObject({ code: "DEVICE_ERROR" });
@@ -453,11 +480,34 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     await held.t.release();
   });
 
-  it("notes a landscape variant whose last screen stayed portrait, on the variant and on the page; the note does not change the status", async () => {
+  it("turns to landscape after the app is started, so a lock that Android drops at the Home Screen does not cost the variant its shape", async () => {
+    const { t, provider } = await setup();
+    provider.homeDropsLandscape = true;
+    const m = await runMatrix(t, SCENARIO, { variants: ["light-default", "landscape"] });
+    expect(m.variants.map((v) => v.note)).toEqual([undefined, undefined]);
+    expect(trace(provider).slice(2, 9)).toEqual(["appearance=light", "text-size=large", "orientation=portrait", "launch", "appearance=light", "text-size=large", "launch"]);
+    expect(trace(provider)[9]).toBe("orientation=landscape");
+
+    // A scenario with no launch_app step is turned before its first step.
+    const open = await setup();
+    await runMatrix(open.t, validateScenario({ ...SCENARIO, steps: [{ tap: { text: "Sign in" } }] }), { variants: ["landscape"] });
+    expect(trace(open.provider).slice(2, 5)).toEqual(["appearance=light", "text-size=large", "orientation=landscape"]);
+
+    // A variant that runs with the landscape the device had is turned after the launch too.
+    const had = await setup();
+    had.provider.orientation = "landscape";
+    had.provider.homeDropsLandscape = true;
+    await runMatrix(had.t, SCENARIO, { variants: ["reduced-motion", "landscape"] });
+    expect(trace(had.provider).slice(2, 7)).toEqual(["appearance=light", "text-size=large", "animations=off", "launch", "orientation=landscape"]);
+    expect(had.provider.orientation).toBe("landscape");
+  });
+
+  it("notes a landscape variant whose app is locked to portrait, on the variant and on the page; the refused turn does not stop the matrix or change the status", async () => {
     const { t, provider, cwd } = await setup();
     provider.lockedToPortrait = true;
     const m = await runMatrix(t, SCENARIO, { artifactsDir: join(cwd, "matrix"), variants: ["light-default", "landscape"] });
     expect(m.status).toBe("pass");
+    expect(m.error).toBeUndefined();
     expect(m.variants.map((v) => v.note)).toEqual([undefined, "The last screen is portrait: the app did not turn."]);
     expect(readFileSync(m.pagePath, "utf8")).toContain("The last screen is portrait: the app did not turn.");
   });

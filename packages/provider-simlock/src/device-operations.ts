@@ -290,6 +290,7 @@ async function setting(ctx: DeviceOperationContext, handle: LeaseHandle, change:
         if (front) {
           throw new TapdanceError("DEVICE_ERROR", `The screen did not turn to ${value}: ${front} stays ${wanted === "landscape" ? "portrait" : "landscape"}`, {
             hint: "That app is probably locked to one orientation (its manifest's screenOrientation). Rotate while an app that supports both is in front.",
+            details: { reason: "app-keeps-orientation" },
           });
         }
       }

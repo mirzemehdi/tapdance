@@ -339,6 +339,8 @@ export interface RunScenarioOptions {
   };
   /** Called once the session holds the device (`leased`: this run leased it) and before the first step; what it throws stops the run there, and a device this run leased stays leased. */
   beforeSteps?: (info: { leased: boolean }) => Promise<void>;
+  /** Called after each step that passed, with the step; what it throws fails that step. */
+  afterStep?: (step: ScenarioStep) => Promise<void>;
 }
 
 const WAITING: ReadonlySet<StepAction> = new Set(["wait_for", "expect_visible", "expect_not_visible", "sleep"]);
@@ -714,6 +716,7 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
       const offset = ctx.recording && ctx.recordingStartedAt !== undefined ? { recordingOffsetMs: Math.max(0, stepStarted - ctx.recordingStartedAt) } : {};
       try {
         const evidence = await withTimeout(runStep(ctx, step, index, name), step);
+        await options.afterStep?.(step);
         const checkpoint = ctx.checkpoints.get(index);
         report = { index, name, action: step.action, status: "pass", durationMs: Date.now() - stepStarted, ...(evidence ? { evidence } : {}), ...(checkpoint ? { checkpoint } : {}), ...offset };
       } catch (error) {
