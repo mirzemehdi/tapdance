@@ -923,7 +923,9 @@ describe("iOS gaps (#48-#50)", () => {
     const androidOn = on("android", "", "on");
     expect(await androidOn.result).toMatchObject({ ok: true, message: "high-contrast → on (Android's high contrast text)" });
     expect(androidOn.sent).toEqual([{ tool: "adb", args: ["shell", "settings", "put", "secure", "high_text_contrast_enabled", "1"] }]);
-    expect(on("android", "", "off").sent).toEqual([{ tool: "adb", args: ["shell", "settings", "put", "secure", "high_text_contrast_enabled", "0"] }]);
+    const androidOff = on("android", "", "off");
+    await androidOff.result;
+    expect(androidOff.sent).toEqual([{ tool: "adb", args: ["shell", "settings", "put", "secure", "high_text_contrast_enabled", "0"] }]);
     const androidRead = on("android", "1\n");
     expect(await androidRead.result).toMatchObject({ ok: true, message: "High contrast text is on", data: { highContrast: "on" } });
     expect(androidRead.sent).toEqual([{ tool: "adb", args: ["shell", "settings", "get", "secure", "high_text_contrast_enabled"] }]);
@@ -932,7 +934,9 @@ describe("iOS gaps (#48-#50)", () => {
     const iosOn = on("ios", "", "on");
     expect(await iosOn.result).toMatchObject({ ok: true, message: "high-contrast → on (the simulator's Increase Contrast)" });
     expect(iosOn.sent).toEqual([{ tool: "simctl", args: ["ui", "increase_contrast", "enabled"] }]);
-    expect(on("ios", "", "off").sent).toEqual([{ tool: "simctl", args: ["ui", "increase_contrast", "disabled"] }]);
+    const iosOff = on("ios", "", "off");
+    await iosOff.result;
+    expect(iosOff.sent).toEqual([{ tool: "simctl", args: ["ui", "increase_contrast", "disabled"] }]);
     const iosRead = on("ios", "enabled\n");
     expect(await iosRead.result).toMatchObject({ ok: true, message: "Increase Contrast is on", data: { highContrast: "on" } });
     expect(iosRead.sent).toEqual([{ tool: "simctl", args: ["ui", "increase_contrast"] }]);

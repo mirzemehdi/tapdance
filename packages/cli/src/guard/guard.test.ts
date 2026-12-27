@@ -726,6 +726,10 @@ describe("worker guard: hardening", () => {
       { tool: "adb", args: ["shell", "settings", "put", "secure", "high_text_contrast_enabled", "1; reboot"] },
       { tool: "adb", args: ["shell", "settings", "put", "secure", "high_text_contrast_enabled", "2"] },
       { tool: "adb", args: ["shell", "settings", "put", "secure", "accessibility_enabled", "1"] },
+      { tool: "adb", args: ["shell", "settings", "put", "secure", "high_text_contrast_enabled", "1", "x"] },
+      { tool: "adb", args: ["shell", "settings", "put", "secure", "high_text_contrast_enabled"] },
+      { tool: "adb", args: ["shell", "settings", "put", "global", "high_text_contrast_enabled", "1"] },
+      { tool: "adb", args: ["shell", "settings", "get", "secure", "high_text_contrast_enabled", "x"] },
       { tool: "adb", args: ["shell", "settings", "put", "secure", "high_text_contrast_enabled", "1"], stdin: "x" },
       { tool: "adb", args: ["shell", "settings", "get", "secure", "high_text_contrast_enabled"], stdin: "x" },
       { tool: "simctl", args: ["ui", "increase_contrast", "enabled; rm"] },
@@ -785,6 +789,10 @@ describe("worker guard: hardening", () => {
       expect(execOf(change, noInspection).ok, change.args.join(" ")).toBe(true);
       expect(execOf(change, noSettings).ok, change.args.join(" ")).toBe(false);
     }
+    // A physical lease gets the same answers as an emulator's: the rules do not ask what the device is.
+    expect(execOf(dc.android.highTextContrast(), defaults, { physical: true }).ok).toBe(true);
+    expect(execOf(dc.android.setHighTextContrast(true), defaults, { physical: true }).ok).toBe(true);
+    expect(execOf(dc.android.setHighTextContrast(true), noSettings, { physical: true }).ok).toBe(false);
     expect(execOf(dc.android.postNotification("a", "b"), defaults).ok).toBe(true);
     expect(execOf(dc.android.postNotification("a", "b"), defaults, { physical: true }).ok).toBe(false);
     expect(execOf({ tool: "adb", args: ["shell", "input", "tap", "1", "2; reboot"] }, defaults).ok).toBe(false);
