@@ -247,13 +247,16 @@ The worker does that by itself when it starts with no lease active.
 
 ### Warm spares
 
-The worker keeps one booted, unleased **warm spare** of each device kind it has served, so the next
-lease is fast. `tapdance devices` shows it as "warm spare (booted, not in use)". `host status` shows
+The worker keeps no **warm spare** unless `tapdance host warm` or `host up --warm` sets a count: Simlock
+0.12.0 ships its warm pool off and calls it deprecated (0.6.0 kept one booted spare of each device kind
+a lease used), so each lease boots its device. With a count, the worker keeps booted,
+unleased spares of the device kinds it has served, so the next
+lease is fast. `tapdance devices` shows one as "warm spare (booted, not in use)". `host status` shows
 how much memory the devices use. A spare stays booted after its lease ends: that is the point of it.
 
 The kind is learned from leases. The `host up` self-test leases an Android device with no model or
 image tag, so it teaches the worker one kind. An agent that leases another kind (say a Pixel 7 with
-`google_apis_playstore`) boots a second emulator next to it. With the default of one spare, expect up
+`google_apis_playstore`) boots a second emulator next to it. With a count of one spare, expect up
 to two emulators: the agent's and one spare.
 
 To save memory, for example on a laptop or an 8 GB Mac:

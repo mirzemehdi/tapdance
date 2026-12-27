@@ -51,8 +51,8 @@ bundled worker.
 ## Simulators are Simlock's, not yours
 
 [Simlock](https://github.com/callstackincubator/simlock) creates its own simulators in its own device
-set (`~/.simlock/devices/ios`), boots them for a lease, wipes them on release and keeps a warm pool. It
-never leases the simulators you use in Xcode.
+set (`~/.simlock/devices/ios`), boots them for a lease, wipes them on release and, when a count is set
+with `tapdance host warm`, keeps a warm pool. It never leases the simulators you use in Xcode.
 
 ```bash
 tapdance devices --platform ios

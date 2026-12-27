@@ -56,7 +56,7 @@ Scaleway's Apple silicon offers, read on 2026-11-06 (excluding VAT; [pricing](ht
 | --- | --- | --- | --- | --- |
 | **M1-M** | M1, 8 GB, 256 GB | EUR 0.11 | EUR 2.64 | Works, **one simulator at a time** (see [8 GB](#8-gb-one-simulator-at-a-time)) |
 | M2-M | M2, 16 GB, 256 GB | EUR 0.17 | EUR 4.08 | Recommended for a warm spare or builds next to a simulator (not run) |
-| M2-L | M2 Pro, 16 GB, 512 GB | EUR 0.21 | EUR 5.04 | Works with the default warm spare: set up with `tapdance machine create --server-id` in `fr-par-1`, iOS checklists passed ([evidence](../testing/evidence/2026-11-09-byoc-self-run.md)) |
+| M2-L | M2 Pro, 16 GB, 512 GB | EUR 0.21 | EUR 5.04 | Works with one warm spare (the default of Simlock 0.6.0, which that run used; 0.12.0 keeps none unless `tapdance host warm` sets a count): set up with `tapdance machine create --server-id` in `fr-par-1`, iOS checklists passed ([evidence](../testing/evidence/2026-11-09-byoc-self-run.md)) |
 | M4-S / M4-SP | M4, 16 GB, 256/512 GB | EUR 0.22 / 0.24 | EUR 5.28 / 5.76 | Faster builds (not run) |
 | M4-M | M4, 32 GB, 1 TB | EUR 0.29 | EUR 6.96 | Several simulators at once (not run) |
 | M4-XL | M4 Pro, 64 GB, 2 TB | EUR 0.49 | EUR 11.76 | More than a test needs |
@@ -241,7 +241,9 @@ ssh mac 'tapdance host warm android=0,ios=0'
 ```
 
 The cost: every lease is a cold boot (about 77-143 s measured) and the first command after it can take 30 s
-or more while agent-device starts its runner. On a 16 GB offer, keep the default spare. More in
+or more while agent-device starts its runner. Simlock 0.12.0 keeps no warm spare unless
+`tapdance host warm` or `host up --warm` sets a count (up to 0.6.0 it kept one by default, as on this
+M1-M), so the command matters only where a count was set. A 16 GB offer has room for a spare. More in
 [warm spares](simulator-management.md#warm-spares).
 
 ## Reboot
