@@ -364,7 +364,7 @@ the device is wiped on release.
   (`on`/`off`, or `--lat`/`--lon`), `appearance` (`light`/`dark`/`toggle`), `text-size`,
   `high-contrast` (`on`/`off`; Android: high contrast text, the secure setting
   `high_text_contrast_enabled`; iOS simulator: Increase Contrast; without a value it reads it, and
-  `--json` has `data.highContrast`; not run on a device), `faceid`/`touchid`
+  `--json` has `data.highContrast`), `faceid`/`touchid`
   (iOS), `fingerprint` (Android), `permission <grant|deny|reset> --permission <p> --app <id>`,
   `reset-keychain` (iOS), `orientation` (`portrait`, `landscape` = `landscape-left`, `landscape-right`,
 `portrait-upside-down`; without a value it reads portrait or landscape from the screen size),

@@ -42,8 +42,10 @@ file means the code exists, not that it has been tested on every platform.
   simulator it sets Increase Contrast with `simctl ui … increase_contrast`. Without a value it reads
   the setting: `data.highContrast` is `on` or `off` (on Android a device that never had the switch
   touched answers `null`, which is off). Through a worker guard the four commands are fixed shapes:
-  the reads are allowed as inspection, the changes under `allow.settings`. Unit-tested with a fake
-  lease exec; not run on a device.
+  the reads are allowed as inspection, the changes under `allow.settings`. Ran from the command line on an
+  Android emulator and an iOS simulator, where the app in front changed at once
+  ([evidence](docs/testing/evidence/2026-12-27-high-contrast-setting.md)); through a worker guard
+  and over MCP unit-tested only.
 
 ### Changed
 
