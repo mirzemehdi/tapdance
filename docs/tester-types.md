@@ -21,7 +21,8 @@ tapdance tester show first-run --app com.example.app --platform android
 ```
 
 Over MCP the same two are the tools `list_tester_types` and `get_tester_brief`
-([MCP](mcp.md#tester-types)). To use one, tell your agent which type to follow:
+([MCP](mcp.md#tester-types)). Several types in a row, as one brief for one session, are a
+[persona](personas.md). To use one type, tell your agent which type to follow:
 
 > Run `tapdance tester show says-no --app com.example.app --platform android` and follow the brief
 > it prints. Report how the session ended, each finding, and the run's verdict with the path of
@@ -325,7 +326,9 @@ is the list's entry with `mission` and `finding`, `app` and `platform` are what 
 - It runs nothing. There is no command that makes an agent follow a brief, and no model is called.
 - It does not check the agent's work against the brief: not the budget, not the mission, not that
   the device variant was set or put back.
-- One brief is one type. Several types in one session, or one after another, are the agent's own
-  doing: each `get_tester_brief` is on its own.
+- One brief is one type. Several types one after another in one session are a
+  [persona](personas.md): a name, one line and the types it is made of, printed as one brief by
+  `tapdance persona show` (unit-tested, and one brief was followed once on an Android emulator).
+  Types done at the same time are not built.
 - The SDK has the same as functions: `listTesterTypes`, `getTesterType`, `testerBrief`,
   `parseTesterType` and `testerTypesDir`.

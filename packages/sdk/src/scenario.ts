@@ -898,6 +898,8 @@ const NOT_REPLAYED = new Set([
   "list_tester_types",
   "get_tester_brief",
   "replay_finding",
+  "list_personas",
+  "get_persona_brief",
 ]);
 
 /**

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { TOOLS } from "@tapdance/mcp";
-import { MATRIX_VARIANT_NAMES, STEP_ACTIONS, builtInTesterTypes, testerBrief, testerVariantProblem } from "@tapdance/sdk";
+import { MATRIX_VARIANT_NAMES, STEP_ACTIONS, builtInTesterTypes, listPersonas, personaBrief, testerBrief, testerVariantProblem } from "@tapdance/sdk";
 
 const cli = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 
@@ -148,11 +148,21 @@ describe("tapdance tester (built CLI, no device)", () => {
     const verbs = new Set(TOOLS.filter((t) => t.name.includes("_")).map((t) => t.name.split("_")[0]!));
     const bad: string[] = [];
     const seen = { commands: 0, flags: 0, calls: 0, parsed: 0 };
-    for (const type of await builtInTesterTypes()) {
+    const types = await builtInTesterTypes();
+    const briefsOf = (type: (typeof types)[number]): string[] => {
       const briefs = [testerBrief(type), ...(type.platforms ?? (["android", "ios"] as const)).map((platform) => testerBrief(type, { appId: "dev.tapdance.demo", platform }))];
       // The same type on each device variant a type can name: every way a brief can set a device.
       for (const variant of MATRIX_VARIANT_NAMES.filter((name) => testerVariantProblem(name) === undefined)) briefs.push(testerBrief({ ...type, variant }, { appId: "dev.tapdance.demo", platform: "android" }));
-      for (const brief of briefs) {
+      return briefs;
+    };
+    // A built-in persona's brief is held to the same: it has the lines of its types' briefs and some of its own.
+    const nowhere = mkdtempSync(join(tmpdir(), "td-tester-cwd-"));
+    const personas = (await listPersonas(join(nowhere, "personas"), join(nowhere, "testers"))).map((persona) => ({
+      name: persona.name,
+      briefs: [personaBrief(persona, types), ...(persona.platforms ?? (["android", "ios"] as const)).map((platform) => personaBrief(persona, types, { appId: "dev.tapdance.demo", platform }))],
+    }));
+    for (const type of [...types.map((t) => ({ name: t.name, briefs: briefsOf(t) })), ...personas]) {
+      for (const brief of type.briefs) {
         for (const m of brief.matchAll(/(?<![\w@/.-])tapdance /g)) {
           seen.commands += 1;
           const command = commandAt(brief, m.index + m[0].length);

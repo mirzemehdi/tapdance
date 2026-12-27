@@ -39,6 +39,31 @@ file means the code exists, not that it has been tested on every platform.
 - `tapdance finding add` and the MCP tool `add_finding` with no run named pass over the replay of a
   finding (a run in a folder of another run's folder whose scenario's name starts with
   "Replay: "), so the default stays the run the finding belongs to.
+- Personas (Y-30): a persona is a small YAML file with a `name`, a `title` (one line that says who
+  this is), `types` (the tester types it is made of, built-in ones or the project's own, each
+  once, in the order they are done) and optionally a `task` (what this person came to do in the
+  app). It has nothing else: a mission, a finding line, a budget, a variant and platforms come
+  from its types, and those keys are refused in a persona file, as are an empty list, more than 8
+  types, a type named twice, a name that is no tester type, a persona named in `types` and types
+  that share no platform. A built-in persona that a tester type of the project leaves with no
+  platform is still listed, with the reason (`noPlatform`), and only its own brief is refused. `tapdance persona list` lists the personas and `tapdance persona show <name>` prints
+  one as a single brief with the six parts of a tester type's brief, put together from the lines
+  of its types' briefs: each type's mission and finding lines in order, each type's device variant
+  set before it and put back after it, each type's own budget and their sum, one call to record a
+  finding with the type's name in its title and the persona in its detail, and one ending for the
+  session (one scenario file, one replay, one run folder, one release). `--app` and `--platform`
+  fill the brief's calls; a platform one of the types cannot be done on is refused. MCP:
+  `list_personas` and `get_persona_brief`. SDK: `listPersonas`, `getPersona`, `personaBrief`,
+  `parsePersona`, `personasDir`. Six personas are built in (`new-and-in-a-hurry`,
+  `new-and-says-no`, `new-with-a-screen-reader`, `reads-and-goes-back`, `on-the-move`,
+  `checks-a-change`); a project's own go into its `tapdance-personas` folder, read by the rules of
+  `tapdance-testers`, where a persona with a built-in persona's name replaces it. A persona is
+  only its types in a row, nothing has shown that its name or wording changes what an agent finds,
+  and it costs the sum of its types' budgets; the brief and the docs say so. Tapdance runs no
+  tester and calls no model. Unit-tested, and one brief was followed once from a shell on an
+  Android emulator, before the fixes that followed its review
+  ([evidence](docs/testing/evidence/2026-12-27-personas.md)); the MCP tools, iOS and the other
+  five built-in personas were not run ([personas](docs/personas.md)).
 
 ## [0.14.0] - 2026-12-27
 

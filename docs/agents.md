@@ -415,6 +415,20 @@ An agent that uses the CLI gets the same brief from
 agent does the testing on its own key, which Tapdance never sees or stores, and Tapdance enforces
 nothing of the brief but the device settings its calls set.
 
+Testing as a [persona](personas.md), which is several tester types one after another in one session
+(unit-tested, and one brief was followed once from a shell on an Android emulator:
+[evidence](testing/evidence/2026-12-27-personas.md)):
+
+> Call `list_personas`, then `get_persona_brief` for `new-and-in-a-hurry` with my app
+> `com.example.myapp` on Android, and follow the brief it returns: each tester type in its order,
+> with its own mission, findings and budget. Report how each type ended (finished, out of budget or
+> stuck), each finding with its tester type and its evidence label, and the run's verdict with the
+> path of `proof.html`.
+
+An agent that uses the CLI gets the same brief from
+`tapdance persona show new-and-in-a-hurry --app com.example.myapp --platform android`. A persona is
+only its types in a row: the session's budget is the sum of theirs.
+
 From nothing to a first proof, on Tapdance Cloud (the same prompt is in the [README](../README.md#set-it-up-with-your-agent)):
 
 > Set up Tapdance Cloud so you can test my Android app without a machine of mine, following

@@ -1,0 +1,3 @@
+name: new-and-says-no
+title: Someone new to the app who says no to what it asks for
+types: [first-run, says-no]

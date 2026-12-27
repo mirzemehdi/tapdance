@@ -1,0 +1,3 @@
+name: on-the-move
+title: Someone on the move, who is interrupted and loses the connection
+types: [interrupted, offline]
