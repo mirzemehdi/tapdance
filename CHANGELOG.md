@@ -80,6 +80,24 @@ file means the code exists, not that it has been tested on every platform.
   texts, Android 13 (API 33), the refusal below API 33, a scenario that does not install its app,
   the MCP tool with these variants, and a worker guard in front of the worker
   ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
+- Screen matrix: one more variant by name, `high-contrast`, light at the default text size with the
+  device's `high-contrast` setting `on`: high contrast text on Android, Increase Contrast on the iOS
+  simulator (`tapdance matrix --variants`, SDK `variants`, MCP `variants`). The setting is touched
+  only when the variant is named: it is read before the first change, set before each run's first
+  step (the other variants run with what the device had) and put back at the end. `matrix.json` has
+  `highContrast` on the variant and `restored.highContrast`. A device that has no such setting is
+  refused (`NOT_SUPPORTED`) before a setting is changed. The setting changes what the system and
+  the apps that honour it draw: an app that ignores it shows the same screen. The "may be clipped"
+  rule that compares two text sizes never takes this variant. On a device that already has high
+  contrast on, the other variants run with it on too, so their pictures do not differ from the
+  `high-contrast` one. Unit-tested with fake providers. Ran from the command line on an Android
+  emulator (API 34) and on an iOS simulator, with the demo apps: on Android the app's title and its
+  welcome line were drawn in black where the default picture has them in grey, on iOS the "Sign in"
+  button was a darker blue, and on both the setting was read the same before and after
+  ([evidence](docs/testing/evidence/2026-12-27-matrix-variant-high-contrast.md)). Not run on a
+  device: the refusal on a device that has no such setting, the MCP tool with this variant, and
+  `high-contrast` in one matrix with `landscape` or a language variant
+  ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
 - SDK: the `app-locale` device operation with no `locale` clears an app's own language on Android,
   so the app follows the device's language again. Through a worker guard that is one more exact
   command (`adb shell cmd locale set-app-locales <package>`). Unit-tested; the clear ran on an

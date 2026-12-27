@@ -688,6 +688,15 @@ texts. A scenario without that step, on Android one without `app.id` or whose st
 app than `app.id`, and an Android device below API 33 are refused before anything is changed on
 the device. Steps that find an element by its visible text stop matching once the app shows its
 Arabic or German texts: such a scenario needs ids.
+`high-contrast` is light at the default text size with the device's `high-contrast` setting `on`
+(high contrast text on Android, Increase Contrast on the iOS simulator); it ran on an Android
+emulator (API 34) and on an iOS simulator, with the demo apps
+([evidence](testing/evidence/2026-12-27-matrix-variant-high-contrast.md)). When it is named, the setting is read first, the other variants
+run with what the device had, and it is put back at the end. A device that has no such setting is
+refused before a setting is changed. The setting changes what the system and the apps that honour
+it draw: an app that ignores it shows the same screen. On a device that already has high contrast
+on, the other variants run with it on too, so their pictures do not differ from the
+`high-contrast` one.
 It prints one line per variant (its verdict and the path of its `proof.html`), the texts that may be
 clipped, the error when the matrix stopped early, then PASS, FAIL or UNSURE, what appearance and
 text size were put back to, and the paths of `matrix.html` and `matrix.png`. The matrix folder
@@ -2619,7 +2628,8 @@ Options:
   --variants <names>  the variants to run, separated by commas, in the order
                       given; the names: light-default, light-largest,
                       dark-default, dark-largest, landscape, reduced-motion,
-                      right-to-left, long-words (default: the first 4)
+                      right-to-left, long-words, high-contrast (default: the
+                      first 4)
   -h, --help          display help for command
 
 Writes matrix.png (the last screens), matrix.html (the same as a page, with each run's verdict
@@ -2635,6 +2645,10 @@ when it starts. iOS: the device's language is set, and put back at the end; an a
 or German texts keeps its own language and direction. Android 13 or later: the app's own language
 is set, which needs app.id in the scenario, and cleared at the end; an app that supports
 right-to-left mirrors its layout even with no Arabic texts.
+high-contrast is light at the default text size with the device's high-contrast setting on:
+high contrast text on Android, Increase Contrast on the iOS simulator. When it is named, the
+other variants run with the setting the device had, and it is put back at the end. It changes
+what the system and the apps that honour it draw: an app that ignores it shows the same screen.
 The scenario format: tapdance run --help
 ```
 

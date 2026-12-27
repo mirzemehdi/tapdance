@@ -138,6 +138,23 @@ describe("tapdance matrix (MOCKED provider)", () => {
     await t.close();
   });
 
+  it("--variants with high-contrast says what high contrast was put back to, and the help names the variant", async () => {
+    const { t, cwd, file } = await setup([{ checkpoint: { name: "home" } }]);
+    const out = join(cwd, "matrix");
+    const r = await matrix(t, false, [file, "--out", out, "--variants", "light-default,high-contrast"]);
+    expect(r.stdout).toContain("high-contrast PASS");
+    // This provider does not answer whether high contrast is on, so off is assumed.
+    expect(r.stdout).toContain("text size large (read), appearance light (assumed), high contrast off (assumed)");
+    expect((JSON.parse(readFileSync(join(out, "matrix.json"), "utf8")) as { restored: unknown }).restored).toMatchObject({ highContrast: { value: "off", source: "assumed", done: true } });
+    const { registerMatrixCommand } = await import("./commands-run.js");
+    const program = new Command();
+    registerMatrixCommand(program, () => ({}));
+    let help = "";
+    program.commands[0]!.configureOutput({ writeOut: (text) => (help += text) }).outputHelp();
+    for (const word of ["high-contrast", "high contrast text", "Increase Contrast", "shows the same screen"]) expect(help, word).toContain(word);
+    await t.close();
+  });
+
   it("says when the app's own language could not be cleared (Android), and names the language put back on iOS", async () => {
     const steps = [{ launch_app: { app_id: "dev.tapdance.demo", relaunch: true } }, { checkpoint: { name: "home" } }];
     const android = await setup(steps);

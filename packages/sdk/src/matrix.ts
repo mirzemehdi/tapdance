@@ -22,13 +22,15 @@ export type MatrixAppearance = "light" | "dark";
 const DEFAULT_TEXT_SIZE = "large";
 const LARGEST_TEXT_SIZE = "extra-extra-extra-large";
 
-/** What a variant sets on the device. `orientation`, `animations` and `language` are set by the variants named for them only. */
+/** What a variant sets on the device. `orientation`, `animations`, `highContrast` and `language` are set by the variants named for them only. */
 interface VariantSettings {
   name: string;
   appearance: MatrixAppearance;
   textSize: string;
   orientation?: "landscape";
   animations?: "off";
+  /** The device's `high-contrast` setting: high contrast text on Android, Increase Contrast on the iOS simulator. */
+  highContrast?: "on";
   /** The language the app runs in: Arabic for a right-to-left layout, German for long words. */
   language?: "ar" | "de";
 }
@@ -47,6 +49,7 @@ const NAMED_VARIANTS = [
   { name: "reduced-motion", appearance: "light", textSize: DEFAULT_TEXT_SIZE, animations: "off" },
   { name: "right-to-left", appearance: "light", textSize: DEFAULT_TEXT_SIZE, language: "ar" },
   { name: "long-words", appearance: "light", textSize: DEFAULT_TEXT_SIZE, language: "de" },
+  { name: "high-contrast", appearance: "light", textSize: DEFAULT_TEXT_SIZE, highContrast: "on" },
 ] as const satisfies ReadonlyArray<VariantSettings>;
 
 const ALL_VARIANTS: ReadonlyArray<VariantSettings> = [...MATRIX_VARIANTS, ...NAMED_VARIANTS];
@@ -55,7 +58,7 @@ const ALL_VARIANTS: ReadonlyArray<VariantSettings> = [...MATRIX_VARIANTS, ...NAM
 export const MATRIX_VARIANT_NAMES: readonly string[] = ALL_VARIANTS.map((v) => v.name);
 
 /** The settings only some variants change, with the value assumed when the device's own cannot be read. The other variants of a matrix run with the device's own. */
-const EXTRA = { orientation: "portrait", animations: "on" } as const;
+const EXTRA = { orientation: "portrait", animations: "on", highContrast: "off" } as const;
 type Extra = keyof typeof EXTRA;
 
 /** The language assumed on iOS when the device's own cannot be read. */
@@ -110,7 +113,7 @@ export interface MatrixReport {
   released: boolean;
   variants: MatrixVariant[];
   flags: MatrixFlag[];
-  /** `orientation`, `animations` and `language` are there when a variant changed them. `language` is the device's on iOS; on Android it is `system`, the app's own language cleared. */
+  /** `orientation`, `animations`, `highContrast` and `language` are there when a variant changed them. `language` is the device's on iOS; on Android it is `system`, the app's own language cleared. */
   restored: { textSize: MatrixRestoredSetting; appearance: MatrixRestoredSetting<MatrixAppearance> } & Partial<Record<Extra | "language", MatrixRestoredSetting>>;
   matrixDir: string;
   /** matrix.json, matrix.png and matrix.html in the matrix folder. */
@@ -178,7 +181,7 @@ export function clipFlags(variants: ReadonlyArray<Pick<VariantSettings, "name" |
     found.set(key, entry);
   };
   for (const appearance of new Set(variants.map((v) => v.appearance))) {
-    const plain = variants.filter((v) => v.appearance === appearance && !v.orientation && !v.animations && !v.language);
+    const plain = variants.filter((v) => v.appearance === appearance && !v.orientation && !v.animations && !v.highContrast && !v.language);
     const small = plain.find((v) => v.textSize === DEFAULT_TEXT_SIZE);
     const large = plain.find((v) => v.textSize === LARGEST_TEXT_SIZE);
     if (!small?.screen || !large?.screen) continue;
@@ -222,21 +225,28 @@ async function readAppearance(tapdance: Tapdance): Promise<MatrixAppearance | un
   }
 }
 
-/** Best effort: the screen's shape, and on Android the animator scale the emulator's shell prints (0 is off). A refusal or another answer is "not known". */
+/** Best effort: the screen's shape, whether high contrast is on, and on Android the animator scale the emulator's shell prints (0 is off). A refusal or another answer is "not known"; a device that has no high-contrast setting refuses the variant. */
 async function readExtra(tapdance: Tapdance, name: Extra): Promise<string | undefined> {
   try {
     if (name === "orientation") {
       const said = (await tapdance.device({ kind: "setting", change: { name } })).data?.["orientation"];
       return said === "portrait" || said === "landscape" ? said : undefined;
     }
+    if (name === "highContrast") {
+      const said = (await tapdance.device({ kind: "setting", change: { name: "high-contrast" } })).data?.["highContrast"];
+      return said === "on" || said === "off" ? said : undefined;
+    }
     const scale = Number.parseFloat(String((await tapdance.device({ kind: "shell", command: "settings get global animator_duration_scale" })).data?.["stdout"] ?? ""));
     return Number.isNaN(scale) ? undefined : scale === 0 ? "off" : "on";
-  } catch {
+  } catch (e) {
+    if (name === "highContrast" && e instanceof TapdanceError && e.code === "NOT_SUPPORTED") {
+      throw new TapdanceError("NOT_SUPPORTED", `The variant high-contrast needs a device with a high-contrast setting: ${e.message}`, { hint: "Leave high-contrast out of the variants on this device." });
+    }
     return undefined;
   }
 }
 
-const setSetting = (tapdance: Tapdance, name: "appearance" | "text-size" | Extra | "language", value: string) => tapdance.device({ kind: "setting", change: { name, value } });
+const setSetting = (tapdance: Tapdance, name: "appearance" | "text-size" | Extra | "language", value: string) => tapdance.device({ kind: "setting", change: { name: name === "highContrast" ? "high-contrast" : name, value } });
 
 /** Turns the screen. An app that keeps its own orientation refuses the turn: the run goes on, and the variant's note says its last screen did not turn. */
 const turn = (tapdance: Tapdance, value: string) =>
@@ -271,9 +281,10 @@ async function captureLast(tapdance: Tapdance, dir: string, name: string): Promi
  * per variant, `matrix.png`, `matrix.html` and `matrix.json`. `variants` names the variants; a name
  * that is none, a name given twice, an empty list, and `reduced-motion` on iOS are refused before a
  * device is leased. Appearance and text size are set before each run's first step and put back at
- * the end, also when a run throws; so are orientation and animations when a variant changes them
+ * the end, also when a run throws; so are orientation, animations and high contrast when a variant changes them
  * (landscape after each `launch_app` step that passed, when the scenario has one),
- * and the other variants then run with what the device had before the first change. A variant that
+ * and the other variants then run with what the device had before the first change. `high-contrast`
+ * on a device that has no such setting is refused before a setting is changed. A variant that
  * sets a language (`right-to-left`, `long-words`) is refused before a device is leased when the
  * scenario has no `launch_app` step with `relaunch`, or on Android no `app.id` or no such step that
  * starts `app.id`, and on an Android below 13 before a setting is read or changed. On iOS the language is the device's: read first, set
@@ -361,15 +372,17 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
               }
               const textSize = await tapdance.device({ kind: "setting", change: { name: "text-size" } }).then(readTextSize, () => undefined);
               const appearance = (await tapdance.current())?.handle.platform === "android" ? await readAppearance(tapdance) : undefined;
-              state.before = { ...(textSize ? { textSize } : {}), ...(appearance ? { appearance } : {}) };
+              // Kept from `state` until every read is done: a device that refuses high-contrast has had nothing changed, and nothing is put back on it.
+              const before: NonNullable<(typeof state)["before"]> = { ...(textSize ? { textSize } : {}), ...(appearance ? { appearance } : {}) };
               for (const name of extras) {
                 const value = await readExtra(tapdance, name);
-                if (value) state.before[name] = value;
+                if (value) before[name] = value;
               }
               if (platform === "ios") {
                 const said = await tapdance.device({ kind: "setting", change: { name: "language" } }).then((r) => r.data?.["language"], () => undefined);
-                if (typeof said === "string") state.before.language = said;
+                if (typeof said === "string") before.language = said;
               }
+              state.before = before;
             }
             await setSetting(tapdance, "appearance", v.appearance);
             await setSetting(tapdance, "text-size", v.textSize);

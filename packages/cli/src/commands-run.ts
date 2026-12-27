@@ -118,6 +118,10 @@ when it starts. iOS: the device's language is set, and put back at the end; an a
 or German texts keeps its own language and direction. Android 13 or later: the app's own language
 is set, which needs app.id in the scenario, and cleared at the end; an app that supports
 right-to-left mirrors its layout even with no Arabic texts.
+high-contrast is light at the default text size with the device's high-contrast setting on:
+high contrast text on Android, Increase Contrast on the iOS simulator. When it is named, the
+other variants run with the setting the device had, and it is put back at the end. It changes
+what the system and the apps that honour it draw: an app that ignores it shows the same screen.
 The scenario format: tapdance run --help`,
     )
     .action(async (file: string, o: { keepLease?: boolean; out?: string; variants?: string }) =>
@@ -156,7 +160,7 @@ The scenario format: tapdance run --help`,
             ...(report.error ? [`${red("✗")} stopped at ${report.error.variant}: ${red(report.error.code)} ${report.error.message}${report.error.hint ? `\n     ${bold("fix:")} ${report.error.hint}` : ""}`] : []),
             `${VERDICT[report.status]} ${report.scenario} ${dim(`· ${count("fail")} failed, ${count("unsure")} unsure, ${count("pass")} passed · ${(report.durationMs / 1000).toFixed(1)} s`)}`,
             `${dim("device:")} ${report.device.model} (${report.device.platform} ${report.device.osVersion})`,
-            `${dim("settings put back:")} text size ${put(report.restored.textSize)}, appearance ${put(report.restored.appearance)}${report.restored.orientation ? `, orientation ${put(report.restored.orientation)}` : ""}${report.restored.animations ? `, animations ${put(report.restored.animations)}` : ""}${report.restored.language ? (report.device.platform === "ios" ? `, language ${put(report.restored.language)}` : `, the app's own language ${report.restored.language.done ? "cleared" : "not cleared: the device refused"}`) : ""}`,
+            `${dim("settings put back:")} text size ${put(report.restored.textSize)}, appearance ${put(report.restored.appearance)}${report.restored.orientation ? `, orientation ${put(report.restored.orientation)}` : ""}${report.restored.animations ? `, animations ${put(report.restored.animations)}` : ""}${report.restored.highContrast ? `, high contrast ${put(report.restored.highContrast)}` : ""}${report.restored.language ? (report.device.platform === "ios" ? `, language ${put(report.restored.language)}` : `, the app's own language ${report.restored.language.done ? "cleared" : "not cleared: the device refused"}`) : ""}`,
             `${dim("matrix:")} ${report.pagePath}`,
             `${dim("sheet:")} ${report.sheetPath}`,
             ...(keepalive ? [yellow(keepalive)] : []),

@@ -44,6 +44,10 @@ class FakeMatrixProvider extends FakeProvider {
   /** The iOS simulator's language, and on Android the one app's own language (none: it follows the device's). */
   language = "en-US";
   appLanguage: string | undefined;
+  /** High contrast text on Android, Increase Contrast on the iOS simulator. */
+  highContrast = "off";
+  /** A simulator with no Increase Contrast: the read is refused, as the provider refuses it. */
+  noContrast = false;
   /** What the lease says of the OS: on Android the API level. */
   osVersion = "35";
   /** The setting change with this number fails (1 is the first change of the matrix; each run makes two). */
@@ -68,6 +72,8 @@ class FakeMatrixProvider extends FakeProvider {
       if (this.unreadable) throw new TapdanceError("DEVICE_ERROR", "The setting could not be read");
       if (name === "orientation") return { ok: true, message: `The screen is ${this.orientation}`, data: { orientation: this.orientation } };
       if (name === "language") return { ok: true, message: `The device language is ${this.language}`, data: { language: this.language } };
+      if (name === "high-contrast" && this.noContrast) throw new TapdanceError("NOT_SUPPORTED", "This simulator has no Increase Contrast");
+      if (name === "high-contrast") return { ok: true, message: `High contrast text is ${this.highContrast}`, data: { highContrast: this.highContrast } };
       return { ok: true, message: `Text size is ${this.textSize}`, data: { result: { setting: "text-size", category: this.textSize, platformValue: "1.0" } } };
     }
     if (++this.changes === this.refuseAt) throw new TapdanceError("DEVICE_ERROR", `${name} ${value} was refused`);
@@ -82,6 +88,7 @@ class FakeMatrixProvider extends FakeProvider {
     if (name === "orientation") this.orientation = value;
     if (name === "animations") this.animatorScale = value === "off" ? "0.0" : "1.0";
     if (name === "language") this.language = value;
+    if (name === "high-contrast") this.highContrast = value;
     return { ok: true, message: `${name} → ${value}` };
   }
   async launchApp(...args: Parameters<FakeProvider["launchApp"]>) {
@@ -488,7 +495,7 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     for (const variants of [["light-default", "sideways"], ["landscape", "landscape"], []]) {
       await expect(runMatrix(t, SCENARIO, { variants })).rejects.toMatchObject({ code: "USAGE" });
     }
-    await expect(runMatrix(t, SCENARIO, { variants: ["sideways"] })).rejects.toThrow(/light-default, light-largest, dark-default, dark-largest, landscape, reduced-motion, right-to-left, long-words$/);
+    await expect(runMatrix(t, SCENARIO, { variants: ["sideways"] })).rejects.toThrow(/light-default, light-largest, dark-default, dark-largest, landscape, reduced-motion, right-to-left, long-words, high-contrast$/);
     expect(provider.calls.some((c) => c.method === "lease")).toBe(false);
   });
 
@@ -684,6 +691,107 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     }
   });
 
+  it("high-contrast: the setting is read first, switched on for that variant's run only, and put back", async () => {
+    const { t, provider, cwd } = await setup();
+    const m = await runMatrix(t, SCENARIO, { artifactsDir: join(cwd, "matrix"), variants: ["light-default", "high-contrast", "dark-default"] });
+    expect(m.variants.map((v) => [v.name, v.appearance, v.textSize, v.highContrast, v.status])).toEqual([
+      ["light-default", "light", "large", undefined, "pass"],
+      ["high-contrast", "light", "large", "on", "pass"],
+      ["dark-default", "dark", "large", undefined, "pass"],
+    ]);
+    // The variants that do not name it run with what the device had.
+    expect(trace(provider)).toEqual([
+      "text-size=?", "high-contrast=?",
+      "appearance=light", "text-size=large", "high-contrast=off", "launch",
+      "appearance=light", "text-size=large", "high-contrast=on", "launch",
+      "appearance=dark", "text-size=large", "high-contrast=off", "launch",
+      "text-size=large", "appearance=light", "high-contrast=off",
+    ]);
+    expect(m.restored).toEqual({
+      textSize: { value: "large", source: "read", done: true },
+      appearance: { value: "light", source: "read", done: true },
+      highContrast: { value: "off", source: "read", done: true },
+    });
+    const html = readFileSync(m.pagePath, "utf8");
+    expect(html).toContain("Light, default text size, high contrast");
+    expect(html).toContain("High contrast put back to <code>off</code>");
+
+    // The same on an iOS simulator, where it is Increase Contrast.
+    const ios = await setup();
+    const i = await runMatrix(ios.t, IOS, { variants: ["high-contrast"] });
+    expect(trace(ios.provider)).toEqual(["text-size=?", "high-contrast=?", "appearance=light", "text-size=large", "high-contrast=on", "launch", "text-size=large", "appearance=light", "high-contrast=off"]);
+    expect(i.restored.highContrast).toEqual({ value: "off", source: "read", done: true });
+  });
+
+  it("leaves high contrast on when the device had it on, and assumes off when it cannot be read", async () => {
+    const had = await setup();
+    had.provider.highContrast = "on";
+    const m = await runMatrix(had.t, SCENARIO, { variants: ["light-default", "high-contrast"] });
+    expect(trace(had.provider).filter((c) => c.startsWith("high-contrast"))).toEqual(["high-contrast=?", "high-contrast=on", "high-contrast=on", "high-contrast=on"]);
+    expect(m.restored.highContrast).toEqual({ value: "on", source: "read", done: true });
+
+    const unread = await setup();
+    unread.provider.unreadable = true;
+    const u = await runMatrix(unread.t, SCENARIO, { variants: ["high-contrast"] });
+    expect(u.restored.highContrast).toEqual({ value: "off", source: "assumed", done: true });
+    expect(unread.provider.highContrast).toBe("off");
+  });
+
+  it("puts high contrast back when a later variant cannot start, when one fails, when the first cannot start, and not on another device", async () => {
+    // Each run makes three changes: the fifth is the second run's text size, refused with high contrast still on.
+    const later = await setup();
+    later.provider.refuseAt = 5;
+    const m = await runMatrix(later.t, SCENARIO, { variants: ["high-contrast", "light-default"] });
+    expect(m).toMatchObject({ status: "fail", error: { code: "DEVICE_ERROR", variant: "light-default" } });
+    expect(m.variants.map((v) => v.name)).toEqual(["high-contrast"]);
+    expect(m.restored.highContrast).toEqual({ value: "off", source: "read", done: true });
+    expect(later.provider.highContrast).toBe("off");
+
+    // The first run's tap fails: that variant is a FAIL, the second still runs, and the setting is put back.
+    const failed = await setup();
+    let taps = 0;
+    const tap = failed.provider.tap.bind(failed.provider);
+    failed.provider.tap = async (...args) => {
+      if (++taps === 1) throw new TapdanceError("ELEMENT_NOT_FOUND", 'No element matches text "Sign in"');
+      return tap(...args);
+    };
+    const f = await runMatrix(failed.t, SCENARIO, { variants: ["high-contrast", "light-default"] });
+    expect(f.variants.map((v) => [v.name, v.status])).toEqual([["high-contrast", "fail"], ["light-default", "pass"]]);
+    expect(f.restored.highContrast).toEqual({ value: "off", source: "read", done: true });
+    expect(failed.provider.highContrast).toBe("off");
+
+    // The device refuses the switch itself, before the first run's first step: the command fails, and what was changed before it is put back.
+    const first = await setup();
+    first.provider.refuseAt = 3;
+    await expect(runMatrix(first.t, SCENARIO, { variants: ["high-contrast", "light-default"] })).rejects.toMatchObject({ code: "DEVICE_ERROR", message: "high-contrast on was refused" });
+    expect(trace(first.provider).slice(-3)).toEqual(["text-size=large", "appearance=light", "high-contrast=off"]);
+
+    // The device is lost under the second run: nothing is put back on the one leased in its place.
+    const lost = await setup();
+    loseDeviceAtSecondTap(lost.provider);
+    const l = await runMatrix(lost.t, SCENARIO, { variants: ["light-default", "high-contrast", "dark-default"] });
+    expect(l).toMatchObject({ status: "fail", error: { code: "LEASE_LOST", variant: "dark-default" } });
+    expect(l.restored.highContrast).toEqual({ value: "off", source: "read", done: false });
+    // Two runs set three settings each, and nothing after them.
+    expect(settingChanges(lost.provider)).toBe(6);
+  });
+
+  it("refuses high-contrast on a device that has no such setting before a setting is changed or put back, and gives back a device it leased", async () => {
+    const fresh = await setup();
+    fresh.provider.noContrast = true;
+    // The device is dark: a put-back of the appearance, which is not read on iOS, would turn it light.
+    fresh.provider.appearance = "dark";
+    await expect(runMatrix(fresh.t, IOS, { variants: ["light-default", "high-contrast"] })).rejects.toMatchObject({ code: "NOT_SUPPORTED", message: expect.stringMatching(/high-contrast/) });
+    expect(trace(fresh.provider)).toEqual(["text-size=?", "high-contrast=?"]);
+    expect(fresh.provider.appearance).toBe("dark");
+    expect(await fresh.t.current()).toBeUndefined();
+
+    // The other variants run there.
+    const other = await setup();
+    other.provider.noContrast = true;
+    expect((await runMatrix(other.t, IOS, { variants: ["light-default"] })).variants.map((v) => v.name)).toEqual(["light-default"]);
+  });
+
   it("turns to landscape after the app is started, so a lock that Android drops at the Home Screen does not cost the variant its shape", async () => {
     const { t, provider } = await setup();
     provider.homeDropsLandscape = true;
@@ -763,6 +871,8 @@ describe("clipFlags (pure: UI trees in, flags out)", () => {
     expect(clipFlags([{ name: "landscape", appearance: "light", textSize: "large", orientation: "landscape", screen: at(LARGEST) }, largest])).toEqual([]);
     // Nor is a variant that turns the animations off: only variants that set nothing else are compared.
     expect(clipFlags([{ name: "reduced-motion", appearance: "light", textSize: "large", animations: "off", screen: at(LARGEST) }, largest])).toEqual([]);
+    // Nor one with high contrast on.
+    expect(clipFlags([{ name: "high-contrast", appearance: "light", textSize: "large", highContrast: "on", screen: at(LARGEST) }, largest])).toEqual([]);
     // Nor one in another language: its texts are other texts.
     expect(clipFlags([{ name: "long-words", appearance: "light", textSize: "large", language: "de", screen: at(LARGEST) }, largest])).toEqual([]);
     // A text that does not grow is still flagged when the largest comes first.
