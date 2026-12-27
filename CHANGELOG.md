@@ -19,19 +19,22 @@ file means the code exists, not that it has been tested on every platform.
   before a device is leased). When one of them is named, the other variants run with the
   orientation and the animations the device had before the first change, and both are put back at
   the end as `portrait` or `landscape` and as `on` or `off` (`restored.orientation`,
-  `restored.animations`). A `landscape` variant whose last screen stayed portrait has a `note`.
+  `restored.animations`). A variant whose last screen has the other shape than the orientation it ran with has a `note`.
   With no `--variants` the matrix runs its four variants as before. `matrix.png` and `matrix.html`
   hold any number of variants, two to a row. The "may be clipped" rule that compares two text sizes
   now pairs the two variants of an appearance by their text size and never takes `landscape` or
   `reduced-motion`. `landscape` is set after each `launch_app` step that passed, because Android
   takes a turn back once the Home Screen has been in front, and on Android an app locked to portrait
-  gets the note with the status its run had. agent-device 0.22.15's own refusal of a turn ("did not
+  gets the note with the status its run had (on iOS too). agent-device 0.22.15's own refusal of a turn ("did not
   take effect") is read as the earlier ones: the Home Screen in front is no error, and an app that
   keeps its orientation is told apart. Unit-tested with fake providers. Both new variants ran
-  on an Android emulator ([evidence](docs/testing/evidence/2026-12-27-matrix-variants-android.md)). On an iOS simulator
-  `landscape` passed once with the turn set before the first step
-  ([evidence](docs/testing/evidence/2026-12-27-simlock-0.12-agent-device-0.22.md)) and has not run since
-  ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
+  on an Android emulator ([evidence](docs/testing/evidence/2026-12-27-matrix-variants-android.md)), and
+  `landscape` on an iOS simulator, from the command line and through the MCP tool
+  ([evidence](docs/testing/evidence/2026-12-27-matrix-variants-ios-and-locked-apps.md);
+  [a screen matrix](docs/scenarios.md#a-screen-matrix)). An app locked to landscape no longer stops
+  the matrix at a variant that is not `landscape`: that variant gets the note "The last screen is
+  landscape: the app did not turn." On an iOS simulator the picture of a landscape screen lies on
+  its side.
 - SDK: `runScenario` option `afterStep`, called after each step that passed, with the step; what it
   throws fails that step.
 
@@ -115,6 +118,17 @@ file means the code exists, not that it has been tested on every platform.
   out, and they stay in `checks-fault-logs.txt`. Other fault lines of Apple's frameworks count as
   before, and `tapdance logs --level fault` still shows the line. Unit-tested with the line of that
   run; not seen again on a device.
+- `tapdance device setting animations` with no value (MCP `set_device_setting`) was refused with
+  "requires a state" on Android. It now answers `on` or `off` from the animator duration scale (`0`
+  is off; a device that gave no value is on, and the answer says so). iOS has no animations setting
+  and refuses as before. Through a worker guard the read is one fixed command, allowed as
+  inspection. Ran on an Android emulator
+  ([evidence](docs/testing/evidence/2026-12-27-matrix-variants-ios-and-locked-apps.md#two-device-commands-on-android)); the guard's rule is unit-tested.
+- `tapdance device shell` (MCP `device_shell`) returned only the end of a long output without
+  saying so in text. The limit is unchanged (the last 32,000 characters of stdout, the last 8,000 of
+  stderr); the CLI now warns on stderr when the output was cut, the result has a `note` beside
+  `truncated`, and the reference shows how to get the whole output through a file. Ran on an Android
+  emulator ([evidence](docs/testing/evidence/2026-12-27-matrix-variants-ios-and-locked-apps.md#two-device-commands-on-android)).
 
 ## [0.13.0] - 2026-12-26
 

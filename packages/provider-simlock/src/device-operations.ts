@@ -182,7 +182,9 @@ export async function runDeviceOperation(ctx: DeviceOperationContext, handle: Le
       // One argument: adb hands it to the emulator's own shell, which parses it (pipes, redirects).
       const r = await ctx.exec({ tool: "adb", args: ["shell", command], ...(op.stdin !== undefined ? { stdin: op.stdin } : {}) }, op.timeoutMs ?? 120_000);
       const cut = (text: string, max: number) => (text.length > max ? `…${text.slice(-max)}` : text);
-      return { ok: r.exitCode === 0, message: `exit ${r.exitCode}`, data: { exitCode: r.exitCode, stdout: cut(r.stdout, 32_000), stderr: cut(r.stderr, 8_000), truncated: r.stdout.length > 32_000 || r.stderr.length > 8_000 } };
+      const truncated = r.stdout.length > 32_000 || r.stderr.length > 8_000;
+      const note = "The output was cut: stdout keeps its last 32,000 characters and stderr its last 8,000. For all of it, send the output to a file under /sdcard/Download in the same command and pull that file.";
+      return { ok: r.exitCode === 0, message: `exit ${r.exitCode}`, data: { exitCode: r.exitCode, stdout: cut(r.stdout, 32_000), stderr: cut(r.stderr, 8_000), truncated, ...(truncated ? { note } : {}) } };
     }
     case "links": {
       const minutes = op.minutes ?? 5;
@@ -222,6 +224,13 @@ async function setting(ctx: DeviceOperationContext, handle: LeaseHandle, change:
       `The iOS simulator cannot go offline: it uses the Mac's network, so ${name} ${value} would only change the status bar`,
       "Test offline paths on Android (airplane on works there), or make the app's server unreachable in a test build. For a screenshot, status-bar-time keeps the clock.",
     );
+  }
+  // agent-device has no read for the animations; on Android the animator duration scale says it.
+  if (isAndroid && name === "animations" && value === undefined) {
+    const said = (await run(ctx, android.animatorScale(), "read the animations")).stdout.trim();
+    const scale = said === "" || said === "null" ? null : said;
+    const animations = scale !== null && Number.parseFloat(scale) === 0 ? "off" : "on";
+    return { ok: true, message: `Animations are ${animations} (${scale === null ? "the device gave no animator duration scale, so it uses its default" : `animator duration scale ${scale}`})`, data: { animations, scale } };
   }
   if (AGENT_DEVICE_SETTINGS.has(name)) {
     if (name === "location" && change.latitude !== undefined && change.longitude !== undefined) {
@@ -283,11 +292,12 @@ async function setting(ctx: DeviceOperationContext, handle: LeaseHandle, change:
         return { ok: true, message: `Rotated to ${value} (the device was slow to confirm; the screen is ${wanted}, ${w}×${h})` };
       }
       // The screen did not turn. On Android the Home Screen (the launcher) never rotates, so there is
-      // nothing to confirm (#65): the rotation is set and applies to the next app that can rotate.
+      // nothing to confirm (#65). The rotation is set, but Android takes it back once the Home Screen
+      // has been in front, so the next app may still open in portrait.
       if (isAndroid) {
         const front = /mCurrentFocus=Window\{\S+ \S+ ([A-Za-z][A-Za-z0-9_.]*)\//.exec((await ctx.exec(android.focusedWindow()).catch(() => ({ stdout: "" }))).stdout)?.[1];
         if (front && /launcher/i.test(front)) {
-          return { ok: true, message: `Set the rotation to ${value}; the Home Screen (${front}) does not rotate, so it stays portrait until an app that can rotate is in front` };
+          return { ok: true, message: `Set the rotation to ${value}; the Home Screen (${front}) does not rotate, and Android may drop the turn before an app is in front: set the orientation again once the app has started` };
         }
         if (front) {
           throw new TapdanceError("DEVICE_ERROR", `The screen did not turn to ${value}: ${front} stays ${wanted === "landscape" ? "portrait" : "landscape"}`, {

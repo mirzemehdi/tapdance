@@ -565,8 +565,9 @@ export function registerDeviceCommands(program: Command, globals: () => GlobalOp
         const timeout = intArg("--timeout", o.timeout, 1, 600);
         const stdin = o.stdin ? await readFile(o.stdin, "utf8") : undefined;
         const r = await t.device({ kind: "shell", command: command.join(" "), ...(stdin !== undefined ? { stdin } : {}), ...(timeout ? { timeoutMs: timeout * 1000 } : {}) });
-        const d = r.data as { exitCode: number; stdout: string; stderr: string };
+        const d = r.data as { exitCode: number; stdout: string; stderr: string; note?: string };
         out.result(r, () => [d.stdout.trimEnd(), d.stderr.trim() ? `stderr: ${d.stderr.trim()}` : ""].filter(Boolean).join("\n"));
+        if (d.note) out.warn(d.note);
         if (d.exitCode !== 0) process.exitCode = 1;
       }),
     );

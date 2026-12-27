@@ -227,9 +227,9 @@ async function readExtra(tapdance: Tapdance, name: Extra): Promise<string | unde
 
 const setSetting = (tapdance: Tapdance, name: "appearance" | "text-size" | Extra, value: string) => tapdance.device({ kind: "setting", change: { name, value } });
 
-/** Turns to landscape. An app that keeps its own orientation refuses the turn: the run goes on, and the variant's note says its last screen is portrait. */
-const turnToLandscape = (tapdance: Tapdance) =>
-  setSetting(tapdance, "orientation", "landscape").catch((e: unknown) => {
+/** Turns the screen. An app that keeps its own orientation refuses the turn: the run goes on, and the variant's note says its last screen did not turn. */
+const turn = (tapdance: Tapdance, value: string) =>
+  setSetting(tapdance, "orientation", value).catch((e: unknown) => {
     if (!(e instanceof TapdanceError) || e.details?.["reason"] !== "app-keeps-orientation") throw e;
   });
 
@@ -332,13 +332,13 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
             await setSetting(tapdance, "text-size", v.textSize);
             for (const name of extras) {
               const value = v[name] ?? state.before[name] ?? EXTRA[name];
-              if (name === "orientation" && value === "landscape") {
-                if (!launches) await turnToLandscape(tapdance);
+              if (name === "orientation") {
+                if (value !== "landscape" || !launches) await turn(tapdance, value);
               } else await setSetting(tapdance, name, value);
             }
           },
           afterStep: async (step) => {
-            if (step.action === "launch_app" && extras.includes("orientation") && (v.orientation ?? state.before?.orientation ?? EXTRA.orientation) === "landscape") await turnToLandscape(tapdance);
+            if (step.action === "launch_app" && extras.includes("orientation") && (v.orientation ?? state.before?.orientation ?? EXTRA.orientation) === "landscape") await turn(tapdance, "landscape");
           },
         });
       } catch (e) {
@@ -351,6 +351,8 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
       device ??= report.device;
       const last = await captureLast(tapdance, runDir, v.name);
       const viewport = last.screen?.viewport;
+      const wanted = extras.includes("orientation") ? (v.orientation ?? state.before?.orientation ?? EXTRA.orientation) : undefined;
+      const shape = !viewport || !viewport.width || !viewport.height || viewport.width === viewport.height ? undefined : viewport.width > viewport.height ? "landscape" : "portrait";
       const variant: MatrixVariant = {
         ...v,
         status: report.status,
@@ -358,7 +360,7 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
         runDir: report.evidenceDir,
         ...(last.screenshot ? { screenshot: last.screenshot } : {}),
         ...(last.tree ? { tree: last.tree } : {}),
-        ...(v.orientation && viewport && viewport.width > 0 && viewport.height > viewport.width ? { note: "The last screen is portrait: the app did not turn." } : {}),
+        ...(wanted && shape && shape !== wanted ? { note: `The last screen is ${shape}: the app did not turn.` } : {}),
       };
       variants.push(variant);
       screens.push({ ...v, ...(last.screen ? { screen: last.screen } : {}) });

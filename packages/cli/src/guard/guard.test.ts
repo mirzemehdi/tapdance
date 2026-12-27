@@ -669,6 +669,7 @@ describe("worker guard: hardening", () => {
       dc.android.chromeDebugApp(),
       dc.android.chromeNotifications(),
       dc.android.focusedWindow(),
+      dc.android.animatorScale(),
       dc.android.shade(true),
       dc.android.postNotification("Hi there", "Body with $(stuff)"),
       dc.android.pushShared("/sdcard/Download/song.mid", "TVRoZA=="),
@@ -711,6 +712,10 @@ describe("worker guard: hardening", () => {
       { tool: "adb", args: ["shell", "run-as", "com.example", "sh", "-c", "'reboot'"] },
       { tool: "adb", args: ["shell", "settings", "put", "global", "adb_enabled", "0"] },
       { tool: "adb", args: ["shell", "dumpsys", "notification", "--noredact"], stdin: "x" },
+      // Reading the animations (`setting animations` with no value) is that one key, with no stdin.
+      { tool: "adb", args: ["shell", "settings", "get", "global", "animator_duration_scale; reboot"] },
+      { tool: "adb", args: ["shell", "settings", "get", "secure", "android_id"] },
+      { tool: "adb", args: ["shell", "settings", "get", "global", "animator_duration_scale"], stdin: "x" },
       // The settle probe (#79) passes only as the exact fixed string, with no stdin.
       { tool: "adb", args: ["shell", `${dc.GUEST_STATE}; reboot`] },
       { tool: "adb", args: ["shell", `${dc.GUEST_STATE}\nreboot`] },
@@ -747,6 +752,11 @@ describe("worker guard: hardening", () => {
     // The settle probe is inspection: allowed with the device shell off.
     expect(execOf(dc.android.guestState(), defaults).ok).toBe(true);
     expect(execOf(dc.android.guestState(), GuardPolicySchema.parse({ allow: { deviceShell: false, inspection: false } })).ok).toBe(false);
+    // So is reading the animations.
+    expect(execOf(dc.android.animatorScale(), defaults).ok).toBe(true);
+    // On a phone too, as which app is in front: one value of the system, nothing of its owner.
+    expect(execOf(dc.android.animatorScale(), defaults, { physical: true }).ok).toBe(true);
+    expect(execOf(dc.android.animatorScale(), GuardPolicySchema.parse({ allow: { deviceShell: false, inspection: false } })).ok).toBe(false);
     expect(execOf(dc.android.postNotification("a", "b"), defaults).ok).toBe(true);
     expect(execOf(dc.android.postNotification("a", "b"), defaults, { physical: true }).ok).toBe(false);
     expect(execOf({ tool: "adb", args: ["shell", "input", "tap", "1", "2; reboot"] }, defaults).ok).toBe(false);

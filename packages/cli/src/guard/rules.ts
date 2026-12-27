@@ -402,6 +402,8 @@ export function execOf(body: unknown, policy: GuardPolicy, lease: { physical?: b
   // Raw taps (system pickers ignore the automation helper) and which window is in front.
   if (s.length === 4 && s[0] === "input" && s[1] === "tap" && /^\d{1,5}$/.test(s[2]!) && /^\d{1,5}$/.test(s[3]!)) return plain("interaction");
   if (s.length === 3 && s[0] === "dumpsys" && s[1] === "window" && s[2] === "displays") return plain("inspection");
+  // Whether animations are on (`setting animations` with no value): that one key, read only.
+  if (s.length === 4 && s[0] === "settings" && s[1] === "get" && s[2] === "global" && s[3] === "animator_duration_scale") return plain("inspection");
   // Notifications: an emulator's own shade is inspection; a physical phone's can hold the owner's
   // messages, so reading it (and posting anywhere) needs `notifications`.
   if (s.length === 3 && s[0] === "dumpsys" && s[1] === "notification" && s[2] === "--noredact") return plain(lease.physical ? "notifications" : "inspection");

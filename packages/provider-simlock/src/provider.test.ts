@@ -891,6 +891,38 @@ describe("iOS gaps (#48-#50)", () => {
     expect(await runDeviceOperation(ctx, handle, { kind: "setting", change: { name: "status-bar-time" } })).toMatchObject({ data: { time: "09:41" } });
     await expect(runDeviceOperation(ctx, handle, { kind: "uninstall", appId: "com.apple.Maps" })).rejects.toThrow(/system app/);
   });
+  // MOCKED: a fake lease exec and a fake agent-device client. No device.
+  it("reads the animations on Android from the animator duration scale; iOS keeps agent-device's refusal", async () => {
+    const { runDeviceOperation } = await import("./device-operations.js");
+    const android = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "android", deviceId: "emulator-5554" } as never;
+    const sent: unknown[] = [];
+    const read = (stdout: string) =>
+      runDeviceOperation({ client: {} as never, scope: {}, exec: (async (c: unknown) => (sent.push(c), { exitCode: 0, stdout, stderr: "" })) as never, local: true }, android, { kind: "setting", change: { name: "animations" } });
+    expect(await read("0\n")).toMatchObject({ ok: true, message: "Animations are off (animator duration scale 0)", data: { animations: "off", scale: "0" } });
+    expect(await read("0.0\n")).toMatchObject({ data: { animations: "off", scale: "0.0" } });
+    expect(await read("1.0\n")).toMatchObject({ ok: true, message: "Animations are on (animator duration scale 1.0)", data: { animations: "on", scale: "1.0" } });
+    for (const none of ["null\n", ""]) {
+      expect(await read(none)).toMatchObject({ ok: true, message: "Animations are on (the device gave no animator duration scale, so it uses its default)", data: { animations: "on", scale: null } });
+    }
+    expect(sent[0]).toEqual({ tool: "adb", args: ["shell", "settings", "get", "global", "animator_duration_scale"] });
+    const ios = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "ios", deviceId: "U" } as never;
+    const refuses = { settings: { update: async () => { throw { code: "INVALID_ARGS", message: "settings animations requires a state: on|off." }; } } };
+    let execs = 0;
+    await expect(runDeviceOperation({ client: refuses as never, scope: {}, exec: (async () => (execs++, { exitCode: 0, stdout: "", stderr: "" })) as never, local: true }, ios, { kind: "setting", change: { name: "animations" } })).rejects.toThrow(/requires a state/);
+    expect(execs).toBe(0);
+  });
+  // MOCKED: a fake lease exec. No device.
+  it("device shell says when it cut a long output and how much it kept", async () => {
+    const { runDeviceOperation } = await import("./device-operations.js");
+    const android = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "android", deviceId: "emulator-5554" } as never;
+    const shell = (stdout: string) => runDeviceOperation({ client: {} as never, scope: {}, exec: (async () => ({ exitCode: 0, stdout, stderr: "" })) as never, local: true }, android, { kind: "shell", command: "logcat -d" });
+    const long = await shell(`${"x".repeat(40_000)}END`);
+    expect(long.data).toMatchObject({ truncated: true, note: "The output was cut: stdout keeps its last 32,000 characters and stderr its last 8,000. For all of it, send the output to a file under /sdcard/Download in the same command and pull that file." });
+    expect(String(long.data?.["stdout"])).toMatch(/^…x+END$/);
+    const short = await shell("ok\n");
+    expect(short.data).toMatchObject({ truncated: false, stdout: "ok\n" });
+    expect(short.data).not.toHaveProperty("note");
+  });
   it("maps the Home Screen snapshot refusal to a launch hint", () => {
     const e = fromAgentDeviceError({ message: "iOS snapshot requires an active app session for this device. Run open first.", details: { hint: "agent-device open <app>" } }, "inspect");
     expect(e.hint).toMatch(/Home Screen/);
@@ -1201,7 +1233,7 @@ describe("iOS gaps (#48-#50)", () => {
     const portraitScreen = { command: { orientation: async () => { throw slow; } }, capture: { snapshot: async () => ({ viewport: { width: 1080, height: 2400 } }) } };
     const focused = (pkg: string) => (async () => ({ exitCode: 0, stdout: `  mCurrentFocus=Window{abc u0 ${pkg}/${pkg}.Main}\n`, stderr: "" })) as never;
     const home = await runDeviceOperation({ client: portraitScreen as never, scope: {}, exec: focused("com.google.android.apps.nexuslauncher"), local: true }, handle, { kind: "setting", change: { name: "orientation", value: "landscape" } });
-    expect(home.message).toMatch(/Home Screen \(com.google.android.apps.nexuslauncher\) does not rotate/);
+    expect(home.message).toMatch(/Home Screen \(com.google.android.apps.nexuslauncher\) does not rotate, and Android may drop the turn/);
     await expect(runDeviceOperation({ client: portraitScreen as never, scope: {}, exec: focused("com.example.portraitonly"), local: true }, handle, { kind: "setting", change: { name: "orientation", value: "landscape" } })).rejects.toMatchObject({ message: expect.stringMatching(/com.example.portraitonly stays portrait/), details: { reason: "app-keeps-orientation" } });
     // agent-device 0.22.15 waits for the turn itself and says so in other words: one try, then the same two answers.
     let tries = 0;

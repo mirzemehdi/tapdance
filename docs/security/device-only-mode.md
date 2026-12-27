@@ -197,7 +197,8 @@ and `host up --idle-stop` commands write them.
   `simctl status_bar override --time HH:MM` / `clear`; `adb shell am force-stop <package>`,
   `adb shell pidof <package>`, `adb logcat` with fixed flags, `adb shell am start -W` with validated
   intent fields, `input tap <x> <y>` (a raw tap, for system screens that ignore the automation helper),
-  `dumpsys window displays` (which app is in front), `dumpsys notification`, the notification shade, a
+  `dumpsys window displays` (which app is in front),
+  `settings get global animator_duration_scale` (whether animations are on), `dumpsys notification`, the notification shade, a
   shell test notification, and files: base64 on stdin or stdout to `/sdcard/{Download,
   Pictures,DCIM,Documents,Movies,Music}/<name>` or a debuggable app's own `files/`, `cache/`,
   `databases/`, `shared_prefs/`, `no_backup/` (24 MB at most; the file may sit in one subfolder, such as

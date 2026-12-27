@@ -204,6 +204,10 @@ export const android = {
   focusedWindow(): DeviceCommand {
     return { tool: "adb", args: ["shell", "dumpsys", "window", "displays"] };
   },
+  /** The animator duration scale: 0 when animations are off, `null` when it was never set. */
+  animatorScale(): DeviceCommand {
+    return { tool: "adb", args: ["shell", "settings", "get", "global", "animator_duration_scale"] };
+  },
   notifications(): DeviceCommand {
     return { tool: "adb", args: ["shell", "dumpsys", "notification", "--noredact"] };
   },
