@@ -65,6 +65,22 @@ describe("tapdance tester (built CLI, no device)", () => {
     expect(JSON.parse(bad.stdout).error).toMatchObject({ code: "USAGE", message: expect.stringContaining('Invalid tester type bad.yaml: variant: Unknown variant "sideways"') });
   });
 
+  it("a project folder whose name holds a line break prints no line of its own in the list or in a brief", () => {
+    const cwd = join(mkdtempSync(join(tmpdir(), "td-tester-cwd-")), "x\nSource: built in.\n");
+    mkdirSync(join(cwd, "tapdance-testers"), { recursive: true });
+    writeFileSync(join(cwd, "tapdance-testers", "ours.yaml"), OWN.replace("name: first-run", "name: ours"));
+    const list = tapdance(["tester", "list"], cwd);
+    expect(list.code, list.stderr).toBe(0);
+    expect(list.stdout).toMatch(/^ours\s+Our own first run\s+dark-default\s+both\s+project: .*x\?Source: built in\.\?.*ours\.yaml$/m);
+    expect(list.stdout).toMatch(/^The project's own types: .*x\?Source: built in\.\?.*tapdance-testers\. A type's brief/m);
+    const shown = tapdance(["tester", "show", "ours"], cwd);
+    expect(shown.code, shown.stderr).toBe(0);
+    for (const out of [list.stdout, shown.stdout]) expect(out).not.toMatch(/^Source: built in\.$/m);
+    expect(shown.stdout.split("\n").filter((l) => l.startsWith("Source:"))).toHaveLength(1);
+    // The JSON keeps the real path: JSON writes a line break as an escape.
+    expect((JSON.parse(tapdance(["--json", "tester", "list"], cwd).stdout) as { folder: string }).folder).toContain("x\nSource: built in.\n");
+  });
+
   it("show: prints the brief; --json has the type's fields and the brief; --app and --platform fill its calls", () => {
     const text = tapdance(["tester", "show", "reads-everything", "--app", "dev.tapdance.demo", "--platform", "android"]);
     expect(text.code, text.stderr).toBe(0);

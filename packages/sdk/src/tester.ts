@@ -3,8 +3,8 @@ import { basename, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
-import { TapdanceError, type DeviceSettingName, type Platform, type ResolvedConfig } from "@tapdance/core";
-import { ALL_VARIANTS, MATRIX_VARIANTS } from "./matrix.js";
+import { DEVICE_SETTING_READS, TapdanceError, type DeviceSettingName, type Platform, type ResolvedConfig } from "@tapdance/core";
+import { ALL_VARIANTS, EXTRA, MATRIX_VARIANTS } from "./matrix.js";
 import { issuePath } from "./scenario.js";
 
 /**
@@ -22,13 +22,13 @@ export const TESTER_TYPES_FOLDER = "tapdance-testers";
 
 const DOCS = "https://github.com/mirzemehdi/tapdance/blob/main/docs/tester-types.md";
 
-/** A control character, or a line or paragraph separator: what could make text of a file look like a line of Tapdance's own. */
-const CONTROL = /[\p{Cc}\u2028\u2029]/gu;
+/** A control character, a line or paragraph separator, or an invisible format character (a direction override): what could make text of a file look like a line of Tapdance's own. */
+const CONTROL = /[\p{Cc}\p{Cf}\u2028\u2029]/gu;
 
-/** Text of a file as a message may repeat it: with no control character. */
+/** Text of a file, or the path of one, as a message or a brief may repeat it: with none of those characters. */
 const plain = (text: string): string => text.replace(CONTROL, "?");
 
-const line = (max: number) => z.string().min(1).max(max).regex(/^[^\p{Cc}\u2028\u2029]*$/u, "one line, with no line break and no control character");
+const line = (max: number) => z.string().min(1).max(max).regex(/^[^\p{Cc}\p{Cf}\u2028\u2029]*$/u, "one line, with no line break, no control character and no invisible format character");
 const lines = z.array(line(300)).min(1).max(12);
 const count = (most: number) => z.number("a positive whole number").int("a positive whole number").min(1, "a positive whole number").max(most);
 
@@ -75,6 +75,10 @@ export const TesterTypeSchema = z
     const problem = t.variant === undefined ? undefined : testerVariantProblem(t.variant);
     if (problem !== undefined) ctx.addIssue({ code: "custom", path: ["variant"], message: problem });
     if (t.platforms && new Set(t.platforms).size !== t.platforms.length) ctx.addIssue({ code: "custom", path: ["platforms"], message: "Name each platform once" });
+    // A variant that sets the animations runs on Android only: a type written for iOS alone could never be shown.
+    if (problem === undefined && t.platforms && !t.platforms.includes("android") && ROWS.find((v) => v.name === t.variant)?.["animations"] !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["platforms"], message: `The variant "${t.variant}" needs an Android emulator (the iOS simulator has no switch for animations), and this type is written for ios only` });
+    }
   });
 
 export type TesterType = z.output<typeof TesterTypeSchema>;
@@ -247,7 +251,7 @@ export function variantLines(row: VariantRow, app: string, platform: Platform | 
     before.push(
       "  high-contrast (read it before you set anything else):",
       `    read  ${setting("high-contrast")}`,
-      "    A device that refuses the read has no such switch: stop here, change nothing and report stuck.",
+      "    A device that refuses the read has no such switch: stop here, change nothing, skip the variant's put-back (nothing was set) and report stuck.",
       `    set   ${setting("high-contrast", highContrast)}`,
     );
     back.push(`  ${setting("high-contrast", READ)}`);
@@ -259,7 +263,7 @@ export function variantLines(row: VariantRow, app: string, platform: Platform | 
   );
   if (animations) {
     before.push("  animations (Android only: the iOS simulator has no switch for them, so this type cannot run there):", `    read  ${setting("animations")}`, `    set   ${setting("animations", animations)}`);
-    back.push(`  ${setting("animations", READ)}`);
+    back.push(`  ${setting("animations", READ)}  (when the read failed: ${EXTRA.animations})`);
   }
   const ios = [`    read  ${setting("language")}`, `    set   ${setting("language", language)}  (the device's language; an app with no texts in it keeps its own language and direction)`];
   const android = [`    set   ${call("launch_app", { app_id: app, locale: language }, `tapdance app launch ${app} --locale ${language}`)}  (the app's own language, Android 13 or later; it starts the app again)`];
@@ -274,10 +278,10 @@ export function variantLines(row: VariantRow, app: string, platform: Platform | 
     before.push("  language:", ...android);
     back.push(androidBack);
   } else if (language) {
-    before.push("  language. On iOS:", ...ios, "  On Android:", ...android);
+    before.push("  language. On iOS:", ...ios, "  On Android, in place of the start below:", ...android);
     back.push(iosBack.replace(/^ {2}/, "  On iOS: "), androidBack.replace(/^ {2}/, "  On Android: "));
   }
-  if (!(language && platform === "android")) before.push("Then start the app again, so that it takes the settings:", `    ${relaunch}`);
+  if (!(language && platform === "android")) before.push(`Then start the app, so that it takes the settings${language && platform === undefined ? " (iOS)" : ""}:`, `    ${relaunch}`);
   if (orientation) {
     before.push(
       "  orientation, once the app is in front:",
@@ -285,7 +289,7 @@ export function variantLines(row: VariantRow, app: string, platform: Platform | 
       `    set   ${setting("orientation", orientation)}`,
       "  Set it again after every later start of the app: Android drops the turn when the Home Screen has been in front. An app that keeps its own orientation refuses the turn: go on, and say so in your report.",
     );
-    back.push(`  ${setting("orientation", READ)}`);
+    back.push(`  ${setting("orientation", READ)}  (when the read failed: ${EXTRA.orientation})`);
   }
   return { before, back };
 }
@@ -317,14 +321,18 @@ export function testerBrief(type: TesterType & Partial<Pick<ListedTesterType, "s
   const variant = row ? variantLines(row, app, platform) : undefined;
   const { steps, minutes } = type.budget;
   const limits = [...(steps !== undefined ? [`at most ${steps} ${steps === 1 ? "step" : "steps"}`] : []), ...(minutes !== undefined ? [`at most ${minutes} ${minutes === 1 ? "minute" : "minutes"}`] : [])].join(" and ");
+  // The settings with a read, from the table the provider is held to: on the brief's platform, or each with its platform.
+  const reads = DEVICE_SETTING_READS.filter((s) => !("platform" in s) || platform === undefined || s.platform === platform)
+    .map((s) => ("platform" in s && platform === undefined ? `${s.name} (${s.platform === "ios" ? "iOS" : "Android"})` : s.name))
+    .join(", ");
   const file = `tester-${type.name}.scenario.yaml`;
   const out = `runs/tester-${type.name}`;
   const source =
-    type.source === "built-in" ? "Source: built in." : type.source === "project" ? `Source: this project's file ${type.path}${type.replacesBuiltIn ? ", which replaces the built-in type of this name" : ""}.` : undefined;
+    type.source === "built-in" ? "Source: built in." : type.source === "project" ? `Source: this project's file ${plain(type.path ?? "")}${type.replacesBuiltIn ? ", which replaces the built-in type of this name" : ""}.` : undefined;
   const head = [source, options.appId ? `App: ${options.appId}.` : undefined, platform ? `Platform: ${platform}.` : undefined].filter((part) => part !== undefined);
   // How to end, lettered in order: the variant's own step is there only for a type that names one.
   const end = [
-    "Put back every device setting the mission had you change, to what you read before you changed it; a setting with no read goes back to the value the mission ends with. Do this first, before the replay, also when you are out of budget or stuck.",
+    "Put back every device setting the mission had you change, to the value it had before the mission changed it: what you read, or, for a setting with no read, what a device has when it is leased (airplane: off). Do this first, before the replay, also when you are out of budget or stuck.",
     [
       `Save the session as a scenario file in the project, ${file}. Over MCP: get_test_artifacts {} names session.scenario.yaml, your successful actions as a scenario with a checkpoint for each screenshot; copy it, read the comments at its top and change what they name. From a shell nothing is written down for you: write the steps you took as a scenario file, with a checkpoint step at each screen you took a note at. Name targets by text or id: a ref does not outlive its screen. For example:`,
       `      name: tester ${type.name}`,
@@ -333,6 +341,8 @@ export function testerBrief(type: TesterType & Partial<Pick<ListedTesterType, "s
       `        - launch_app: { app_id: ${app}, relaunch: true }`,
       '        - type_text: { text: "ada@example.com", into_text: "Email" }',
       '        - tap: { text: "Sign in" }',
+      "        - swipe: { direction: down }",
+      "        - press_key: { key: home }",
       '        - checkpoint: { name: "<the note>" }',
       "   The other steps: tapdance run --help.",
     ].join("\n"),
@@ -340,7 +350,7 @@ export function testerBrief(type: TesterType & Partial<Pick<ListedTesterType, "s
     "Add the findings to that run (part 5).",
     ...(variant ? ["Put back the variant's settings (part 3)."] : []),
     `Release the device: ${call("release_device", {}, "tapdance device release")}`,
-    "Report: this tester type, how the session ended in one of three words (finished, out of budget, or stuck), the steps and minutes you used, each finding with its evidence label, the run's verdict with its proofPath, and each device setting you could not put back.",
+    "Report: this tester type, how the session ended in one of three words (finished, out of budget, or stuck), the steps and minutes you used, each finding with its evidence label, the run's verdict with its proofPath, each line of the mission you did not try, and each device setting you could not put back.",
   ];
   return [
     `Tester type: ${type.name}`,
@@ -351,34 +361,35 @@ export function testerBrief(type: TesterType & Partial<Pick<ListedTesterType, "s
     "",
     "1. The mission: what to try",
     ...type.mission.map((l) => `- ${l}`),
+    "A line that needs a screen this app does not have (a list, a detail screen, a step that loads) is not a finding: skip that line and name it in your report as not tried.",
     "",
     "2. What counts as a finding",
     ...type.finding.map((l) => `- ${l}`),
     "Something that only differs from what you would have built is not a finding.",
     "",
     "3. The device",
-    "Lease a device when this session holds none, and start the app:",
+    `Lease a device when this session holds none${variant ? "" : ", and start the app"}:`,
     `    ${call("lease_device", { platform: os }, `tapdance device lease --platform ${os}`)}`,
-    `    ${call("launch_app", { app_id: app, relaunch: true }, `tapdance app launch ${app} --relaunch`)}`,
+    ...(variant ? [] : [`    ${call("launch_app", { app_id: app, relaunch: true }, `tapdance app launch ${app} --relaunch`)}`]),
     "  An app that is not on the device is installed first: install_app with the path of the build (shell: tapdance app install <path>).",
     ...(variant ? variant.before : ["This type names no device variant: there is nothing to set before the mission."]),
-    "A device setting the mission itself has you change (the network, the orientation) is yours to put back, in part 6: read it before you change it, where the setting has a read (the same call with no value), and write the answer down.",
+    "A device setting the mission itself has you change (the network, the orientation) is yours to put back, in part 6: read it before you change it, where the setting has a read (the list is below), and write the answer down.",
     "The tools you drive it with, each with the same for a shell:",
     `  ${call("inspect_screen", {}, "tapdance ui inspect")}: the screen's controls, each with a ref, a role and a label. Choose targets from it.`,
     `  ${call("inspect_screen", { all: true }, "tapdance ui inspect --all")}: every element, also the texts that are no control (a title, an error text, a label). Read a screen with this one: the plain call leaves those texts out.`,
     `  ${call("tap", { text: "Sign in" }, 'tapdance ui tap --text "Sign in"')}: by the visible text. By ref: ${call("tap", { ref: "@e7" }, "tapdance ui tap --ref @e7")}`,
     `  ${call("type_text", { text: "ada@example.com", into_text: "Email" }, 'tapdance ui type "ada@example.com" --text "Email"')}: replaces the field's content. By ref: ${call("type_text", { text: "ada@example.com", into_ref: "@e7" }, 'tapdance ui type "ada@example.com" --ref @e7')}`,
-    "  swipe (tapdance ui swipe), wait_for (tapdance ui wait)",
-    "  press_key (tapdance ui key): back, home, enter, dismiss_keyboard, app_switcher",
+    `  ${call("swipe", { direction: "down" }, "tapdance ui swipe --direction down")}: up, down, left or right, the way the finger moves (up scrolls the content down). wait_for (tapdance ui wait)`,
+    `  ${call("press_key", { key: "home" }, "tapdance ui key home")}: back, home, enter, dismiss_keyboard or app_switcher`,
     "  handle_alert (tapdance ui alert): get, accept or dismiss a system dialog",
     "  launch_app (tapdance app launch), stop_app (tapdance app stop), kill_app (tapdance app kill: the app ended the way a user swipes it away), clear_app_data (tapdance app clear)",
-    "  set_device_setting (tapdance device setting): a device setting, read when no value is given",
+    `  set_device_setting (tapdance device setting): a device setting. The same call with no value reads it, for the settings that have a read: ${reads}. The others have no read, airplane and appearance among them: give them a value.`,
     "  take_screenshot (tapdance screenshot), audit_screen (tapdance ui audit), get_crash_logs (tapdance logs --crash)",
     ...(variant ? ["At the end, put back what you set for the variant:", ...variant.back] : []),
     "Tapdance enforces nothing here but what those calls set on the device. The mission, what counts as a finding, the budget and how to end are text for you to follow: nothing checks them.",
     "",
     "4. The budget",
-    `${limits.charAt(0).toUpperCase()}${limits.slice(1)}${steps !== undefined && minutes !== undefined ? ": stop at whichever comes first" : ""}. A step is one call that acts on the device (a tap, typed text, a swipe, a key, a start of the app); a read such as inspect_screen is none.`,
+    `${limits.charAt(0).toUpperCase()}${limits.slice(1)}${steps !== undefined && minutes !== undefined ? ": stop at whichever comes first" : ""}. A step is one call that acts on the app (a tap, typed text, a swipe, a key, a start or an end of the app); a read such as inspect_screen is none, and neither is a device setting call or an install.`,
     "The replay does not count against the budget, and neither do the other calls of part 6.",
     "You keep the count yourself: Tapdance counts no steps and no minutes for a session and stops nothing.",
     "",

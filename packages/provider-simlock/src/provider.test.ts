@@ -1,8 +1,9 @@
+import { readFileSync, readdirSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { TapdanceError, parseTarget } from "@tapdance/core";
+import { DEVICE_SETTINGS, DEVICE_SETTING_READS, TapdanceError, parseTarget } from "@tapdance/core";
 import {
   SimlockHttp,
   fromAgentDeviceError,
@@ -949,6 +950,47 @@ describe("iOS gaps (#48-#50)", () => {
     let execs = 0;
     await expect(runDeviceOperation({ client: refuses as never, scope: {}, exec: (async () => (execs++, { exitCode: 0, stdout: "", stderr: "" })) as never, local: true }, ios, { kind: "setting", change: { name: "animations" } })).rejects.toThrow(/requires a state/);
     expect(execs).toBe(0);
+  });
+  // MOCKED: a fake lease exec and a fake agent-device client that reads only what agent-device's own table calls readable. No device.
+  it("DEVICE_SETTING_READS names the settings a call with no value reads, on each platform, and no other", async () => {
+    const { runDeviceOperation } = await import("./device-operations.js");
+    // agent-device's table of settings, as the installed module declares it: a setting with `readable: true` is read when no state is given.
+    const dist = new URL("../node_modules/agent-device/dist/src/", import.meta.url);
+    const declared = readdirSync(dist)
+      .filter((file) => file.endsWith(".d.ts"))
+      .map((file) => readFileSync(new URL(file, dist), "utf8"))
+      .map((text) => /declare const SETTINGS: \{\n([\s\S]*?)\n\};/.exec(text)?.[1])
+      .find((table) => table !== undefined);
+    expect(declared).toBeDefined();
+    const readable = new Set(
+      declared!
+        .split(/^ {2}readonly /m)
+        .filter((block) => block.includes("readonly readable: true;"))
+        .map((block) => /^'?([a-z-]+)'?: \{/.exec(block)![1]!),
+    );
+    expect(readable.has("text-size")).toBe(true);
+    expect(declared).toMatch(/^ {2}readonly airplane: \{/m);
+    const reads: string[] = [];
+    for (const platform of ["android", "ios"] as const) {
+      for (const name of DEVICE_SETTINGS) {
+        let changed = false;
+        const client = {
+          settings: {
+            update: async (o: { setting: string; state?: string }) => {
+              if (o.state !== undefined) changed = true;
+              else if (!readable.has(o.setting)) throw { code: "INVALID_ARGS", message: `settings ${o.setting} requires a state.` };
+              return { message: `${o.setting} is read` };
+            },
+          },
+          capture: { snapshot: async () => ({ viewport: { width: 400, height: 800 } }) },
+        };
+        const exec = async () => ({ exitCode: 0, stdout: platform === "android" ? "1" : "enabled", stderr: "" });
+        const handle = { provider: "simlock", leaseId: "l", sessionId: "s", platform, deviceId: "D" } as never;
+        const read = await runDeviceOperation({ client: client as never, scope: {}, exec: exec as never, local: true }, handle, { kind: "setting", change: { name } }).then((r) => r.ok && !changed, () => false);
+        if (read) reads.push(`${name} ${platform}`);
+      }
+    }
+    expect(reads.sort()).toEqual(DEVICE_SETTING_READS.flatMap((s) => ("platform" in s ? [s.platform] : (["android", "ios"] as const)).map((platform) => `${s.name} ${platform}`)).sort());
   });
   // MOCKED: a fake lease exec. No device.
   it("high-contrast sets and reads Android's high contrast text and the iOS simulator's Increase Contrast", async () => {

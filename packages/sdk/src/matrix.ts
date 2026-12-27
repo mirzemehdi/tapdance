@@ -68,7 +68,7 @@ export const ALL_VARIANTS: ReadonlyArray<VariantSettings> = [...MATRIX_VARIANTS,
 export const MATRIX_VARIANT_NAMES: readonly string[] = ALL_VARIANTS.map((v) => v.name);
 
 /** The settings only some variants change, with the value assumed when the device's own cannot be read. The other variants of a matrix run with the device's own. */
-const EXTRA = { orientation: "portrait", animations: "on", highContrast: "off" } as const;
+export const EXTRA = { orientation: "portrait", animations: "on", highContrast: "off" } as const;
 type Extra = keyof typeof EXTRA;
 
 /** The language assumed on iOS when the device's own cannot be read. */

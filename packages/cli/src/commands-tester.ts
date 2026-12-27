@@ -8,7 +8,10 @@ function platformArg(value: string): Platform {
   throw new TapdanceError("USAGE", `--platform must be android or ios, not "${value}"`);
 }
 
-const from = (t: ListedTesterType): string => (t.source === "built-in" ? "built in" : `project: ${t.path}${t.replacesBuiltIn ? " (replaces the built-in type)" : ""}`);
+/** A path as the list prints it: a folder's name is the user's, so a line break or another control or format character in it is not printed. */
+const plain = (path: string): string => path.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, "?");
+
+const from = (t: ListedTesterType): string => (t.source === "built-in" ? "built in" : `project: ${plain(t.path ?? "")}${t.replacesBuiltIn ? " (replaces the built-in type)" : ""}`);
 
 export function registerTesterCommands(program: Command, globals: () => GlobalOptions): void {
   const tester = program.command("tester").description("Tester types: one kind of person using an app, as a brief your agent follows. Tapdance runs no tester and calls no model");
@@ -25,7 +28,7 @@ export function registerTesterCommands(program: Command, globals: () => GlobalOp
         const dir = await folder();
         const types = await listTesterTypes(dir);
         out.result({ folder: dir, testerTypes: types.map(testerTypeSummary) }, () =>
-          [table(types.map((t) => [t.name, t.title, t.variant ?? "–", t.platforms?.join(", ") ?? "both", from(t)])), dim(`The project's own types: ${dir}. A type's brief: tapdance tester show <name>`)].join("\n"),
+          [table(types.map((t) => [t.name, t.title, t.variant ?? "–", t.platforms?.join(", ") ?? "both", from(t)])), dim(`The project's own types: ${plain(dir)}. A type's brief: tapdance tester show <name>`)].join("\n"),
         );
       } catch (error) {
         process.exitCode = out.error(error);

@@ -808,7 +808,7 @@ file and what is wrong in it), that is over 64 KB or cannot be read, or whose na
 characters than letters, digits, dots, dashes and underscores. A folder and a link in that folder
 are not read. Exit code 8 (`NOT_SUPPORTED`) for a platform the type is not
 written for (`offline` with `--platform ios`) and for a type on the variant `reduced-motion` with
-`--platform ios`. Unit-tested; two built-in briefs (`reads-everything`, `odd-input`) were followed once from a shell on an Android emulator, before the fixes those sessions led to ([evidence](testing/evidence/2026-12-27-tester-types.md)); the brief as it is now, the MCP tools, iOS and the other types have not run on a device.
+`--platform ios`. A file that names `reduced-motion` and only `ios` in `platforms` is refused with exit code 2 when it is read. A line break or another control or format character in the path of the project's folder is printed as `?`; `--json` keeps the path as it is. Unit-tested; four briefs (`reads-everything`, `odd-input`, `offline` and a project's own type on the variant `high-contrast`) were followed from a shell on an Android emulator, each before the last fixes those sessions led to ([evidence](testing/evidence/2026-12-27-tester-types.md)); the brief as it is now, the MCP tools, iOS and the other built-in types have not run on a device.
 
 ### `proof comment`
 

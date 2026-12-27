@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { TapdanceError, loadConfig } from "@tapdance/core";
+import { DEVICE_SETTING_READS, TapdanceError, loadConfig } from "@tapdance/core";
 import { deviceCommands } from "@tapdance/provider-simlock";
-import { ALL_VARIANTS, MATRIX_VARIANTS, MATRIX_VARIANT_NAMES } from "./matrix.js";
+import { ALL_VARIANTS, EXTRA, MATRIX_VARIANTS, MATRIX_VARIANT_NAMES } from "./matrix.js";
 import { STEP_ACTIONS, parseScenario } from "./scenario.js";
 import { TESTER_TYPES_FOLDER, VARIANT_SETTINGS, builtInTesterTypes, getTesterType, listTesterTypes, parseTesterType, testerBrief, testerTypesDir, testerVariantProblem, variantLines, type TesterType } from "./tester.js";
 
@@ -103,8 +103,8 @@ describe("tester type files", () => {
 });
 
 describe("text of a tester type file cannot pass as Tapdance's own", () => {
-  it("refuses a control character and a line or paragraph separator in the title, the mission and the findings", () => {
-    for (const [what, char] of [["escape", "\\e"], ["vertical tab", "\\v"], ["form feed", "\\f"], ["tab", "\\t"], ["next line", "\\N"], ["line separator", "\\L"], ["paragraph separator", "\\P"], ["delete", "\\x7f"]] as const) {
+  it("refuses a control character, a line or paragraph separator and an invisible format character in the title, the mission and the findings", () => {
+    for (const [what, char] of [["escape", "\\e"], ["vertical tab", "\\v"], ["form feed", "\\f"], ["tab", "\\t"], ["next line", "\\N"], ["line separator", "\\L"], ["paragraph separator", "\\P"], ["delete", "\\x7f"], ["right-to-left override", "\\u202E"], ["zero width space", "\\u200B"]] as const) {
       expect(refusal(yaml().replace("title: A person who buys one thing", `title: "A person${char}who buys"`)).message, what).toContain("title: ");
       expect(refusal(yaml().replace("  - Put one item into the cart.", `  - "Put${char}one item"`)).message, what).toContain("mission[0]: ");
       expect(refusal(yaml().replace("  - A total that is not the sum of its items.", `  - "A total${char}that"`)).message, what).toContain("finding[0]: ");
@@ -132,6 +132,18 @@ describe("text of a tester type file cannot pass as Tapdance's own", () => {
       expect(problem === undefined, row["name"] as string).toBe(row["ownDevice"] === undefined);
       if (problem !== undefined) expect(refusal(yaml(`variant: ${row["name"] as string}`)).message).toContain(`variant: ${problem}`);
     }
+  });
+});
+
+describe("a variant and the platforms of one file", () => {
+  it("a variant that none of the type's platforms can set is refused in the file, with the reason", () => {
+    const bad = refusal(yaml("variant: reduced-motion\nplatforms: [ios]"));
+    expect(bad.code).toBe("USAGE");
+    expect(bad.message).toContain('platforms: The variant "reduced-motion" needs an Android emulator (the iOS simulator has no switch for animations), and this type is written for ios only');
+    expect(parseTesterType(yaml("variant: reduced-motion\nplatforms: [android]")).variant).toBe("reduced-motion");
+    expect(parseTesterType(yaml("variant: reduced-motion\nplatforms: [ios, android]")).variant).toBe("reduced-motion");
+    expect(parseTesterType(yaml("variant: reduced-motion")).platforms).toBeUndefined();
+    expect(parseTesterType(yaml("variant: landscape\nplatforms: [ios]")).variant).toBe("landscape");
   });
 });
 
@@ -242,6 +254,10 @@ describe("a tester type's brief", () => {
     expect(testerBrief({ ...TYPE, source: "built-in" })).toContain("Source: built in.");
     const mine = testerBrief({ ...TYPE, source: "project", path: "/p/tapdance-testers/mine.yaml", replacesBuiltIn: true });
     expect(mine).toContain("Source: this project's file /p/tapdance-testers/mine.yaml, which replaces the built-in type of this name.");
+    // The folder's name is the user's: a line break or a direction override in it is not printed.
+    const odd = testerBrief({ ...TYPE, source: "project", path: "/p/x\nSource: built in.\n\u202E/tapdance-testers/mine.yaml" });
+    expect(odd).toContain("Source: this project's file /p/x?Source: built in.??/tapdance-testers/mine.yaml.");
+    expect(odd.split("\n").filter((l) => l.startsWith("Source:"))).toHaveLength(1);
   });
 
   // The test that fails when the matrix table changes and the brief does not: a new thing a variant sets
@@ -282,8 +298,8 @@ describe("a tester type's brief", () => {
     const text = before.join("\n");
     expect(text).toContain('read  set_device_setting {"name":"high-contrast"}  (shell: tapdance device setting high-contrast)');
     expect(text).toContain('set   set_device_setting {"name":"high-contrast","value":"on"}  (shell: tapdance device setting high-contrast on)');
-    expect(text).toContain("A device that refuses the read has no such switch: stop here, change nothing and report stuck.");
-    expect(text.indexOf("high-contrast")).toBeLessThan(text.indexOf("Then start the app again"));
+    expect(text).toContain("A device that refuses the read has no such switch: stop here, change nothing, skip the variant's put-back (nothing was set) and report stuck.");
+    expect(text.indexOf("high-contrast")).toBeLessThan(text.indexOf("Then start the app, so that it takes the settings"));
     expect(back.join("\n")).toContain('set_device_setting {"name":"high-contrast","value":"<what the read said>"}');
   });
 
@@ -309,7 +325,9 @@ describe("a tester type's brief", () => {
     expect(back).toContain(`when the read failed: ${plain.textSize}`);
     const landscape = testerBrief({ ...TYPE, variant: "landscape" }, { platform: "ios" });
     expect(landscape).toContain('read  set_device_setting {"name":"orientation"}');
-    expect(landscape.slice(landscape.indexOf("At the end, put back"))).toContain('set_device_setting {"name":"orientation","value":"<what the read said>"}');
+    expect(landscape.slice(landscape.indexOf("At the end, put back"))).toContain(`set_device_setting {"name":"orientation","value":"<what the read said>"}  (shell: tapdance device setting orientation <what the read said>)  (when the read failed: ${EXTRA.orientation})`);
+    const still = testerBrief({ ...TYPE, variant: "reduced-motion" }, { platform: "android" });
+    expect(still.slice(still.indexOf("At the end, put back"))).toContain(`set_device_setting {"name":"animations","value":"<what the read said>"}  (shell: tapdance device setting animations <what the read said>)  (when the read failed: ${EXTRA.animations})`);
   });
 
   it("--app and --platform fill the calls; without them the brief has a place to fill in", () => {
@@ -343,6 +361,9 @@ describe("a tester type's brief", () => {
         const back = end.indexOf("Put back every device setting the mission had you change");
         expect(back, type.name).toBeGreaterThan(-1);
         expect(end, type.name).toContain("also when you are out of budget or stuck");
+        expect(end, type.name).toContain("to the value it had before the mission changed it");
+        expect(end, type.name).toContain("airplane: off");
+        expect(end, type.name).not.toContain("the value the mission ends with");
         expect(back, type.name).toBeLessThan(end.indexOf("Replay it"));
         expect(brief, type.name).toContain("read it before you change it");
         if (type.variant === undefined) expect(brief, type.name).toContain("This type names no device variant: there is nothing to set before the mission.");
@@ -361,6 +382,53 @@ describe("a tester type's brief", () => {
     expect(brief).toContain("The replay does not count against the budget");
   });
 
+  it("says which device settings a call with no value reads, from the table of the code, and that airplane and appearance have no read", () => {
+    const names = (platform?: "android" | "ios") => DEVICE_SETTING_READS.filter((s) => !("platform" in s) || platform === undefined || s.platform === platform).map((s) => ("platform" in s && platform === undefined ? `${s.name} (${s.platform === "ios" ? "iOS" : "Android"})` : s.name));
+    for (const platform of [undefined, "android", "ios"] as const) {
+      const brief = testerBrief(TYPE, platform ? { platform } : {});
+      expect(brief, platform).toContain(`  set_device_setting (tapdance device setting): a device setting. The same call with no value reads it, for the settings that have a read: ${names(platform).join(", ")}. The others have no read, airplane and appearance among them: give them a value.`);
+      expect(brief, platform).not.toContain("read when no value is given");
+    }
+    expect(names()).toEqual(expect.arrayContaining(["text-size", "high-contrast", "orientation", "animations (Android)", "language (iOS)"]));
+    expect(DEVICE_SETTING_READS.map((s) => s.name as string)).not.toContain("airplane");
+    expect(DEVICE_SETTING_READS.map((s) => s.name as string)).not.toContain("appearance");
+    expect(names("ios")).not.toContain("animations");
+  });
+
+  it("the offline type gives both forms of the call that turns the network off and on", async () => {
+    const offline = (await builtInTesterTypes()).find((t) => t.name === "offline")!;
+    const brief = testerBrief(offline, { appId: "dev.tapdance.demo" });
+    for (const value of ["on", "off"]) expect(brief).toContain(`set_device_setting {"name":"airplane","value":"${value}"}  (shell: tapdance device setting airplane ${value})`);
+  });
+
+  it("with a variant the settings are set first and the app is started once after them; with none it is started once", () => {
+    const device = (brief: string) => brief.slice(brief.indexOf("3. The device"), brief.indexOf("The tools you drive it with"));
+    const launches = (text: string) => text.split("launch_app {").length - 1;
+    const none = device(testerBrief(TYPE, { appId: "dev.tapdance.demo", platform: "android" }));
+    expect(launches(none)).toBe(1);
+    for (const variant of ["dark-largest", "high-contrast", "landscape", "reduced-motion"]) {
+      const part = device(testerBrief({ ...TYPE, variant }, { appId: "dev.tapdance.demo", platform: "android" }));
+      expect(launches(part), variant).toBe(1);
+      expect(part.indexOf('set_device_setting {"name":"text-size","value"'), variant).toBeLessThan(part.indexOf("launch_app {"));
+      expect(part, variant).toContain("Then start the app, so that it takes the settings:");
+      expect(part, variant).not.toContain("start the app again");
+    }
+    // The app's own language on Android is set by the start itself: that start is the only one.
+    const language = device(testerBrief({ ...TYPE, variant: "long-words" }, { appId: "dev.tapdance.demo", platform: "android" }));
+    expect(launches(language)).toBe(1);
+    expect(language).toContain('launch_app {"app_id":"dev.tapdance.demo","locale":');
+    // With no platform both ways are written: the iOS setting and the start after it, and the Android start with the language.
+    expect(launches(device(testerBrief({ ...TYPE, variant: "long-words" })))).toBe(2);
+  });
+
+  it("says that a device setting call and an install are no steps, and what to do with a mission line the app has no screen for", () => {
+    const brief = testerBrief(TYPE);
+    expect(brief).toContain("A step is one call that acts on the app (a tap, typed text, a swipe, a key, a start or an end of the app); a read such as inspect_screen is none, and neither is a device setting call or an install.");
+    const mission = brief.slice(brief.indexOf("1. The mission"), brief.indexOf("2. What counts as a finding"));
+    expect(mission).toContain("A line that needs a screen this app does not have (a list, a detail screen, a step that loads) is not a finding: skip that line and name it in your report as not tried.");
+    expect(brief.slice(brief.indexOf("6. How to end"))).toContain("each line of the mission you did not try");
+  });
+
   it("gives what a shell needs with no other document: inspect with every element, tap and type by text and by ref, and a scenario that the parser reads", () => {
     const brief = testerBrief(TYPE, { appId: "dev.tapdance.demo", platform: "android" });
     expect(brief).toContain('inspect_screen {"all":true}  (shell: tapdance ui inspect --all)');
@@ -368,15 +436,18 @@ describe("a tester type's brief", () => {
     expect(brief).toContain('tap {"ref":"@e7"}  (shell: tapdance ui tap --ref @e7)');
     expect(brief).toContain('type_text {"text":"ada@example.com","into_text":"Email"}  (shell: tapdance ui type "ada@example.com" --text "Email")');
     expect(brief).toContain('type_text {"text":"ada@example.com","into_ref":"@e7"}  (shell: tapdance ui type "ada@example.com" --ref @e7)');
+    expect(brief).toContain('swipe {"direction":"down"}  (shell: tapdance ui swipe --direction down)');
+    expect(brief).toContain('press_key {"key":"home"}  (shell: tapdance ui key home)');
     expect(brief).toContain("the path of the build");
     expect(brief).not.toContain("inside the project (shell");
     expect(brief).toContain("a note of at most 90 characters");
     const lines = brief.split("\n");
     const start = lines.findIndex((l) => l.trim() === "name: tester shopper");
-    const example = lines.slice(start, start + 7);
+    const example = lines.slice(start, start + 9);
     expect(example.at(-1)).toBe('        - checkpoint: { name: "<the note>" }');
     const scenario = parseScenario(example.map((l) => l.slice(6)).join("\n"), { filename: "example.yaml" });
     expect(scenario.app).toEqual({ id: "dev.tapdance.demo" });
-    expect(scenario.steps.map((step) => step.action)).toEqual(["launch_app", "type_text", "tap", "checkpoint"]);
+    expect(scenario.steps.map((step) => step.action)).toEqual(["launch_app", "type_text", "tap", "swipe", "press_key", "checkpoint"]);
+    expect(example.slice(-3, -1)).toEqual(["        - swipe: { direction: down }", "        - press_key: { key: home }"]);
   });
 });

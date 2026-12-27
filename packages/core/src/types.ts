@@ -336,6 +336,20 @@ export const DEVICE_SETTINGS = [
 ] as const;
 export type DeviceSettingName = (typeof DEVICE_SETTINGS)[number];
 
+/**
+ * The device settings that the same call with no value reads, with the platform when only one has
+ * the read. Every other setting has no read. provider.test.ts holds this to what the provider and
+ * agent-device's own table of settings do.
+ */
+export const DEVICE_SETTING_READS = [
+  { name: "text-size" },
+  { name: "high-contrast" },
+  { name: "orientation" },
+  { name: "animations", platform: "android" },
+  { name: "language", platform: "ios" },
+  { name: "status-bar-time", platform: "ios" },
+] as const satisfies ReadonlyArray<{ name: DeviceSettingName; platform?: Platform }>;
+
 export interface DeviceSettingChange {
   name: DeviceSettingName;
   /** on/off, light/dark, a text size, portrait/landscape-left…, HH:MM, or grant/deny/reset. */
