@@ -269,8 +269,10 @@ async function setting(ctx: DeviceOperationContext, handle: LeaseHandle, change:
           await agentDevice("orientation", () => command.orientation({ orientation: value, ...scope }));
           return { ok: true, message: `Rotated to ${value}` };
         } catch (error) {
-          if (!(error instanceof TapdanceError) || !/timed out|could not confirm/i.test(error.message)) throw error;
+          if (!(error instanceof TapdanceError) || !/timed out|could not confirm|did not take effect/i.test(error.message)) throw error;
           last = error;
+          // agent-device 0.22.15 waits 15 s for the turn itself and saw none: another try would see the same.
+          if (/did not take effect/i.test(error.message)) break;
         }
       }
       const snap = (await ctx.client.capture.snapshot({ interactiveOnly: true, ...scope } as never).catch(() => undefined)) as { viewport?: { width?: number; height?: number } } | undefined;
