@@ -4,10 +4,10 @@ import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Tapdance, TapdanceError, parseScenario, type LeaseHandle, type LeaseRequest } from "@tapdance/sdk";
+import { Tapdance, TapdanceError, builtInTesterTypes, getTesterType, parseScenario, testerBrief, testerTypesDir, type LeaseHandle, type LeaseRequest } from "@tapdance/sdk";
 import { FakeProvider } from "@tapdance/sdk/testing";
 import { createServer } from "node:http";
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
 import { SERVER_INSTRUCTIONS, SERVER_VERSION, TOOLS, createMcpServer, createProgressRouter, runHttp, startRenewal } from "./index.js";
 
@@ -15,7 +15,7 @@ const REQUIRED = [
   "list_workers", "list_devices", "lease_device", "get_device_status", "release_device", "install_app", "launch_app", "stop_app",
   "inspect_screen", "tap", "swipe", "type_text", "press_key", "take_screenshot", "start_recording", "stop_recording",
   "get_logs", "get_crash_logs", "get_test_artifacts", "wait_for", "handle_alert", "list_tools", "execute_tool", "list_apps",
-  "uninstall_app", "kill_app", "build_app", "clipboard", "tap_sequence", "clear_app_data", "set_device_setting", "push_file", "pull_file", "notifications", "measure_performance", "device_shell", "run_scenario", "run_screen_matrix", "request_human", "add_finding",
+  "uninstall_app", "kill_app", "build_app", "clipboard", "tap_sequence", "clear_app_data", "set_device_setting", "push_file", "pull_file", "notifications", "measure_performance", "device_shell", "run_scenario", "run_screen_matrix", "request_human", "add_finding", "list_tester_types", "get_tester_brief",
 ];
 
 /** Minimal valid arguments per tool, for the strictness check. */
@@ -63,6 +63,8 @@ const VALID_ARGS: Record<string, Record<string, unknown>> = {
   run_screen_matrix: { scenario: { name: "x", steps: [{ press_key: { key: "home" } }] } },
   request_human: { reason: "Sign in to the test account" },
   add_finding: { title: "The total is wrong" },
+  list_tester_types: {},
+  get_tester_brief: { name: "first-run" },
 };
 
 const DEVICE_ACTIONS = ["launch_app", "stop_app", "install_app", "tap", "swipe", "type_text", "press_key", "handle_alert", "start_recording", "stop_recording"];
@@ -162,6 +164,14 @@ describe("MCP tool surface", () => {
     expect(SERVER_INSTRUCTIONS).toContain("send proof-message.txt (proofMessagePath) as plain text, with proof-pairs.png and the recording when the run has them");
     expect(TOOLS.find((t) => t.name === "run_scenario")!.description).toContain("A wait_for step whose text does not appear in time fails");
     expect(TOOLS.find((t) => t.name === "run_scenario")!.description).toContain("proofMessagePath is proof-message.txt");
+  });
+
+  it("the instructions name the two tester type tools and say that a brief is text the agent follows (text only, no device)", () => {
+    expect(SERVER_INSTRUCTIONS).toContain("list_tester_types");
+    expect(SERVER_INSTRUCTIONS).toContain("get_tester_brief");
+    expect(SERVER_INSTRUCTIONS).toContain("Tapdance enforces none of it but the device settings the brief names");
+    expect(TOOLS.find((t) => t.name === "get_tester_brief")!.description).toContain("calls no model");
+    for (const name of ["list_tester_types", "get_tester_brief"]) expect(TOOLS.find((t) => t.name === name)!.annotations, name).toMatchObject({ readOnlyHint: true });
   });
 });
 
@@ -310,6 +320,42 @@ describe("MCP agent flow", () => {
     const r = (await call("list_devices")).json as { catalog: unknown[]; hosts: Array<{ inventory?: { catalog: unknown[] } }> };
     expect(r.catalog).toEqual([{ platform: "android", models: ["Pixel 8"], osVersions: ["34", "35"], modelsTruncated: false }]);
     expect(r.hosts.map((h) => h.inventory?.catalog)).toEqual([[{ platform: "android", models: ["Pixel 8"], osVersions: ["34", "35"] }], undefined]);
+  });
+
+  // No device: the two tools read tester type files and answer text. The project is the folder the test server runs in.
+  it("list_tester_types and get_tester_brief: the built-in types and the project's own, a brief with its calls filled, and no step in the session's scenario", async () => {
+    const { call, tapdance } = await connect();
+    const dir = testerTypesDir(tapdance.resolved);
+    const listed = (await call("list_tester_types")).json as { folder: string; testerTypes: Array<Record<string, unknown>> };
+    expect(listed.folder).toBe(dir);
+    expect(listed.testerTypes.map((t) => t["name"])).toEqual((await builtInTesterTypes()).map((t) => t.name));
+    expect(listed.testerTypes.find((t) => t["name"] === "reads-everything")).toEqual({
+      name: "reads-everything",
+      title: "A person who reads every word, at the largest text size",
+      variant: "light-largest",
+      budget: { steps: 60, minutes: 20 },
+      source: "built-in",
+    });
+    const got = (await call("get_tester_brief", { name: "reads-everything", app_id: "dev.tapdance.demo", platform: "android" })).json as { testerType: Record<string, unknown>; brief: string };
+    const type = await getTesterType(dir, "reads-everything");
+    expect(got).toEqual({ testerType: type, brief: testerBrief(type, { appId: "dev.tapdance.demo", platform: "android" }) });
+    expect(got.brief).toContain('launch_app {"app_id":"dev.tapdance.demo","relaunch":true}');
+    // A type of the project replaces the built-in one, and both tools say so.
+    mkdirSync(dir);
+    writeFileSync(join(dir, "first-run.yaml"), "name: first-run\ntitle: Our own first run\nmission: [Sign up.]\nfinding: [No home screen.]\nbudget: { minutes: 5 }\n");
+    const own = ((await call("list_tester_types")).json as { testerTypes: Array<Record<string, unknown>> }).testerTypes.find((t) => t["name"] === "first-run");
+    expect(own).toMatchObject({ title: "Our own first run", source: "project", path: join(dir, "first-run.yaml"), replacesBuiltIn: true });
+    expect(((await call("get_tester_brief", { name: "first-run" })).json as { brief: string }).brief).toContain("which replaces the built-in type of this name");
+    // Asking for a brief is a read: the session's scenario gets no step and no comment for it.
+    await call("lease_device", { platform: "android" });
+    await call("launch_app", { app_id: "dev.tapdance.demo" });
+    const session = readFileSync(join(tapdance.artifacts.sessionDir(tapdance.sessionId), "session.scenario.yaml"), "utf8");
+    expect(session).toContain("launch_app");
+    expect(session).not.toMatch(/tester/);
+    const unknown = await call("get_tester_brief", { name: "nobody" });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.json).toMatchObject({ error: { code: "USAGE", message: expect.stringContaining("says-no") } });
+    expect((await call("get_tester_brief", { name: "offline", platform: "ios" })).json).toMatchObject({ error: { code: "NOT_SUPPORTED" } });
   });
 
   // MOCKED (FakeProvider, which has no device settings): the tool's arguments and the project-directory rule, not a matrix on a device.

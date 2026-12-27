@@ -25,7 +25,7 @@ Read these before changing anything, in this order:
 | --- | --- |
 | `packages/core/src` | `DeviceProvider` contract (`provider.ts`), result types (`types.ts`), config schema, env overrides and credentials (`config.ts`), error codes, exit codes and secret redaction (`errors.ts`), session identity, the session store and its lock (`session-store.ts`), artifacts and their manifest (`artifacts.ts`), element targets. |
 | `packages/provider-simlock/src` | The Simlock + agent-device provider (`provider.ts`), Simlock HTTP client and error mapping (`http.ts`, `agent-device-errors.ts`), the optional AXe backend (`axe.ts`), stream framing. |
-| `packages/sdk/src` | `Tapdance` class (`tapdance.ts`, the session-scoped API), provider factory and token binding (`provider-factory.ts`), keepalive, host checks, the external tool registry and runner (`tools.ts`), `FakeProvider` (`testing.ts`). |
+| `packages/sdk/src` | `Tapdance` class (`tapdance.ts`, the session-scoped API), provider factory and token binding (`provider-factory.ts`), keepalive, host checks, the external tool registry and runner (`tools.ts`), tester types and their brief (`tester.ts`; the built-in types are the files of `packages/sdk/testers`), `FakeProvider` (`testing.ts`). |
 | `packages/mcp/src` | MCP tool definitions and server instructions (`tools.ts`) and transports (`server.ts`). |
 | `packages/cli/src` | The `tapdance` commands (`commands-*.ts`), the browser viewer, `tapdance report`, and the worker guard for device-only mode (`guard/`: `policy.ts`, `rules.ts`, `server.ts`, `guard.test.ts`). |
 | `scripts/gen-cli-index.mjs` | Generates the command index at the end of `docs/cli-reference.md` from `--help`. |

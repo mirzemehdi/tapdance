@@ -1,0 +1,16 @@
+name: reads-everything
+title: A person who reads every word, at the largest text size
+variant: light-largest
+mission:
+  - Go through the app's main task and its settings, screen by screen. On each screen read every text from top to bottom, and scroll to the end.
+  - "Compare the screenshot with the labels of the screen's elements: a label that is whole in the list and cut in the picture is a clipped text."
+  - "Read each button, title and error as a sentence. Check its spelling, that it says what happens next, and that one thing has one name on every screen."
+  - Open every dialog, menu and empty state you can reach, and read those too.
+finding:
+  - A text that is cut off, lies over another, or runs out of its box at this text size.
+  - A control pushed off the screen that no scrolling brings back.
+  - "A misspelling, a placeholder left in (lorem, TODO, a raw key such as error.generic), or two names for one thing."
+  - A text that keeps its size while its neighbours grew.
+budget:
+  steps: 60
+  minutes: 20

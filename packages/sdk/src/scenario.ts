@@ -206,7 +206,7 @@ export type Scenario = z.output<typeof ScenarioSchema>;
 /** A scenario as written in a file, before validation. */
 export type ScenarioInput = z.input<typeof ScenarioSchema>;
 
-function issuePath(path: ReadonlyArray<PropertyKey>): string {
+export function issuePath(path: ReadonlyArray<PropertyKey>): string {
   return path.map((p, i) => (typeof p === "number" ? `[${p}]` : `${i === 0 ? "" : "."}${String(p)}`)).join("");
 }
 
@@ -895,6 +895,8 @@ const NOT_REPLAYED = new Set([
   "run_scenario",
   "run_screen_matrix",
   "add_finding",
+  "list_tester_types",
+  "get_tester_brief",
 ]);
 
 /**

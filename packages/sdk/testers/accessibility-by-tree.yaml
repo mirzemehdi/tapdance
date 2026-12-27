@@ -1,0 +1,16 @@
+name: accessibility-by-tree
+title: A person who uses a screen reader, tested through the accessibility tree
+mission:
+  - "Do the app's main task with only what the accessibility tree gives: choose each target by the label and role in the screen's element list, never by its place and never from a screenshot."
+  - On every screen run the accessibility audit, and read its errors and its warnings.
+  - "For each control ask whether its label alone says what it does. A label that is an icon's name, the word Button, or nothing does not."
+  - Check that a text field keeps a label once it is filled, that an error is a text in the tree, and that a state (selected, checked, disabled) is in the tree and not only a colour.
+  - "Say in your report what the tree cannot tell: colour contrast, and the order a screen reader reads in, are not checked here."
+finding:
+  - A control with nothing to announce, or two different controls announced alike on one screen.
+  - A step of the task that cannot be done by label and role alone.
+  - A touch target the audit reports as too small.
+  - An error or a change of state that is not in the tree.
+budget:
+  steps: 50
+  minutes: 20

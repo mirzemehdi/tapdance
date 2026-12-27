@@ -330,6 +330,22 @@ in the artifact, and `source` says how many lines matched and when the buffer st
 searches the last 3 minutes of the simulator log (10 for `get_crash_logs`). The CLI's
 `tapdance logs --contains/--level` does the same.
 
+### Tester types
+
+| Tool | Inputs | Returns |
+| --- | --- | --- |
+| `list_tester_types` | none | `{folder, testerTypes: [{name, title, variant?, platforms?, budget, source, path?, replacesBuiltIn?}]}`: the built-in tester types and the ones of this project's `tapdance-testers` folder (`folder`). `source` is `built-in` or `project`; a project type with a built-in type's name is listed in its place with `replacesBuiltIn: true`. |
+| `get_tester_brief` | `name` (from `list_tester_types`), `app_id?`, `platform?` | `{testerType, brief}`: the type with its `mission` and `finding` lines, and the brief as plain text. `app_id` and `platform` are written into the brief's calls. `USAGE` for a name that is no tester type; `NOT_SUPPORTED` for a platform the type is not written for or one its device variant cannot be set on. |
+
+A tester type is one kind of person using an app, and its brief is text the agent follows with the
+other tools: the mission, what counts as a finding, the device variant to set and to put back, the
+budget, how to record a finding with `add_finding` and how to end. Both tools read files only and
+are marked `readOnlyHint: true`; they need no device and are no step of
+[the session's scenario](#the-session-as-a-scenario). Tapdance runs no tester and calls no model,
+and it enforces nothing of a brief but what the device calls in it set: it counts no steps and no
+minutes. The same text comes from `tapdance tester show`. See [Tester types](tester-types.md).
+Unit-tested only: no agent has followed a brief on a device.
+
 ### Device state
 
 There is no audio tool: agent-device's audio probe samples the host's whole system audio through
@@ -397,6 +413,10 @@ app's id, targets by text or id and not by ref, a `checkpoint` at each screen th
 again after a fix, and report its verdict and `proofPath`. For a chat they say what to send: the
 text of `proof-message.txt` as plain text, with `proof-pairs.png` and the recording when the run has
 them. The server sends nothing itself. See [a first proof](agents.md#a-first-proof).
+
+One more line names the [tester types](#tester-types): `list_tester_types`, then
+`get_tester_brief` with a name, and the agent follows the brief it gets. It says that the agent
+does the testing and that Tapdance enforces none of it but the device settings the brief names.
 
 ### The session as a scenario
 

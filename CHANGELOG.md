@@ -12,6 +12,21 @@ file means the code exists, not that it has been tested on every platform.
 
 ### Added
 
+- Tester types (Y-30): a tester type is a small YAML file that says how one kind of person uses an
+  app (`name`, `title`, `mission`, `finding`, `budget` with `steps` and/or `minutes`, and
+  optionally `variant`, a device variant of the screen matrix's table, and `platforms`).
+  `tapdance tester list` lists the types and `tapdance tester show <name>` prints one as a brief an
+  agent follows with no other document: the mission, what counts as a finding, the calls that set
+  the device variant and put it back, the budget, how to record a finding and how to end;
+  `--app` and `--platform` fill the brief's calls. MCP: `list_tester_types` and `get_tester_brief`.
+  SDK: `listTesterTypes`, `getTesterType`, `testerBrief`, `parseTesterType`, `testerTypesDir`.
+  Ten types are built in (`first-run`, `in-a-hurry`, `interrupted`, `odd-input`, `says-no`,
+  `reads-everything`, `back-and-forth`, `accessibility-by-tree`, `offline` for Android, and
+  `the-change`); a project's own go into its `tapdance-testers` folder, where a type with a
+  built-in type's name replaces it and the list says so. Tapdance runs no tester and calls no
+  model: the user's own agent does the testing, and nothing of a brief is enforced but the device
+  settings its calls set. Unit-tested only; no agent has followed a brief on a device
+  ([tester types](docs/tester-types.md)).
 - A findings file in a run's folder (Y-33): `findings.json`, with `version` 1 and a list of
   findings, each with a `title`, an optional `detail`, who says so (`source`: `tapdance` for a
   finding one of the run's checks decided, `agent` for a claim; never mixed), an `evidence` label

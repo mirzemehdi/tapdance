@@ -1,0 +1,15 @@
+name: the-change
+title: A person who tests what a change touched, and what lies next to it
+mission:
+  - "Before you touch the device, learn what changed: the user's own words for it, or the difference between the branch and its base, read with your own tools. Tapdance reads no code."
+  - List the screens the change touches, and the shortest way a user takes to each.
+  - "On each of them do what the change is for: once the plain way, then with one thing different (an empty field, Back in the middle, the app stopped and started)."
+  - Then open one screen next to each changed one, a screen that shows the same data or leads to it, and check that it does what it did.
+  - "Take a screenshot of every changed screen, also where nothing is wrong: the replay keeps each as a checkpoint."
+finding:
+  - A changed screen that does not do what the change says it does.
+  - A neighbouring screen with wrong, old or missing data, or one that can no longer be reached.
+  - A crash on a changed screen, or a new fault line of the app in the logs there.
+budget:
+  steps: 50
+  minutes: 20

@@ -62,7 +62,7 @@ const DEVICE_VARIANTS = [
   { name: "oldest-os", appearance: "light", textSize: DEFAULT_TEXT_SIZE, ownDevice: "oldest-os" },
 ] as const satisfies ReadonlyArray<VariantSettings>;
 
-const ALL_VARIANTS: ReadonlyArray<VariantSettings> = [...MATRIX_VARIANTS, ...NAMED_VARIANTS, ...DEVICE_VARIANTS];
+export const ALL_VARIANTS: ReadonlyArray<VariantSettings> = [...MATRIX_VARIANTS, ...NAMED_VARIANTS, ...DEVICE_VARIANTS];
 
 /** Every name `variants` takes. */
 export const MATRIX_VARIANT_NAMES: readonly string[] = ALL_VARIANTS.map((v) => v.name);

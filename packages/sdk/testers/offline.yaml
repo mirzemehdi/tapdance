@@ -1,0 +1,18 @@
+name: offline
+title: A person whose connection drops in the middle of things
+platforms: [android]
+mission:
+  - Do the app's main task once with the network on, so that you know what it looks like when it works.
+  - Turn the network off with the device setting airplane, value on. Then do the task again from its start.
+  - "Turn it on again (airplane, value off) in the middle of a step that loads or sends, and off again before that step is done."
+  - "While the network is off: pull a list down to refresh it, open a detail screen, submit a form, leave the app and come back."
+  - At the end turn airplane off. Check that what you did without a network arrives once, or that the app says it was not sent.
+finding:
+  - A spinner that never ends, or a blank screen, with no word that the network is gone.
+  - Input lost because it was sent while the network was off.
+  - One thing sent twice once the network was back.
+  - Old data shown as if it were new, with no sign of its age.
+  - A crash.
+budget:
+  steps: 50
+  minutes: 20

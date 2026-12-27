@@ -1,0 +1,17 @@
+name: odd-input
+title: A person who types what nobody planned for
+mission:
+  - Find every text field on the way through the app's main task, and submit its form once for each odd value below.
+  - "Text: nothing, one space, 300 letters with no space, an emoji, a name such as O'Brien-Müller, an Arabic word, spaces before and after."
+  - "Numbers, amounts and dates: 0, a negative number, 1000000000, 12,5 and 12.5, a date in the past, a date fifty years ahead."
+  - "Email and web addresses: no @, two @, a dot at the end, capital letters."
+  - "After each submit, read what the app shows: the error text, the field it marks, and what the next screen shows of your value."
+  - "When the reply to typing says the field does not show what was typed, the tool could not type that value: leave it out. That is no finding."
+finding:
+  - A value the app takes and later shows cut or garbled, or that breaks the layout of a screen.
+  - A value refused with no message, with a message that names no field, or with a message about something else.
+  - A form that loses what the other fields held when one field is refused.
+  - A crash, or a screen that stays blank after a submit.
+budget:
+  steps: 60
+  minutes: 20

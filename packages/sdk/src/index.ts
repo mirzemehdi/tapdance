@@ -70,3 +70,18 @@ export {
   type MergedFindings,
 } from "./findings.js";
 export { addFinding, latestRunDir, type AddFindingInput, type AddFindingOptions, type AddFindingResult } from "./add-finding.js";
+export {
+  TESTER_TYPES_FOLDER,
+  TesterTypeSchema,
+  builtInTesterTypes,
+  getTesterType,
+  listTesterTypes,
+  parseTesterType,
+  testerBrief,
+  testerTypeSummary,
+  testerTypesDir,
+  validateTesterType,
+  type ListedTesterType,
+  type TesterBriefOptions,
+  type TesterType,
+} from "./tester.js";

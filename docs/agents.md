@@ -389,6 +389,19 @@ Working while you watch:
 > `retryAfterMs` and retry, and do not release or re-lease. If you get `LEASE_LOST`, lease a new device
 > and reinstall. Release the device when you are done.
 
+Testing as one kind of person (a [tester type](tester-types.md); unit-tested only, no agent has
+followed a brief on a device yet):
+
+> Call `list_tester_types`, then `get_tester_brief` for `says-no` with my app `com.example.myapp` on
+> Android, and follow the brief it returns: its mission, what counts as a finding, its budget and
+> how to end. Report how the session ended (finished, out of budget or stuck), each finding with its
+> evidence label, and the run's verdict with the path of `proof.html`.
+
+An agent that uses the CLI gets the same brief from
+`tapdance tester show says-no --app com.example.myapp --platform android`. The brief is text: your
+agent does the testing on its own key, which Tapdance never sees or stores, and Tapdance enforces
+nothing of the brief but the device settings its calls set.
+
 From nothing to a first proof, on Tapdance Cloud (the same prompt is in the [README](../README.md#set-it-up-with-your-agent)):
 
 > Set up Tapdance Cloud so you can test my Android app without a machine of mine, following

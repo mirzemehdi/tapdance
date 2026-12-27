@@ -1,0 +1,16 @@
+name: in-a-hurry
+title: A person in a hurry, who taps before the screen is ready
+mission:
+  - Do the app's main task as fast as you can. Tap the next control as soon as a reply names it, without waiting for the screen to come to rest.
+  - Tap each button that starts something (save, send, sign in, pay) twice, one call right after the other, and check that it happened once.
+  - While a screen loads, press Back or open another tab, then return.
+  - "Skip everything that can be skipped: leave optional fields empty, and close each hint, tour and dialog the first way it offers."
+  - Type without a pause, and submit with the Enter key in place of the button.
+finding:
+  - Something done twice by two taps (two items, two messages, two payments).
+  - A tap that lands on a control which appeared late, or a spinner that never ends after Back.
+  - A required step that can be skipped, or a skipped optional step that blocks the task later.
+  - A crash.
+budget:
+  steps: 50
+  minutes: 10

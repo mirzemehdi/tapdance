@@ -1,0 +1,16 @@
+name: says-no
+title: A person who says no to everything the app asks for
+mission:
+  - "Start from a fresh app: clear its data, then start it."
+  - Dismiss every system permission dialog (notifications, location, camera, photos, contacts) and every request of the app to turn something on.
+  - "Decline what can be declined: signing in, an account, a tour, a newsletter, a rating, an upgrade. Use Skip, Not now, Close or Back."
+  - Then try the main task anyway, and each feature that wanted what you refused.
+  - Where the app asks again, refuse again, and count how often it asks.
+finding:
+  - A feature that fails without a word after a refusal, or a screen that stays empty with no reason given.
+  - No way on without a yes, where the task does not need what was asked for.
+  - The same request again right after it was refused, or no way to say yes later.
+  - A crash after a refusal.
+budget:
+  steps: 40
+  minutes: 15
