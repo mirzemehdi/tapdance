@@ -59,7 +59,14 @@ file means the code exists, not that it has been tested on every platform.
   `ready` Android device before it grants it, #94; the log line "Saving the Android boot
   snapshot", #103, is no longer written). Of the agent-device patch, the landscape-tap part (#56)
   is gone because 0.22.15 has the fix, and the part for Android recordings longer than 170 s is
-  carried over as `patches/agent-device@0.22.15.patch`. The npm package now bundles only the
+  carried over as `patches/agent-device@0.22.15.patch`. That patch has a new part for iOS:
+  agent-device 0.22.15 refuses a tap on an element while the screen is in landscape
+  (`target_receiver_unconfirmed`), because its check of what the tap would reach asks about the
+  app's point on the portrait screen. The patched iOS runner turns that point with the app (the
+  change of agent-device's pull request 5970, which is in no release yet); a host builds the
+  patched runner at its next `tapdance worker restart`. Read from the code, and the added lines
+  compiled against agent-device's own geometry code; the patched runner has not run on a simulator
+  yet. The npm package now bundles only the
   patched agent-device; Simlock is installed from npm at its exact version. Simlock 0.12.0's own
   `ws` 8.23.0 and `@hono/node-server` 2.1.11 are past the advisories named above; in an install
   from source the MCP SDK's `@hono/node-server` is still 2.1.5. Simlock's own defaults that a host

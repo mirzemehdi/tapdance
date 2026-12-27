@@ -1,6 +1,7 @@
 /**
- * Tapdance's patch to agent-device 0.22.15 (`patches/agent-device@0.22.15.patch`), which is about
- * Android recordings, tested against the installed, patched agent-device module. MOCKED: the adb
+ * The Android recordings part of Tapdance's patch to agent-device 0.22.15
+ * (`patches/agent-device@0.22.15.patch`; its other part is Swift, in the iOS runner, and no test
+ * here runs it), tested against the installed, patched agent-device module. MOCKED: the adb
  * transport (processes, files and the manifest on the device), the host's output handling and the
  * clock are all fakes. Nothing here starts a daemon, adb or an emulator, so none of it proves the
  * behaviour on a real device.

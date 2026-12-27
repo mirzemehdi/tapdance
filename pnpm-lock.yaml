@@ -11,7 +11,7 @@ overrides:
 
 patchedDependencies:
   agent-device@0.22.15:
-    hash: 010d38c8233a499e507a0efd02f7938cf53c5d44ac24fa266f5c7f08d4f80576
+    hash: fd2af575ec1f6e84739267976617b01d22081a09f2b125f41a142cf23aa332f0
     path: patches/agent-device@0.22.15.patch
 
 importers:
@@ -44,7 +44,7 @@ importers:
         version: link:../sdk
       agent-device:
         specifier: 0.22.15
-        version: 0.22.15(patch_hash=010d38c8233a499e507a0efd02f7938cf53c5d44ac24fa266f5c7f08d4f80576)
+        version: 0.22.15(patch_hash=fd2af575ec1f6e84739267976617b01d22081a09f2b125f41a142cf23aa332f0)
       commander:
         specifier: 15.0.0
         version: 15.0.0
@@ -93,7 +93,7 @@ importers:
         version: link:../core
       agent-device:
         specifier: 0.22.15
-        version: 0.22.15(patch_hash=010d38c8233a499e507a0efd02f7938cf53c5d44ac24fa266f5c7f08d4f80576)
+        version: 0.22.15(patch_hash=fd2af575ec1f6e84739267976617b01d22081a09f2b125f41a142cf23aa332f0)
       ws:
         specifier: 8.23.4
         version: 8.23.4
@@ -1375,7 +1375,7 @@ snapshots:
       mime-types: 3.0.2
       negotiator: 1.1.0
 
-  agent-device@0.22.15(patch_hash=010d38c8233a499e507a0efd02f7938cf53c5d44ac24fa266f5c7f08d4f80576): {}
+  agent-device@0.22.15(patch_hash=fd2af575ec1f6e84739267976617b01d22081a09f2b125f41a142cf23aa332f0): {}
 
   ajv-formats@3.0.1(ajv@8.20.0):
     optionalDependencies:

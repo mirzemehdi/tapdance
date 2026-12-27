@@ -1,3 +1,35 @@
+diff --git a/dist/apple/runner/AgentDeviceRunner/AgentDeviceRunnerUITests/RunnerTests+Interaction.swift b/dist/apple/runner/AgentDeviceRunner/AgentDeviceRunnerUITests/RunnerTests+Interaction.swift
+index c11f672b20adeb7088765e1b2e47483911cace8a..b3c9080ed265e141af0097cfe1a2649b375b9bda 100644
+--- a/dist/apple/runner/AgentDeviceRunner/AgentDeviceRunnerUITests/RunnerTests+Interaction.swift
++++ b/dist/apple/runner/AgentDeviceRunner/AgentDeviceRunnerUITests/RunnerTests+Interaction.swift
+@@ -557,14 +557,25 @@ extension RunnerTests {
+     }
+     let appPid = Self.processIdentifier(of: app) ?? 0
+     let interfaceOrientation = capturedInterfaceOrientation(app: app)
++    // Tapdance patch (the change of agent-device#5970, not in 0.22.15): the hit test takes a point of
++    // the portrait screen and the tap point is in the app's space, so in landscape it asked about
++    // another place (off the screen when x is past the portrait width) and element taps were
++    // refused. The point and the frame box now turn with the app; portrait keeps the point it had.
++    let screen = SurfaceGeometry(
++      windowOnScreen: SurfaceRect(
++        SurfaceGeometry.panelFrame(nativeSize: fullScreenFrame.size, orientation: interfaceOrientation)
++          ?? fullScreenFrame),
++      panelNativeSize: fullScreenFrame.size,
++      orientation: interfaceOrientation
++    )
+     if let chain = RunnerAXSnapshotBridge.touchReceiverChain(
+-      at: point,
++      at: screen.digitizerPoint(from: SurfacePoint(point)).point,
+       targetFrame: targetFrame,
+       appProcessID: appPid
+     ), let elements = Self.normalizedTouchReceiverChain(
+       chain,
+       targetFrame: targetFrame,
+-      viewport: .reported(box: fullScreenFrame, interfaceOrientation: interfaceOrientation)
++      viewport: .reported(box: screen.digitizerBasis.rect, interfaceOrientation: interfaceOrientation)
+     ) {
+       return Response(ok: true, data: DataPayload(receiverRead: "measured", receiverChain: elements))
+     }
 diff --git a/dist/src/c031l.js b/dist/src/c031l.js
 index fdf17c6a0413475de36edc66c151f186ed0f301c..8d5c29b4c094f4d4c08a5e12f42fe782749c21ad 100644
 --- a/dist/src/c031l.js

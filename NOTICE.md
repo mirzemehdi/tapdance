@@ -56,13 +56,13 @@ upstream packages, with those packages' notices.
 ## Patches to dependencies
 
 `pnpm install` in this repository applies this patch (listed under `patchedDependencies` in
-`pnpm-workspace.yaml`) to the installed package. It changes the package's compiled JavaScript in
-place; the package stays under its own MIT license and copyright. It is Tapdance's own fix, not an
-upstream release. Simlock is not patched.
+`pnpm-workspace.yaml`) to the installed package. It changes the package's compiled JavaScript and
+the Swift source of its iOS runner in place; the package stays under its own MIT license and
+copyright. It is Tapdance's own fix, not an upstream release. Simlock is not patched.
 
 | Patch | Package (license, copyright) | What it changes and why |
 | --- | --- | --- |
-| `patches/agent-device@0.22.15.patch` | agent-device 0.22.15 (MIT, Callstack) | `dist/src/c031l.js`, Android recordings longer than 170 s (agent-device splits them into chunks): a chunk stopped at rotation whose pid now belongs to another process no longer fails the rotation to the next chunk or the final stop. 0.22.15 itself counts a recorder that has exited but is not reaped yet as gone. Another recorder writing a chunk's file still fails the stop. Unit-tested with a fake transport, not yet run on a device. |
+| `patches/agent-device@0.22.15.patch` | agent-device 0.22.15 (MIT, Callstack) | `dist/src/c031l.js`, Android recordings longer than 170 s (agent-device splits them into chunks): a chunk stopped at rotation whose pid now belongs to another process no longer fails the rotation to the next chunk or the final stop. 0.22.15 itself counts a recorder that has exited but is not reaped yet as gone. Another recorder writing a chunk's file still fails the stop. Unit-tested with a fake transport, not yet run on a device. `dist/apple/runner/AgentDeviceRunner/AgentDeviceRunnerUITests/RunnerTests+Interaction.swift`, iOS taps on an element in landscape: 0.22.15 asks what a tap would reach at the app's point on the portrait screen and refuses the tap (`target_receiver_unconfirmed`); the point and the frame box now turn with the app, as in agent-device's pull request 5970, which is in no release yet. Not unit-tested (Swift), not yet run on a simulator. |
 
 The npm package `tapdance-cli` bundles this patched copy, with its own dependencies and
 license files, so an npm install runs the same agent-device code as the workspace
