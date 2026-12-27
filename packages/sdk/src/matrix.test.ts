@@ -35,6 +35,8 @@ class FakeMatrixProvider extends FakeProvider {
   animatorScale = "1.0";
   /** An app locked to portrait: the turn to landscape is refused, as the provider refuses it, and the screen keeps its shape. */
   lockedToPortrait = false;
+  /** An app locked to landscape: the turn to portrait is refused the same way, and the screen is wide. */
+  lockedToLandscape = false;
   /** Android drops a landscape lock when the Home Screen shows, as it does while an app is started again. */
   homeDropsLandscape = false;
   /** A read of a setting fails, as when the backend cannot answer. */
@@ -62,6 +64,9 @@ class FakeMatrixProvider extends FakeProvider {
     if (name === "orientation" && value === "landscape" && this.lockedToPortrait) {
       throw new TapdanceError("DEVICE_ERROR", "The screen did not turn to landscape-left: dev.tapdance.demo stays portrait", { details: { reason: "app-keeps-orientation" } });
     }
+    if (name === "orientation" && value === "portrait" && this.lockedToLandscape) {
+      throw new TapdanceError("DEVICE_ERROR", "The screen did not turn to portrait: dev.tapdance.demo stays landscape", { details: { reason: "app-keeps-orientation" } });
+    }
     if (name === "appearance") this.appearance = value;
     if (name === "text-size") this.textSize = value;
     if (name === "orientation") this.orientation = value;
@@ -74,7 +79,7 @@ class FakeMatrixProvider extends FakeProvider {
   }
   async inspect(handle: LeaseHandle) {
     const screen = this.screenFor(this.textSize, this.appearance);
-    this.screen = this.orientation === "landscape" && !this.lockedToPortrait ? { ...screen, viewport: { width: 2400, height: 1080 } } : screen;
+    this.screen = this.lockedToLandscape || (this.orientation === "landscape" && !this.lockedToPortrait) ? { ...screen, viewport: { width: 2400, height: 1080 } } : screen;
     return super.inspect(handle);
   }
   /** 100 by 200 pixels, white in light and near black in dark. */
@@ -520,6 +525,15 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     expect(m.error).toBeUndefined();
     expect(m.variants.map((v) => v.note)).toEqual([undefined, "The last screen is portrait: the app did not turn."]);
     expect(readFileSync(m.pagePath, "utf8")).toContain("The last screen is portrait: the app did not turn.");
+  });
+
+  it("notes a variant whose app is locked to landscape and stays wide; the refused turn to portrait does not stop the matrix", async () => {
+    const { t, provider } = await setup();
+    provider.lockedToLandscape = true;
+    const m = await runMatrix(t, SCENARIO, { variants: ["landscape", "light-default"] });
+    expect(m.status).toBe("pass");
+    expect(m.error).toBeUndefined();
+    expect(m.variants.map((v) => v.note)).toEqual([undefined, "The last screen is landscape: the app did not turn."]);
   });
 
   it("leaves a cell of the sheet empty when a screenshot cannot be read", async () => {

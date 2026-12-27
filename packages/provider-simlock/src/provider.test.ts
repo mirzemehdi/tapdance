@@ -1201,7 +1201,7 @@ describe("iOS gaps (#48-#50)", () => {
     const portraitScreen = { command: { orientation: async () => { throw slow; } }, capture: { snapshot: async () => ({ viewport: { width: 1080, height: 2400 } }) } };
     const focused = (pkg: string) => (async () => ({ exitCode: 0, stdout: `  mCurrentFocus=Window{abc u0 ${pkg}/${pkg}.Main}\n`, stderr: "" })) as never;
     const home = await runDeviceOperation({ client: portraitScreen as never, scope: {}, exec: focused("com.google.android.apps.nexuslauncher"), local: true }, handle, { kind: "setting", change: { name: "orientation", value: "landscape" } });
-    expect(home.message).toMatch(/Home Screen \(com.google.android.apps.nexuslauncher\) does not rotate/);
+    expect(home.message).toMatch(/Home Screen \(com.google.android.apps.nexuslauncher\) does not rotate, and Android may drop the turn/);
     await expect(runDeviceOperation({ client: portraitScreen as never, scope: {}, exec: focused("com.example.portraitonly"), local: true }, handle, { kind: "setting", change: { name: "orientation", value: "landscape" } })).rejects.toMatchObject({ message: expect.stringMatching(/com.example.portraitonly stays portrait/), details: { reason: "app-keeps-orientation" } });
     // agent-device 0.22.15 waits for the turn itself and says so in other words: one try, then the same two answers.
     let tries = 0;

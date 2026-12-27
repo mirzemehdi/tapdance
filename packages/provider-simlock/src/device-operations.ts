@@ -283,11 +283,12 @@ async function setting(ctx: DeviceOperationContext, handle: LeaseHandle, change:
         return { ok: true, message: `Rotated to ${value} (the device was slow to confirm; the screen is ${wanted}, ${w}×${h})` };
       }
       // The screen did not turn. On Android the Home Screen (the launcher) never rotates, so there is
-      // nothing to confirm (#65): the rotation is set and applies to the next app that can rotate.
+      // nothing to confirm (#65). The rotation is set, but Android takes it back once the Home Screen
+      // has been in front, so the next app may still open in portrait.
       if (isAndroid) {
         const front = /mCurrentFocus=Window\{\S+ \S+ ([A-Za-z][A-Za-z0-9_.]*)\//.exec((await ctx.exec(android.focusedWindow()).catch(() => ({ stdout: "" }))).stdout)?.[1];
         if (front && /launcher/i.test(front)) {
-          return { ok: true, message: `Set the rotation to ${value}; the Home Screen (${front}) does not rotate, so it stays portrait until an app that can rotate is in front` };
+          return { ok: true, message: `Set the rotation to ${value}; the Home Screen (${front}) does not rotate, and Android may drop the turn before an app is in front: set the orientation again once the app has started` };
         }
         if (front) {
           throw new TapdanceError("DEVICE_ERROR", `The screen did not turn to ${value}: ${front} stays ${wanted === "landscape" ? "portrait" : "landscape"}`, {
