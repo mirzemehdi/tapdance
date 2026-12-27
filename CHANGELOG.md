@@ -73,8 +73,12 @@ file means the code exists, not that it has been tested on every platform.
   and `ui tap` with the same ref as argument and as `--ref` in two forms, are taken too. The
   example of `tapdance worker logs --contains` is now "Discovered driver". A recording's files are
   now readable by their owner only (mode 0600; they had the default mode, 0644 under the usual
-  umask), the mode agent-device 0.22.15 saves a recording with. Unit-tested only: no
-  device has run on these versions yet.
+  umask), the mode agent-device 0.22.15 saves a recording with. An Android emulator on a
+  GitHub-hosted runner ran these versions (Pixel 8, API 34: lease, install, launch, inspect, taps by
+  the new and the old ref form, typing, screenshot, recordings of 28 s, 63 s and 400 s in three
+  parts, logs, appearance, text size, perf, a second lease, a scenario run and a four-variant
+  matrix; [run](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52040869138) at
+  commit c02ea59). No iOS simulator, MCP tool, worker guard or remote host has run on them yet.
 
 ### Fixed
 
