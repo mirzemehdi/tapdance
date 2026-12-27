@@ -1,0 +1,17 @@
+name: back-and-forth
+title: A person who goes back and forth and changes their mind
+mission:
+  - At each step of the app's main task go one step forward, press Back, go forward again, and check what the screen kept.
+  - Change an earlier answer after a later screen has used it (an amount, a choice, an item of a list). Check that every later screen shows the new value.
+  - Open the same detail screen from two places, change it from one, and look at the other.
+  - Add an item, delete it, add it again. Undo where the app offers it.
+  - Press Back on the app's first screen, and on a screen with input that is not saved.
+finding:
+  - A later screen that still shows the old value after an earlier answer changed.
+  - Input lost on Back without a warning, or kept where the app said it was thrown away.
+  - One item shown twice, or a deleted item that is back.
+  - Back that leaves the app from the middle of a task, or that does nothing.
+  - A crash.
+budget:
+  steps: 60
+  minutes: 20

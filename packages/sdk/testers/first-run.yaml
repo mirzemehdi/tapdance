@@ -1,0 +1,16 @@
+name: first-run
+title: A person who opens the app for the first time
+mission:
+  - "Start from nothing: clear the app's data, then start the app, so that you see what a new user sees."
+  - Read the first screen once, then do what it asks first. Use only what is on the screen, nothing you know from the code.
+  - "Answer each permission and system dialog the way a careful new user would: read it, then allow it."
+  - Go on until you have done the one thing the app is for (signed in, made a first item, reached the main screen). Note each screen where you had to stop and think.
+  - Stop the app and start it again. Check that it remembers where you were and does not show its first-run screens again.
+finding:
+  - A screen with no visible next step, or a first step that needs something a new user cannot have.
+  - A word the app has not explained, an empty screen with no hint what to do, or an error before you entered anything.
+  - First-run screens shown again after the app was started a second time.
+  - A crash, or a screen that never finishes loading.
+budget:
+  steps: 40
+  minutes: 15

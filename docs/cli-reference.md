@@ -36,6 +36,7 @@ Global flags for every command: `--json`, `-c, --config <path>`, `--session <id>
 | UI | [`ui inspect / audit / tap / type / swipe / wait / sequence / alert / key`](#ui) |
 | Evidence | [`screenshot`](#screenshot), [`record start / stop`](#record), [`logs`](#logs), [`artifacts`](#artifacts) |
 | Scenarios | [`run`](#run), [`finding add`](#finding-add), [`proof comment`](#proof-comment), [`proof summary`](#proof-summary), [`proof media`](#proof-media) |
+| Tester types | [`tester list / show`](#tester) |
 | Hosting (on the host) | [`host up`](#host-up), [`host status / pause / resume / warm / builds / artifacts / token / gh-login / down`](#host) |
 | Hosting (on the agent's machine) | [`connect`](#connect), [`connect --list`](#connect), [`disconnect`](#connect) |
 | Machines in your own cloud (on the agent's machine) | [`machine create / list / stop / start / destroy`](#machine), [`machine auto / auto on / auto off`](#machine-auto) |
@@ -766,6 +767,48 @@ Unit-tested; run on folders that runs on an Android emulator and an iOS simulato
 ([evidence](testing/evidence/2026-12-27-findings-file.md)). The notes, and the refusals of a
 report the page cannot be made from and of a finding no failed check stands behind, were added
 after those runs and are unit-tested only.
+
+### `tester`
+
+```text
+tapdance tester list
+tapdance tester show <name> [--app <appId>] [-p, --platform <platform>]
+```
+
+Tester types: one kind of person using an app (someone who opens it for the first time, someone in
+a hurry, someone who says no to everything it asks for), as a brief your own agent follows. Both
+commands read files and print text. They need no device and no login, and Tapdance runs no tester
+and calls no model. The file format, the built-in types and a whole brief are in
+[Tester types](tester-types.md).
+
+`tester list` prints one line per type: its name, its title, its device variant (`–` when it names
+none), its platforms (`both`, `android` or `ios`) and where it comes from: `built in`, or `project:` with the file's path, and
+`(replaces the built-in type)` when it has a built-in type's name. The last line names the
+project's own folder, `tapdance-testers` beside the project's `tapdance.config.json` (the working
+directory when the project has none; with `--config <path>`, beside that file). With `--json`
+stdout is `{ folder, testerTypes: [{ name, title, variant?, platforms?, budget, source, path?, replacesBuiltIn? }] }`.
+
+`tester show <name>` prints the type's brief: the mission, what counts as a finding, the device
+(how to lease and start the app, the calls that set the type's device variant and the ones that put
+it back), the budget, how to record a finding and how to end. Each call is written as the MCP tool
+with its arguments and as the same `tapdance` command. `--app` writes the app's id (Android
+package or iOS bundle id) into those calls and `--platform` the platform; with a platform the
+brief shows that platform's way to set the variant. With `--json` stdout is
+`{ testerType, app?, platform?, brief }`, where `testerType` has every field of the file and
+`source`.
+
+Tapdance enforces nothing of a brief but what the device calls in it set, and those only when the
+agent makes them: it counts no steps and no minutes, and it does not check that an agent did what
+the brief says.
+
+Exit code 2 for a name that is no tester type (the message lists the names), a `--platform` that
+is not `android` or `ios`, an `--app` that is not an app id, and a file of the project's folder
+that is not a valid tester type or has the name of another file's type (the message names the
+file and what is wrong in it), that is over 64 KB or cannot be read, or whose name has other
+characters than letters, digits, dots, dashes and underscores. A folder and a link in that folder
+are not read. Exit code 8 (`NOT_SUPPORTED`) for a platform the type is not
+written for (`offline` with `--platform ios`) and for a type on the variant `reduced-motion` with
+`--platform ios`. A file that names `reduced-motion` and only `ios` in `platforms` is refused with exit code 2 when it is read. A line break, another control character or a character that reorders or hides text in the path of the project's folder is printed as `?`; `--json` keeps the path as it is. Unit-tested; four briefs (`reads-everything`, `odd-input`, `offline` and a project's own type on the variant `high-contrast`) were followed from a shell on an Android emulator, each before the last fixes those sessions led to ([evidence](testing/evidence/2026-12-27-tester-types.md)); the brief as it is now, the MCP tools, iOS and the other built-in types have not run on a device.
 
 ### `proof comment`
 
@@ -2836,6 +2879,62 @@ Options:
   --run <folder>       the folder of the run (default: this session's latest
                        run)
   -h, --help           display help for command
+```
+
+### `tapdance tester`
+
+```text
+Usage: tapdance tester [options] [command]
+
+Tester types: one kind of person using an app, as a brief your agent follows.
+Tapdance runs no tester and calls no model
+
+Options:
+  -h, --help             display help for command
+
+Commands:
+  list                   List the tester types: the built-in ones and the ones
+                         in the project's tapdance-testers folder, each with its
+                         title, its device variant, its platforms and where it
+                         comes from. Needs no device
+  show [options] <name>  Print a tester type as a brief an agent follows: the
+                         mission, what counts as a finding, the device variant
+                         to set and to put back, the budget, how to record a
+                         finding and how to end. Tapdance enforces nothing of it
+                         but what the device commands in it set. Needs no device
+  help [command]         display help for command
+```
+
+### `tapdance tester list`
+
+```text
+Usage: tapdance tester list [options]
+
+List the tester types: the built-in ones and the ones in the project's
+tapdance-testers folder, each with its title, its device variant, its platforms
+and where it comes from. Needs no device
+
+Options:
+  -h, --help  display help for command
+```
+
+### `tapdance tester show`
+
+```text
+Usage: tapdance tester show [options] <name>
+
+Print a tester type as a brief an agent follows: the mission, what counts as a
+finding, the device variant to set and to put back, the budget, how to record a
+finding and how to end. Tapdance enforces nothing of it but what the device
+commands in it set. Needs no device
+
+Options:
+  --app <appId>              the app under test (Android package or iOS bundle
+                             id), written into the brief's commands
+  -p, --platform <platform>  android or ios: written into the brief's commands,
+                             and picks that platform's way to set the device
+                             variant
+  -h, --help                 display help for command
 ```
 
 ### `tapdance worker`

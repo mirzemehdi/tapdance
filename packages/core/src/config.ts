@@ -160,6 +160,8 @@ export interface ResolvedConfig {
   /** Where credentials came from, for doctor output; never the values. */
   credentialSources: string[];
   home: string;
+  /** The folder of the project config file, or the working directory when the project has none: what relative paths of the config resolve against. */
+  projectDir: string;
   artifactsDir: string;
   /** Where `config.endpoint` came from, when it is set. */
   endpointSource?: EndpointSource;
@@ -495,6 +497,7 @@ export async function loadConfig(
     credentials,
     credentialSources,
     home: tapdanceHome(env),
+    projectDir: base,
     artifactsDir,
     ...(config.endpoint !== undefined && endpointSource !== undefined ? { endpointSource } : {}),
     warnings,
