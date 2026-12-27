@@ -118,6 +118,15 @@ file means the code exists, not that it has been tested on every platform.
   out, and they stay in `checks-fault-logs.txt`. Other fault lines of Apple's frameworks count as
   before, and `tapdance logs --level fault` still shows the line. Unit-tested with the line of that
   run; not seen again on a device.
+- `tapdance device setting animations` with no value (MCP `set_device_setting`) was refused with
+  "requires a state" on Android. It now answers `on` or `off` from the animator duration scale (`0`
+  is off; a device that gave no value is on, and the answer says so). iOS has no animations setting
+  and refuses as before. Unit-tested; not run on a device.
+- `tapdance device shell` (MCP `device_shell`) returned only the end of a long output without
+  saying so in text. The limit is unchanged (the last 32,000 characters of stdout, the last 8,000 of
+  stderr); the CLI now warns on stderr when the output was cut, the result has a `note` beside
+  `truncated`, and the reference shows how to get the whole output through a file. Unit-tested; not
+  run on a device.
 
 ## [0.13.0] - 2026-12-26
 

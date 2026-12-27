@@ -371,7 +371,9 @@ without a value it reads it; on Android use `app launch --locale`), `browser-fir
 welcome, sign-in, default-browser and notifications screens; through Chrome's command-line file and the
 notification permission, so on emulator images, which allow it). Other Android settings
   (density, locale, time zone, …) go through `device shell`. Without a value it
-  reads the setting where the platform can. The iOS simulator's clock is the Mac's and cannot be
+  reads the setting where the platform can. `animations` without a value answers `on` or `off` on
+  Android, from the animator duration scale (`0` is off; a device that gave no value is on, and the
+  answer says so); `--json` has `data.animations` and `data.scale`. The iOS simulator's clock is the Mac's and cannot be
   changed per lease (test "next day" rules on Android with root, or with a debug date in the app). iOS
   notification permission is not in `simctl privacy`: to deny it, drive Settings › Apps › <app> ›
   Notifications (the switch row is tapped at its toggle); for a fresh prompt, `app uninstall` and install
@@ -409,7 +411,11 @@ notification permission, so on emulator images, which allow it). Other Android s
 - `shell` (Android emulators only): runs the command with `adb shell` **inside the leased emulator**
   (its own VM, wiped at release; never this machine), e.g. `tapdance device shell -- dumpsys
   media.audio_flinger` or `-- wm density 320`. Exit code 1 when the command fails. Refused on iOS and on
-  physical phones.
+  physical phones. A long output comes back cut: stdout keeps its last 32,000 characters and stderr
+  its last 8,000. A warning on stderr says so, and `--json` has `data.truncated: true` and a
+  `data.note`. For all of it, send the output to a file on the device and pull the file:
+  `tapdance device shell -- "logcat -d > /sdcard/Download/log.txt"`, then
+  `tapdance device pull /sdcard/Download/log.txt`.
 - `perf frames`: frame health of the foreground app since the last reading; `perf memory`: a memory
   sample. Launch the app with `app launch` first.
 - There is no audio command: agent-device's audio probe records the host's system audio with
