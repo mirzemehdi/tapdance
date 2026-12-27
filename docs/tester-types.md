@@ -96,7 +96,7 @@ budget:
 | --- | --- | --- |
 | `name` | yes | The id: lower case letters, digits and single dashes, at most 40 characters. `tapdance tester show` takes it. |
 | `title` | yes | One line, at most 120 characters, with no control character. |
-| `variant` | no | One device variant by name, from the table `tapdance matrix --variants` runs ([a screen matrix](scenarios.md#a-screen-matrix)). The brief tells the agent to set it before the mission and to put it back at the end. A name that is no variant is refused with the names there are. |
+| `variant` | no | One device variant by name, from the table `tapdance matrix --variants` runs ([a screen matrix](scenarios.md#a-screen-matrix)). The brief tells the agent to set it before the mission and to put it back at the end. A name that is no variant is refused with the names there are. A variant that runs on a device of its own (`small-screen`, `tablet`, `oldest-os`) is refused too: a type's variant is a setting of the device the agent holds; the agent leases the device it wants, and a mission may say which. |
 | `platforms` | no | `android`, `ios` or both: the platforms the type is written for. Both when left out. |
 | `mission` | yes | What to try: 1 to 12 lines, each one line of at most 300 characters, with no control character. |
 | `finding` | yes | What counts as a finding: 1 to 12 lines, as above. |
@@ -151,7 +151,9 @@ own language on Android). A platform the type is not written for, and `reduced-m
 
 The values of a device variant are taken from the same table the screen matrix runs, not written a
 second time. What the brief puts back: a setting that can be read (`text-size`, `orientation`,
-`animations`, the iOS `language`) is read first and put back to what was read; `appearance` has no
+`animations`, `high-contrast`, the iOS `language`) is read first and put back to what was read (a
+device that refuses the read of `high-contrast` has no such switch, and the brief tells the agent
+to stop there, change nothing and report stuck); `appearance` has no
 read and is put back to `light`, as a screen matrix does; the app's own language on Android is
 cleared with the command a screen matrix clears it with, through the emulator's shell
 (`tapdance device shell cmd locale set-app-locales <appId>`), which a host that does not allow that

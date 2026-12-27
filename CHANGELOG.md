@@ -14,7 +14,8 @@ file means the code exists, not that it has been tested on every platform.
 
 - Tester types (Y-30): a tester type is a small YAML file that says how one kind of person uses an
   app (`name`, `title`, `mission`, `finding`, `budget` with `steps` and/or `minutes`, and
-  optionally `variant`, a device variant of the screen matrix's table, and `platforms`).
+  optionally `variant`, a device variant of the screen matrix's table that is a setting of the
+  device the agent holds (not one that runs on a device of its own), and `platforms`).
   `tapdance tester list` lists the types and `tapdance tester show <name>` prints one as a brief an
   agent follows with no other document: the mission, what counts as a finding, the calls that set
   the device variant and put it back, the budget, how to record a finding and how to end;
