@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { createAgentDeviceClient, formatPinnedRef, type AgentDeviceClient } from "agent-device";
 import {
   TapdanceError,
+  bareRef,
   sessionKey,
   type ActionResult,
   type AppInstallResult,
@@ -1174,7 +1175,7 @@ export class SimlockProvider implements DeviceProvider {
       } as never)) as unknown as { message?: string; x?: number; y?: number; settle?: { diff?: unknown } };
       out = actionResult(result, `Tapped ${describe(target)}`);
       // A ref with no generation cannot be told from an old one: it taps whatever has that number now.
-      if (target.kind === "ref" && !target.ref.includes("-s")) {
+      if (target.kind === "ref" && !bareRef(target.ref).includes("-s")) {
         const ref = `@${target.ref.replace(/^@/, "")}`;
         const bare = `${ref} has no snapshot suffix, so it was matched on the current screen. A ref without the suffix is accepted only right after an inspect, and is not checked against the screen it came from. Use the ref as inspect prints it (${ref}-s…).`;
         out.warning = out.warning ? `${out.warning} ${bare}` : bare;
@@ -1898,7 +1899,7 @@ export function toAgentDeviceTarget(target: ElementTarget): Record<string, unkno
     case "id":
       return { selector: `id=${quote(target.id)}` };
     case "ref":
-      return { ref: `@${target.ref.replace(/^@/, "")}` };
+      return { ref: `@${bareRef(target.ref)}` };
     case "selector":
       return { selector: target.selector };
     case "point":

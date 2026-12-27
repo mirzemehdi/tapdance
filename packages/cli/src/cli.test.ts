@@ -354,12 +354,21 @@ describe("tapdance CLI (built)", () => {
     expect(tapdance(["view", "--help"]).stdout.replace(/\s+/g, " ")).toContain("with --share: how long the link works in minutes, 1 to 240 (default 30; it also ends with the lease)");
   });
 
+  it("the help says that Simlock keeps no warm spare unless one is set, and names a line Simlock logs", () => {
+    const help = (args: string[]) => tapdance([...args, "--help"]).stdout.replace(/\s+/g, " ");
+    expect(help(["host", "warm"])).toContain("`default` for Simlock's own (no spare)");
+    expect(help(["host", "up"])).toContain("default: Simlock keeps none");
+    expect(help(["worker", "logs"])).toContain('e.g. "Discovered driver"');
+  });
+
   // #131: `ui inspect` prints refs like @e3-s1, and agents pass one as the argument.
   it("ui tap takes a ref as its argument and points other text at --text", () => {
     const env = { TAPDANCE_PROVIDER: "self-hosted", TAPDANCE_ENDPOINT: "https://gw.example.com", TAPDANCE_TOKEN: "slk_testtesttest" };
     expect(JSON.parse(tapdance(["--json", "ui", "tap", "@e3-s152203"], env).stdout).error).toMatchObject({ code: "NO_ACTIVE_LEASE" });
     // The suffix as earlier versions printed it is still a ref.
     expect(JSON.parse(tapdance(["--json", "ui", "tap", "@e3~s152203"], env).stdout).error).toMatchObject({ code: "NO_ACTIVE_LEASE" });
+    // The same ref as the argument and with --ref, one of them in the earlier form, is one ref.
+    expect(JSON.parse(tapdance(["--json", "ui", "tap", "@e3~s4", "--ref", "@e3-s4"], env).stdout).error).toMatchObject({ code: "NO_ACTIVE_LEASE" });
     // One word of text that begins like a ref is text.
     expect(JSON.parse(tapdance(["--json", "ui", "tap", "e5-mail"], env).stdout).error).toMatchObject({ code: "USAGE", hint: expect.stringContaining('--text "e5-mail"') });
     const wrong = tapdance(["--json", "ui", "tap", "Sign in"], env);

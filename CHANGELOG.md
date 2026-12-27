@@ -46,8 +46,17 @@ file means the code exists, not that it has been tested on every platform.
   carried over as `patches/agent-device@0.22.15.patch`. The npm package now bundles only the
   patched agent-device; Simlock is installed from npm at its exact version. Simlock 0.12.0's own
   `ws` 8.23.0 and `@hono/node-server` 2.1.11 are past the advisories named above; in an install
-  from source the MCP SDK's `@hono/node-server` is still 2.1.5. Unit-tested only: no device has
-  run on these versions yet.
+  from source the MCP SDK's `@hono/node-server` is still 2.1.5. Simlock's own defaults that a host
+  sees after the update (read from its code): no warm spare is kept unless `tapdance host warm` or
+  `host up --warm` sets a count (the warm pool is off by default and Simlock calls it deprecated;
+  0.6.0 kept one booted spare of each device kind a lease used), and `host up`, `host warm` and
+  their help now say so; an Android emulator starts without a window unless
+  `android.emulator.headless` is false; a worker holds back new devices while the host is short of
+  memory (`memoryPressure`); and on a Mac a worker that serves iOS builds agent-device's iOS runner
+  when it starts, not at the first use. A ref target that SDK code builds by hand in the old form,
+  and `ui tap` with the same ref as argument and as `--ref` in two forms, are taken too. The
+  example of `tapdance worker logs --contains` is now "Discovered driver". Unit-tested only: no
+  device has run on these versions yet.
 
 ### Fixed
 

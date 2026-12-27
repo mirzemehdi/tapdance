@@ -49,7 +49,8 @@ tapdance --version
 
 The package is `tapdance-cli`; the command it installs is `tapdance`. Do not run `npm install -g
 tapdance`: that name belongs to an unrelated package (a Test Anything Protocol harness). The npm package
-carries the same Simlock and the same patched agent-device as a source build, so both run the same code.
+bundles the same patched agent-device as a source build and asks for the same exact Simlock version;
+Simlock's own dependencies that it asks for by range resolve when you install.
 
 Install from source, below, to work on Tapdance itself or to try a change before it is released.
 

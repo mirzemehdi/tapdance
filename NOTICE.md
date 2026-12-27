@@ -44,7 +44,11 @@ Some packages above ship code from other projects, with their own notices:
   `LICENSES/`) inside the installed package.
 - **agent-device** includes a Simulator accessibility bridge adapted from Meta's
   [idb](https://github.com/facebook/idb) (MIT); its notice is `apple/snapshot-bridge/LICENSE.idb`
-  inside the installed package.
+  inside the installed package. Its compiled JavaScript also contains code of other npm packages and a
+  TypeScript port of files from Google's [TalkBack](https://github.com/google/talkback) (MIT,
+  Apache-2.0 and BSD-3-Clause); their notices and license texts are in
+  `dist/src/THIRD_PARTY_NOTICES.txt` inside the installed package, which the npm package
+  `tapdance-cli` carries in its bundled copy.
 
 Tapdance does not modify or redistribute these components separately; they reach you inside the
 upstream packages, with those packages' notices.
@@ -61,7 +65,9 @@ upstream release. Simlock is not patched.
 | `patches/agent-device@0.22.15.patch` | agent-device 0.22.15 (MIT, Callstack) | `dist/src/c031l.js`, Android recordings longer than 170 s (agent-device splits them into chunks): a chunk stopped at rotation whose pid now belongs to another process no longer fails the rotation to the next chunk or the final stop. 0.22.15 itself counts a recorder that has exited but is not reaped yet as gone. Another recorder writing a chunk's file still fails the stop. Unit-tested with a fake transport, not yet run on a device. |
 
 The npm package `tapdance-cli` bundles this patched copy, with its own dependencies and
-license files, so an npm install runs the same code as the workspace ([releasing](docs/releasing.md)).
+license files, so an npm install runs the same agent-device code as the workspace
+([releasing](docs/releasing.md)). Simlock is not bundled: npm installs it at its exact version, and
+those of its own dependencies that it asks for by range (`hono`, `zod`) resolve when you install.
 
 ## Formats and designs Tapdance follows
 

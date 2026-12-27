@@ -451,8 +451,8 @@ export async function applyWarm(
 }
 
 /**
- * Removes the warm-pool keys `applyWarm` wrote from Simlock's config, so Simlock's default (one
- * learned spare per device kind used) applies again (#91). Simlock has no `config unset`; the file is
+ * Removes the warm-pool keys `applyWarm` wrote from Simlock's config, so Simlock's default (no
+ * warm spare) applies again (#91). Simlock has no `config unset`; the file is
  * rewritten the way Simlock writes it (owner-only, atomic rename). Restarts like `applyWarm`.
  */
 export async function resetWarm(
@@ -716,7 +716,7 @@ export function registerWorkerCommands(program: Command, globals: () => GlobalOp
     .command("logs")
     .description(`Print the worker daemon log (the last ${DEFAULT_WORKER_LOG_LINES} lines unless -n says otherwise), optionally filtered`)
     .option("-n, --lines <n>", `how many lines (at most ${MAX_WORKER_LOG_LINES}); with a filter, how many matching lines`, String(DEFAULT_WORKER_LOG_LINES))
-    .option("--contains <text>", 'only lines containing this text (case-insensitive), e.g. "boot snapshot"')
+    .option("--contains <text>", 'only lines containing this text (case-insensitive), e.g. "Discovered driver"')
     .option("--since <when>", "only lines from the last 30s, 10m, 2h or 1d, or since an ISO time such as 2026-11-04T21:54:00Z")
     .action(async (o: { lines: string; contains?: string; since?: string }) => {
       const out = output(globals());

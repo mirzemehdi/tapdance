@@ -221,6 +221,8 @@ describe("installed app ids", () => {
     // The ref as inspect printed it, and the same ref with its suffix written the earlier way.
     expect(toAgentDeviceTarget(parseTarget({ ref: screen.elements[0]!.ref }))).toEqual({ ref: "@e7-s4" });
     expect(toAgentDeviceTarget(parseTarget({ ref: "@e7~s4" }))).toEqual({ ref: "@e7-s4" });
+    // A target built by hand, not through parseTarget, with the earlier suffix.
+    expect(toAgentDeviceTarget({ kind: "ref", ref: "@e7~s4" })).toEqual({ ref: "@e7-s4" });
   });
 });
 
@@ -1569,8 +1571,9 @@ describe("leases on a slow or just-started host (#79, #92, #94, #101, #102; MOCK
     expect((await p.tap(androidHandle, parseTarget({ ref: "@e3-s4" }))).warning).toBeUndefined();
     // The suffix written the earlier way reaches agent-device in the form it takes.
     expect((await p.tap(androidHandle, parseTarget({ ref: "@e3~s4" }))).warning).toBeUndefined();
+    expect((await p.tap(androidHandle, { kind: "ref", ref: "@e3~s4" })).warning).toBeUndefined();
     expect((await p.tap(androidHandle, { kind: "text", text: "Next" })).warning).toBeUndefined();
-    expect(pressed.map((c) => c["ref"])).toEqual(["@e3", "@e3", "@e3-s4", "@e3-s4", undefined]);
+    expect(pressed.map((c) => c["ref"])).toEqual(["@e3", "@e3", "@e3-s4", "@e3-s4", "@e3-s4", undefined]);
   });
 });
 

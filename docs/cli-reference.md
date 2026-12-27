@@ -860,7 +860,7 @@ machines ([gateway mode](deployment/gateway-mode.md)).
 | `worker guard install [--allow-admin-account] [--keep-awake]` / `worker guard uninstall` | Keep the guard running as a login service of this account: a LaunchAgent `dev.tapdance.guard` (`~/Library/LaunchAgents/dev.tapdance.guard.plist`, RunAtLoad + KeepAlive, log `~/Library/Logs/tapdance-guard.log`) on macOS, or `~/.config/systemd/user/tapdance-guard.service` (`Restart=on-failure`, log `~/.tapdance/worker/guard.log`, moved to `guard.log.1` at 5 MB when the service is installed; the user journal is not always kept on cloud VMs) on Linux. Same refusals as `guard start`, and refused while a `guard start` in a terminal holds the port; an unchanged running service is left alone. `--allow-admin-account` is passed on to `guard start`; `--keep-awake` runs it under `caffeinate -i` on macOS (no effect on Linux). Exit 4 if the guard does not answer within 20 s. `uninstall` stops it and removes the file; tokens and policy stay. Refused on Windows (`NOT_SUPPORTED`). `host up` installs the guard this way: it ran on a Google Cloud N2 VM (systemd) and a rented Mac mini (LaunchAgent), and the guard came back after a restart of each. See [device-only mode](security/device-only-mode.md#keep-the-guard-running). |
 | `worker cleanup` | Release device claims left behind by agent-device processes that have gone (a worker restart, the machine going offline mid-lease). Such a claim blocks the next lease of that emulator with "owned by session …". Only claims whose owner process is provably dead are touched; an unfinished screen recording of such a session is set aside (renamed `*.abandoned-<time>`) so its claim can go. `worker start`/`restart` and the worker guard (before each lease) do this on their own. |
 | `worker start` / `stop` / `status` / `restart` | Start, stop, show, or restart the worker daemon. `status --json` returns Simlock's JSON. `restart` ends agent-device sessions on the worker. `start` and `restart` check the worker's login service first: when it starts another Simlock than this Tapdance ships (after `git pull && pnpm install` with a new Simlock patch, pnpm puts it in a new `simlock@…_patch_hash=…` folder, and the unit or plist still names the old one) or a Node or Simlock that is gone, they install it again (Simlock's `daemon install`: rewrites `~/.config/systemd/user/com.callstack.simlock.worker.service` or `~/Library/LaunchAgents/com.callstack.simlock.worker.plist` and reloads systemd/launchd) instead of starting the old one, and say so. Simlock's config, including the warm-spare settings, is not touched, and its device records are checked with `doctor --fix`, never reset, so learned spares are kept. On Linux, before that install, they set up the user manager (linger, its bus; this works over a non-interactive `ssh … --command`) and check that `systemctl --user` answers; when it does not they stop with exit 10 and change nothing. If the install still fails, the worker is started without the service, the error says the login service is now missing and to run `tapdance worker install --service`, and the exit code is 10 (`HOST_CHECK_FAILED`); `start`, `restart` and `host status` then warn until a login service is installed again. |
-| `worker logs [-n, --lines <n>] [--contains <text>] [--since <when>]` | Print the worker daemon's log, read from Simlock's `daemon.log` (and `daemon.log.1`, where Simlock moves it at 5 MB): the last 100 lines by default, up to 5000 with `-n`; with a filter, the last `n` matching lines. `--contains` keeps lines containing the text (case-insensitive, like `tapdance logs`); `--since` keeps lines from the last `30s`, `10m`, `2h` or `1d`, or since an ISO time. For example `tapdance worker logs --contains "boot snapshot"` finds the line Simlock logs, with Tapdance's patch, when it saves an Android boot snapshot (with the guest CPU then), however many lines came after it. `--json` returns `{ path, lines }`. |
+| `worker logs [-n, --lines <n>] [--contains <text>] [--since <when>]` | Print the worker daemon's log, read from Simlock's `daemon.log` (and `daemon.log.1`, where Simlock moves it at 5 MB): the last 100 lines by default, up to 5000 with `-n`; with a filter, the last `n` matching lines. `--contains` keeps lines containing the text (case-insensitive, like `tapdance logs`); `--since` keeps lines from the last `30s`, `10m`, `2h` or `1d`, or since an ISO time. For example `tapdance worker logs --contains "Discovered driver"` finds the lines Simlock logs at its start for the platforms it serves, however many lines came after them. `--json` returns `{ path, lines }`. |
 
 **Security.** Joining gives the gateway operator rights on this machine's devices: whoever controls the
 gateway or holds an operator token for it can lease any device here, install runtimes and read the
@@ -913,7 +913,7 @@ one Linux VPS → two connect targets at once, an N2 host for Android and a rent
 | `host pause` | Stop hosting for now and keep the pairing: removes the guard's login service (and its `caffeinate`), turns off `tailscale serve`, ends the worker's leases, shuts down the emulators and simulators it created, stops the worker and removes its login service, so nothing starts at your next login. Records how the guard ran in `~/.tapdance/worker/paused.json`. The VPS cannot reach this machine until `resume`. |
 | `host resume [--allow-admin-account] [--keep-awake]` | Start hosting again the way it ran before `pause` (the flags are remembered from `pause`; pass them when no pause was recorded, or use `host up` after `host down`). It checks the account before starting anything: reinstalls the worker's and the guard's login services (with `--allow-admin-account` / `--keep-awake` as before), resets stale device records, serves the guard on Tailscale again, and says whether the pairing token is still valid (if not: `host up --repair`, then `host token`). |
 | `host warm <android=N,ios=M> [--now]` | Set how many booted spare devices the worker keeps, without re-running `host up`. Simlock reads this at start and a restart ends running leases, so it saves the setting and restarts the worker only when nothing is leased; otherwise it says it applies at the next `worker restart`. `--now` restarts anyway (ending running leases). |
-| `host warm default [--now]` | Back to Simlock's default: one booted spare of each device kind a lease used (learned from leases). Removes the `warmPool.enabled` and `warmPool.reserveRunning.*` keys `host warm` wrote to `~/.simlock/config.json` and restarts like `host warm`. |
+| `host warm default [--now]` | Back to Simlock's default: no warm spare (Simlock 0.12.0 ships its warm pool off and calls it deprecated; 0.6.0 kept one booted spare of each device kind a lease used). Removes the `warmPool.enabled` and `warmPool.reserveRunning.*` keys `host warm` wrote to `~/.simlock/config.json` and restarts like `host warm`. |
 | `host warm` | Show the warm-spare setting (Simlock's default, set by `host warm`, or off) and the spares the worker keeps now, with how many are ready. |
 | `host builds enable --repo <url>… [--git-auth gh\|deploy-key\|none] [--protected-ref <branch>]… [--timeout-minutes <n>] [--gradle-idle-minutes <n>] [--no-check] [--allow-admin-account]` / `host builds disable [--repo <url>]…` / `host builds status [--check]` / `host builds key [--repo <url>] [--remove]` | Let the agent build apps on this machine from allow-listed git repositories ([host builds](guides/host-builds.md)). Off by default. `enable` adds to the allow-list and sets `--git-auth` for every repository on it, then checks that this machine can read each `--repo` with that auth (`git ls-remote <url> HEAD` with the same key or `gh`) and prints a warning with the fix when it cannot; `--no-check` skips that, for offline setup. `--gradle-idle-minutes` sets how long an idle Gradle and Kotlin daemon of an Android build stays alive (default 10; 0 builds with `--no-daemon`). `disable` turns builds off and keeps the list; `disable --repo <url>` removes that URL from the list and leaves builds on (the ssh and https URLs of a repository are separate entries). `key` creates a read-only deploy key and prints its public half and fingerprint; with `--repo` the key is for that repository only and its ssh builds use it whatever `--git-auth` says (GitHub accepts a deploy key on one repository). `key --remove` deletes the key (with `--repo`, that repository's; without, the shared one) and prints its fingerprint so you delete it on GitHub too. `status` lists each repository with its deploy key (`not used (https)` next to an https URL) and number of build files; `--check` adds whether this machine can read it. Output keeps the repository's case as you typed it. `enable` and `disable` restart the guard when no lease is running. See [private repositories](guides/private-repositories.md). |
 | `host builds files add --repo <url> <path-in-repo> [--from <file>]` / `host builds files list [--repo <url>]` / `host builds files remove --repo <url> <path-in-repo>` | Build files: config a repository keeps out of git (`google-services.json`, `local.properties`, `.env`), copied into the checkout before each build of that repository and removed after it. `add` reads `--from` or stdin (at most 1 MB, 50 files per repository) and refuses absolute paths, `..`, `.git` and `.gitmodules`; `list` shows path, size and the start of the sha256, never the content. Owner-only: no guard route or MCP tool reads or writes them. |
@@ -975,7 +975,7 @@ its output and a fix, and exits with the error's code.
 | `--tailscale-ssh` | Also run `tailscale set --ssh`, so tailnet machines can `ssh <user>@<name>` without copying keys. Who may connect is the tailnet policy's `ssh` section; a shell this way is outside the guard. A refusal only warns, naming `sudo tailscale set --ssh` or, with the Tailscale app on macOS, that it needs the open-source `tailscaled`. Ran on an N2 host: it turned Tailscale SSH on and printed the policy warning; a login through it was not completed ([evidence](testing/evidence/2026-11-07-two-hosts-android-ios.md)). |
 | `--repair` | Revoke the pairing with this label and issue a new token. |
 | `--skip-self-test` | Do not lease a device through the guard at the end. |
-| `--warm android=N,ios=M` | Booted spare devices to keep ready (0 frees the memory). Default: Simlock keeps one per device kind used. Later, change it with [`host warm`](#host). |
+| `--warm android=N,ios=M` | Booted spare devices to keep ready (0 frees the memory). Default: Simlock keeps none. Later, change it with [`host warm`](#host). |
 | `--scope <areas>` | Limit a newly issued pairing token to these policy areas, for example `interaction,inspection,screenshots` (see [threat model](security/threat-model.md)). |
 | `--idle-stop <minutes\|off>` | Linux cloud VMs: power the machine off after this many minutes with no lease, guard request or build. Default 30 on a detected cloud VM, off elsewhere. Refused on macOS. |
 | `--max-uptime <hours\|off>` | Linux cloud VMs: after this many hours up, take no new leases and power off when the last one ends. Default off. Refused on macOS. |
@@ -2872,7 +2872,7 @@ Options:
   -n, --lines <n>    how many lines (at most 5000); with a filter, how many
                      matching lines (default: "100")
   --contains <text>  only lines containing this text (case-insensitive), e.g.
-                     "boot snapshot"
+                     "Discovered driver"
   --since <when>     only lines from the last 30s, 10m, 2h or 1d, or since an
                      ISO time such as 2026-11-04T21:54:00Z
   -h, --help         display help for command
@@ -3001,10 +3001,9 @@ Commands:
                            as before (guard flags, Tailscale, login services)
   warm [options] [counts]  Set how many booted spare devices the worker keeps
                            (e.g. android=0,ios=0), or `default` for Simlock's
-                           own (one spare per device kind leases used), without
-                           re-running host up; restarts the worker only when
-                           nothing is leased. With no counts, shows the current
-                           setting and spares
+                           own (no spare), without re-running host up; restarts
+                           the worker only when nothing is leased. With no
+                           counts, shows the current setting and spares
   builds                   Let the agent build apps on this machine from
                            allow-listed git repositories (off by default)
   gh-login                 Log this machine's gh in with a GitHub token read
@@ -3052,8 +3051,7 @@ Options:
                              (no install: it cannot put apps on the devices)
   --warm <counts>            booted spare devices kept ready for fast leases,
                              per platform, e.g. android=1,ios=0 (0 frees the
-                             memory; default: Simlock keeps one per device kind
-                             used)
+                             memory; default: Simlock keeps none)
   --idle-stop <minutes|off>  Linux cloud VMs: power the machine off after this
                              many minutes with no lease, request or build
                              (default on a detected cloud VM: 30; elsewhere off;
@@ -3100,9 +3098,9 @@ Options:
 Usage: tapdance host warm [options] [counts]
 
 Set how many booted spare devices the worker keeps (e.g. android=0,ios=0), or
-`default` for Simlock's own (one spare per device kind leases used), without
-re-running host up; restarts the worker only when nothing is leased. With no
-counts, shows the current setting and spares
+`default` for Simlock's own (no spare), without re-running host up; restarts the
+worker only when nothing is leased. With no counts, shows the current setting
+and spares
 
 Options:
   --now       restart the worker even if a lease is running (that ends the

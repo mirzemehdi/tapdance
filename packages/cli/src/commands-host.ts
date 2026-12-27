@@ -321,7 +321,7 @@ export function registerHostCommands(program: Command, globals: () => GlobalOpti
     .option("--repair", "revoke the existing pairing with this label and issue a new token")
     .option("--skip-self-test", "do not lease a device through the guard at the end")
     .option("--scope <areas>", "limit the pairing token to these policy areas, e.g. interaction,inspection,screenshots,streaming,input (no install: it cannot put apps on the devices)")
-    .option("--warm <counts>", "booted spare devices kept ready for fast leases, per platform, e.g. android=1,ios=0 (0 frees the memory; default: Simlock keeps one per device kind used)")
+    .option("--warm <counts>", "booted spare devices kept ready for fast leases, per platform, e.g. android=1,ios=0 (0 frees the memory; default: Simlock keeps none)")
     .option("--idle-stop <minutes|off>", "Linux cloud VMs: power the machine off after this many minutes with no lease, request or build (default on a detected cloud VM: 30; elsewhere off; refused on macOS)")
     .option("--max-uptime <hours|off>", "Linux cloud VMs: after this many hours up, take no new leases and power off when the last one ends (default off; refused on macOS)")
     .option("-y, --yes", "approve pairing without a prompt (you are at this machine)")
@@ -531,7 +531,7 @@ export function registerHostCommands(program: Command, globals: () => GlobalOpti
         out.result({ ready: true, ...block, label, android: prereq.android, ios: prereq.ios, hostStop: hostStop ?? { idleMinutes: 0, maxUptimeHours: 0 } }, () =>
           [
             renderReadyBlock(block),
-            dim(`warm spares: ${o.warm ? o.warm : "one booted spare per device kind you used (fast next lease)"}; it uses memory while the worker runs. Change: tapdance host warm android=0,ios=0. Stop everything: tapdance host pause.`),
+            dim(o.warm ? `warm spares: ${o.warm}; it uses memory while the worker runs. Change: tapdance host warm android=0,ios=0. Stop everything: tapdance host pause.` : "warm spares: none (Simlock's default), so each lease boots its device. Keep one booted: tapdance host warm android=1,ios=1 (it uses memory while the worker runs). Stop everything: tapdance host pause."),
             "",
             yellow(hostSecurityNote(platform, userInfo().username, o.scope)),
             ...(endpoint.includes(".ts.net") ? [dim(tailscaleAclHint(platform, Number(new URL(endpoint).port) || 4720))] : []),
@@ -657,7 +657,7 @@ export function registerHostCommands(program: Command, globals: () => GlobalOpti
   host
     .command("warm [counts]")
     .description(
-      "Set how many booted spare devices the worker keeps (e.g. android=0,ios=0), or `default` for Simlock's own (one spare per device kind leases used), without re-running host up; restarts the worker only when nothing is leased. With no counts, shows the current setting and spares",
+      "Set how many booted spare devices the worker keeps (e.g. android=0,ios=0), or `default` for Simlock's own (no spare), without re-running host up; restarts the worker only when nothing is leased. With no counts, shows the current setting and spares",
     )
     .option("--now", "restart the worker even if a lease is running (that ends the lease)")
     .action(async (counts: string | undefined, o: { now?: boolean }) => {
@@ -673,12 +673,12 @@ export function registerHostCommands(program: Command, globals: () => GlobalOpti
           const r = await resetWarm(out, { restart: !running ? "never" : o.now ? "always" : "if-idle" });
           out.result(r, () =>
             r.removed.length === 0
-              ? "The worker already uses Simlock's default spares (nothing to remove)."
+              ? "The worker already uses Simlock's default, no warm spare (nothing to remove)."
               : !running
-                ? "Back to Simlock's default spares; the worker is not running, so it applies when it starts."
+                ? "Back to Simlock's default, no warm spare; the worker is not running, so it applies when it starts."
                 : r.restarted
-                  ? "Back to Simlock's default spares; the worker restarted with it."
-                  : `Back to Simlock's default spares in the config, but ${r.activeLeases} lease(s) are running, so the worker was not restarted. It applies at the next \`tapdance worker restart\`, or now with --now, which ends the running lease(s).`,
+                  ? "Back to Simlock's default, no warm spare; the worker restarted with it."
+                  : `Back to Simlock's default, no warm spare, in the config, but ${r.activeLeases} lease(s) are running, so the worker was not restarted. It applies at the next \`tapdance worker restart\`, or now with --now, which ends the running lease(s).`,
           );
           return;
         }

@@ -29,11 +29,11 @@ Read these before changing anything, in this order:
 | `packages/mcp/src` | MCP tool definitions and server instructions (`tools.ts`) and transports (`server.ts`). |
 | `packages/cli/src` | The `tapdance` commands (`commands-*.ts`), the browser viewer, `tapdance report`, and the worker guard for device-only mode (`guard/`: `policy.ts`, `rules.ts`, `server.ts`, `guard.test.ts`). |
 | `scripts/gen-cli-index.mjs` | Generates the command index at the end of `docs/cli-reference.md` from `--help`. |
-| `scripts/pack-npm.mjs`, `.github/workflows/release.yml` | Build the npm package `tapdance-cli` (workspace packages and the patched Simlock and agent-device bundled) and publish it on a version tag ([releasing](docs/releasing.md)). |
+| `scripts/pack-npm.mjs`, `.github/workflows/release.yml` | Build the npm package `tapdance-cli` (workspace packages and the patched agent-device 0.22.15 bundled; Simlock 0.12.0 is not patched and is an exact dependency) and publish it on a version tag ([releasing](docs/releasing.md)). |
 | `.github/workflows/ci.yml` | Runs `pnpm typecheck`, `pnpm test` and `pnpm docs:check` on every pull request and every push to `main`. It leases no device and uses no secret. |
 | `scripts/field-test/` | Dev tooling for field tests: the CLI and MCP checklist drivers and their JSON checklists. Not shipped. |
 | `scripts/host-setup.sh`, `scripts/host-setup.ps1` | One-command host setup, ending in `tapdance host up`. |
-| `patches/` | pnpm patches to upstream packages (Simlock 0.6.0, agent-device 0.21.36), listed in `NOTICE.md`. |
+| `patches/` | pnpm patches to upstream packages (today one, for agent-device 0.22.15), listed in `NOTICE.md`. |
 | `actions/`, `examples/workflows/` | The GitHub composite actions `verify`, `comment`, `android-emulator` and `command` and the two workflows a user copies ([proof on a pull request](docs/guides/pull-request-proof.md)). The actions are thin: what can be tested is in the CLI (`tapdance proof comment`), and `packages/cli/src/actions.test.ts` reads the files as text. |
 | `examples/` | Small demo apps used for real-device runs (`ios-demo`, `android-demo`, `ios-compat-demo`). |
 | `docs/` | User docs, ADR, test procedures, `docs/testing/evidence/`. |

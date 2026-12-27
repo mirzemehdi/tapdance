@@ -21,6 +21,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "dist-npm");
 const stage = join(out, "tapdance-cli");
 const WORKSPACE = ["core", "provider-simlock", "sdk", "mcp"];
+// Simlock has no patch, so it is not bundled: npm installs it at its exact version, and its own
+// dependencies that it asks for by range resolve at the user's install.
 const PATCHED = { "agent-device": "agent-device@0.22.15.patch" };
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));

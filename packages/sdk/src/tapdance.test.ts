@@ -162,6 +162,10 @@ describe("Tapdance session scoping", () => {
       }
       const target = { kind: "ref", ref: printed.slice(1) };
       expect(tapped).toEqual([{ target, readsBefore: 0 }, { target, readsBefore: 0 }]);
+      // A target built by hand with the earlier suffix: no read before the tap either.
+      reads = state.generation;
+      await t.tap({ kind: "ref", ref: printed.replace("-s", "~s") }, { settleMs: 100 });
+      expect(tapped[2]).toMatchObject({ readsBefore: 0 });
     });
 
     it("pins the refs of the tap's change list to the last read, when that read has the same element", async () => {
