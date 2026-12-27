@@ -56,3 +56,20 @@ export { createProfile, editProfile, deleteProfile, listProfiles, installedImage
 export { PROFILE_PROVIDER, type ProfileRecord } from "@tapdance/provider-simlock";
 export { auditScreen, type AuditReport, type AuditFinding, type AuditRule } from "./audit.js";
 export { type CheckResult, type CheckId, type CheckStatus } from "./checks.js";
+export {
+  FINDINGS_FILE,
+  FINDINGS_VERSION,
+  FINDING_SOURCES,
+  FINDING_EVIDENCE,
+  parseFindings,
+  readFindings,
+  mergeFindings,
+  type Finding,
+  type FindingCheckpoint,
+  type FindingsFile,
+  type FindingSource,
+  type FindingEvidence,
+  type MergedFinding,
+  type MergedFindings,
+} from "./findings.js";
+export { addFinding, latestRunDir, type AddFindingInput, type AddFindingOptions, type AddFindingResult } from "./add-finding.js";

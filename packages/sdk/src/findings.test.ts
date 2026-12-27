@@ -1,0 +1,368 @@
+// Every test here runs against FakeProvider (an in-memory stand-in, not a device), or reads files a test wrote.
+import { existsSync, readFileSync } from "node:fs";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  FINDINGS_FILE,
+  Tapdance,
+  TapdanceError,
+  addFinding,
+  latestRunDir,
+  mergeFindings,
+  parseFindings,
+  readFindings,
+  runScenario,
+  scenarioFromToolCalls,
+  validateScenario,
+  type DeviceOperation,
+  type DeviceOperationResult,
+  type Finding,
+  type LeaseHandle,
+  type ScreenInspection,
+} from "./index.js";
+import { proofData, renderProofHtml, renderProofMessage } from "./proof-page.js";
+import { FakeProvider } from "./testing.js";
+
+/** Still not a device: crash lines a test adds after a tap, and frame data, so a clean run's checks all decide. */
+class FakeRunProvider extends FakeProvider {
+  crashLines: string[] = [];
+  crashOnTap = false;
+  async tap(...args: Parameters<FakeProvider["tap"]>) {
+    const r = await super.tap(...args);
+    if (this.crashOnTap) this.crashLines.push("12-12 10:00:01.000  4242  4242 E AndroidRuntime: FATAL EXCEPTION: main", "12-12 10:00:01.000  4242  4242 E AndroidRuntime: Process: dev.tapdance.demo, PID: 4242");
+    return r;
+  }
+  async crashLogs() {
+    return { source: "fake crash", lines: [...this.crashLines], truncated: false };
+  }
+  async device(_handle: LeaseHandle, _operation: DeviceOperation): Promise<DeviceOperationResult> {
+    return { ok: true, message: "done", data: {} };
+  }
+}
+
+async function setup(provider = new FakeRunProvider()) {
+  const home = await mkdtemp(join(tmpdir(), "td-find-"));
+  const cwd = await mkdtemp(join(tmpdir(), "td-find-proj-"));
+  const t = await Tapdance.create({ cwd, env: { TAPDANCE_HOME: home }, session: { id: "findings-test", source: "test" }, provider });
+  await t.lease({ platform: "android" });
+  return { t, provider, cwd };
+}
+
+const screen = (elements: ScreenInspection["elements"]): ScreenInspection => ({ app: "dev.tapdance.demo", elements, truncated: false, warnings: [] });
+const HOME = screen([{ ref: "@e1", role: "text", label: "Welcome" }, { ref: "@e2", role: "button", label: "Sign out" }]);
+const CART = screen([{ ref: "@e1", role: "text", label: "Your cart" }, { ref: "@e2", role: "button", label: "Pay" }]);
+/** A screen the accessibility audit fails: a button with nothing to announce. */
+const UNLABELLED = screen([{ ref: "@e1", role: "text", label: "Welcome" }, { ref: "@e2", role: "button" }]);
+
+const twoCheckpoints = validateScenario({ name: "Shop", app: { id: "dev.tapdance.demo" }, steps: [{ checkpoint: { name: "home" } }, { tap: { text: "Cart" } }, { checkpoint: { name: "cart" } }] });
+
+const file = (findings: unknown[], version: unknown = 1) => JSON.stringify({ version, findings });
+const claimed: Finding = { title: "The total is wrong", source: "agent", evidence: "none" };
+
+describe("findings.json: the format", () => {
+  it("reads a valid file", () => {
+    const decided = { title: "dev.tapdance.demo crashed during the run", source: "tapdance", check: "crashes", evidence: "crash", files: ["checks-crashes.txt"] };
+    const pointed = { ...claimed, detail: "12.00 where 21.00 is due", evidence: "screenshot", checkpoint: { name: "cart", step: 3, screenshot: "step-03-checkpoint.png", tree: "step-03-tree.json", fingerprint: "a".repeat(64) } };
+    expect(parseFindings(file([decided, pointed, claimed]))).toEqual({ version: 1, findings: [decided, pointed, claimed] });
+    expect(parseFindings(file([]))).toEqual({ version: 1, findings: [] });
+  });
+
+  it("refuses a malformed file with what is wrong in it", () => {
+    const refused = (text: string, what: RegExp) => {
+      let error: unknown;
+      try {
+        parseFindings(text, "runs/a/findings.json");
+      } catch (e) {
+        error = e;
+      }
+      expect(error, text).toBeInstanceOf(TapdanceError);
+      expect((error as TapdanceError).code).toBe("USAGE");
+      expect((error as TapdanceError).message, text).toMatch(what);
+      expect((error as TapdanceError).message).toContain("runs/a/findings.json");
+    };
+    refused("{ not json", /Cannot read/);
+    refused("[]", /Invalid/);
+    refused(file([claimed], 2), /version/);
+    refused(JSON.stringify({ findings: [claimed] }), /version/);
+    refused(file([{ ...claimed, severity: "high" }]), /severity/);
+    refused(file([{ source: "agent", evidence: "none" }]), /title/);
+    refused(file([{ ...claimed, source: "someone" }]), /source/);
+    refused(file([{ ...claimed, evidence: "hunch" }]), /evidence/);
+    // Who says so is never mixed: a check belongs to a finding Tapdance decided, and only to one.
+    refused(file([{ ...claimed, check: "crashes" }]), /check/);
+    refused(file([{ title: "x", source: "tapdance", evidence: "crash" }]), /check/);
+    // The labels of a check's evidence are not the agent's to give.
+    refused(file([{ ...claimed, evidence: "crash" }]), /evidence/);
+    // A screenshot is evidence only with the checkpoint that holds it.
+    refused(file([{ ...claimed, evidence: "screenshot" }]), /checkpoint/);
+    // A file is a name in the run's folder: no path, no address.
+    for (const name of ["../secret.txt", "/etc/passwd", "javascript:alert(1)", ".."]) refused(file([{ ...claimed, files: [name] }]), /files/);
+    refused(file([{ ...claimed, checkpoint: { name: "cart", step: 3, screenshot: "a/b.png" } }]), /screenshot/);
+  });
+
+  it("readFindings: nothing for a folder with no file, the file's findings otherwise, and a refusal for a malformed one", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "td-find-read-"));
+    expect(await readFindings(dir)).toBeUndefined();
+    await writeFile(join(dir, FINDINGS_FILE), file([claimed]));
+    expect(await readFindings(dir)).toEqual([claimed]);
+    await writeFile(join(dir, FINDINGS_FILE), "{");
+    await expect(readFindings(dir)).rejects.toMatchObject({ code: "USAGE" });
+  });
+});
+
+describe("the findings of a run (MOCKED: FakeProvider)", () => {
+  it("a run whose checks pass writes no findings file, and its page and its message are what they were without findings", async () => {
+    const { t, provider } = await setup();
+    provider.screen = HOME;
+    const report = await runScenario(t, twoCheckpoints);
+    expect(report.verdict.status).toBe("pass");
+    expect(existsSync(join(report.evidenceDir, FINDINGS_FILE))).toBe(false);
+    const html = await readFile(report.proofPath, "utf8");
+    const message = await readFile(report.proofMessagePath, "utf8");
+    // The renderers as they were called before there were findings.
+    expect(html).toBe(renderProofHtml(await proofData(report)));
+    expect(message).toBe(renderProofMessage(report));
+    // Nothing of the findings is in them: no section, no link, no style. (A branch name may hold the word in small letters.)
+    expect(html).not.toMatch(/Findings|#findings|\.fd\b|Decided by|Claimed by/);
+    expect(message).not.toMatch(/Findings|Decided by|Claimed by/);
+    expect((await t.listArtifacts()).some((a) => a.path.endsWith(FINDINGS_FILE))).toBe(false);
+  });
+
+  it("a failed check becomes a finding decided by Tapdance, with the evidence the check captured, and the verdict is the check's", async () => {
+    const { t, provider } = await setup();
+    provider.screen = UNLABELLED;
+    provider.crashOnTap = true;
+    const report = await runScenario(t, twoCheckpoints);
+    // What the checks decided, as before.
+    expect(report.checks.map((c) => [c.id, c.status])).toEqual([["crashes", "fail"], ["fault_logs", "pass"], ["accessibility", "fail"], ["frames", "info"]]);
+    expect(report.verdict.status).toBe("fail");
+    expect(report.verdict.criteria.map((c) => c.kind)).not.toContain("finding");
+
+    const findings = (await readFindings(report.evidenceDir))!;
+    expect(JSON.parse(readFileSync(join(report.evidenceDir, FINDINGS_FILE), "utf8"))).toEqual({ version: 1, findings });
+    expect(findings.map((f) => [f.source, f.check, f.evidence, f.checkpoint?.name])).toEqual([
+      ["tapdance", "crashes", "crash", undefined],
+      ["tapdance", "accessibility", "audit", "home"],
+      ["tapdance", "accessibility", "audit", "cart"],
+    ]);
+    expect(findings[0]).toMatchObject({ title: "dev.tapdance.demo crashed during the run", detail: expect.stringContaining("FATAL EXCEPTION"), files: ["checks-crashes.txt"] });
+    // A finding at a checkpoint points at it the way the run stored it: its name, its step and its files in the run's folder.
+    expect(findings[1]).toMatchObject({
+      title: '1 accessibility error at checkpoint "home"',
+      detail: expect.stringContaining("nothing to announce"),
+      checkpoint: { name: "home", step: 1, screenshot: "step-01-checkpoint.png", tree: "step-01-tree.json", fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/) },
+      files: ["step-01-audit.json"],
+    });
+    expect(findings[2]!.checkpoint).toMatchObject({ name: "cart", step: 3, screenshot: "step-03-checkpoint.png" });
+    // The same screen at both checkpoints: the same fingerprint.
+    expect(findings[2]!.checkpoint!.fingerprint).toBe(findings[1]!.checkpoint!.fingerprint);
+    expect((await t.listArtifacts()).some((a) => a.path === join(report.evidenceDir, FINDINGS_FILE))).toBe(true);
+
+    const html = await readFile(report.proofPath, "utf8");
+    expect(html).toContain('<section id="findings">');
+    expect(html).toContain('<a href="#findings">Findings</a>');
+    expect(html.match(/Decided by Tapdance/g)).toHaveLength(3);
+    expect(html).not.toContain("Claimed by the agent");
+    expect(html).not.toContain("Without evidence");
+    expect(html).toContain('<a href="checks-crashes.txt">checks-crashes.txt</a>');
+    expect(html).toContain('<a href="step-01-checkpoint.png">screenshot</a>');
+    const message = await readFile(report.proofMessagePath, "utf8");
+    expect(message).toContain("Findings: 3 with evidence, 0 without");
+    expect(message).toContain("Decided by Tapdance (crash): dev.tapdance.demo crashed during the run");
+  });
+
+  it("a run written into a folder again takes the earlier run's findings file away", async () => {
+    const { t, provider, cwd } = await setup();
+    const out = join(cwd, "proof");
+    provider.screen = UNLABELLED;
+    const bad = await runScenario(t, twoCheckpoints, { artifactsDir: out });
+    expect(await readFindings(bad.evidenceDir)).toHaveLength(2);
+    provider.screen = HOME;
+    const good = await runScenario(t, twoCheckpoints, { artifactsDir: out });
+    expect(good.verdict.status).toBe("pass");
+    expect(existsSync(join(out, FINDINGS_FILE))).toBe(false);
+    expect(await readFile(good.proofPath, "utf8")).not.toMatch(/Findings|#findings/);
+  });
+});
+
+describe("addFinding: a finding the agent claims (MOCKED: FakeProvider)", () => {
+  async function cleanRun() {
+    const { t, provider, cwd } = await setup();
+    provider.screen = HOME;
+    const report = await runScenario(t, twoCheckpoints, { artifactsDir: join(cwd, "proof") });
+    return { t, provider, cwd, report, dir: report.evidenceDir };
+  }
+
+  it("points at the checkpoint named, or at the last one the run passed, and is marked as claimed by the agent", async () => {
+    const { report, dir } = await cleanRun();
+    const before = readFileSync(report.reportPath, "utf8");
+    const named = await addFinding(dir, { title: "The greeting has no name", detail: "It says Welcome and nothing else", checkpoint: "home" });
+    expect(named).toMatchObject({ findingsPath: join(dir, FINDINGS_FILE), count: 1, proofPath: report.proofPath, proofMessagePath: report.proofMessagePath });
+    expect(named.finding).toEqual({
+      title: "The greeting has no name",
+      detail: "It says Welcome and nothing else",
+      source: "agent",
+      evidence: "screenshot",
+      checkpoint: { name: "home", step: 1, screenshot: "step-01-checkpoint.png", tree: "step-01-tree.json", fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/) },
+    });
+    const latest = await addFinding(dir, { title: "Pay is too easy to hit" });
+    expect(latest.finding.checkpoint).toMatchObject({ name: "cart", step: 3 });
+    expect(latest.count).toBe(2);
+    expect(await readFindings(dir)).toEqual([named.finding, latest.finding]);
+    // A claim is a claim: the run's report and its verdict are untouched.
+    expect(readFileSync(report.reportPath, "utf8")).toBe(before);
+
+    const html = await readFile(report.proofPath, "utf8");
+    expect(html).toContain("<title>PASS: Shop</title>");
+    expect(html.match(/Claimed by the agent/g)).toHaveLength(2);
+    expect(html).not.toContain("Decided by Tapdance");
+    expect(html).toContain("The greeting has no name");
+    expect(html).toContain("It says Welcome and nothing else");
+    // The rest of the page is still there, with the checkpoints' pictures inside it.
+    expect(html.match(/src="data:image\/png;base64,/g)).toHaveLength(2);
+    const message = await readFile(report.proofMessagePath, "utf8");
+    expect(message.split("\n")[0]).toBe("PASS");
+    expect(message).toContain("Findings: 2 with evidence, 0 without");
+    expect(message).toContain("Claimed by the agent (screenshot): The greeting has no name");
+  });
+
+  it("refuses a checkpoint the run does not have, and names the ones it has", async () => {
+    const { dir } = await cleanRun();
+    await expect(addFinding(dir, { title: "x", checkpoint: "checkout" })).rejects.toMatchObject({ code: "USAGE", message: expect.stringMatching(/"checkout".*home, cart/) });
+    expect(await readFindings(dir)).toBeUndefined();
+  });
+
+  it("keeps a finding with no checkpoint or no screenshot behind it, labels it none and lists it after the ones with evidence", async () => {
+    const { t, provider } = await setup();
+    provider.crashOnTap = true;
+    // No checkpoint in this run: nothing a claim could point at.
+    const report = await runScenario(t, validateScenario({ name: "No checkpoint", app: { id: "dev.tapdance.demo" }, steps: [{ tap: { text: "Cart" } }] }));
+    const added = await addFinding(report.evidenceDir, { title: "The app feels slow" });
+    expect(added.finding).toEqual({ title: "The app feels slow", source: "agent", evidence: "none" });
+    expect(await readFindings(report.evidenceDir)).toMatchObject([{ source: "tapdance", evidence: "crash" }, { source: "agent", evidence: "none" }]);
+    const html = await readFile(report.proofPath, "utf8");
+    expect(html.indexOf("With evidence")).toBeGreaterThan(0);
+    expect(html.indexOf("Without evidence")).toBeGreaterThan(html.indexOf("With evidence"));
+    expect(html.indexOf("The app feels slow")).toBeGreaterThan(html.indexOf("Without evidence"));
+    expect(html.indexOf("crashed during the run</b>")).toBeLessThan(html.indexOf("Without evidence"));
+    const lines = (await readFile(report.proofMessagePath, "utf8")).trimEnd().split("\n");
+    const at = lines.indexOf("Findings: 1 with evidence, 1 without");
+    expect(lines.slice(at + 1, at + 3)).toEqual(["Decided by Tapdance (crash): dev.tapdance.demo crashed during the run", "Claimed by the agent (no evidence): The app feels slow"]);
+    // The verdict was the crash's before the claim and is the crash's after it.
+    expect(lines[0]).toBe("FAIL");
+
+    // A checkpoint whose screenshot is gone is still pointed at, with no evidence behind the claim.
+    const { dir } = await cleanRun();
+    await rm(join(dir, "step-03-checkpoint.png"));
+    const gone = await addFinding(dir, { title: "Pay is too easy to hit" });
+    expect(gone.finding).toMatchObject({ evidence: "none", checkpoint: { name: "cart", step: 3, tree: "step-03-tree.json" } });
+    expect(gone.finding.checkpoint).not.toHaveProperty("screenshot");
+  });
+
+  it("keeps both of two findings added at once, and takes secrets out of what the agent wrote", async () => {
+    const { dir } = await cleanRun();
+    // A fake token, built from parts so no secret scanner flags this file.
+    const secret = ["slk", "d2FybS1wb29sLWFnZW50"].join("_");
+    await Promise.all([addFinding(dir, { title: "First" }), addFinding(dir, { title: "Second", detail: `the log shows ${secret}` })]);
+    const findings = (await readFindings(dir))!;
+    expect(findings.map((f) => f.title).sort()).toEqual(["First", "Second"]);
+    expect(readFileSync(join(dir, FINDINGS_FILE), "utf8")).not.toContain("slk_");
+    expect(await readFile(join(dir, "proof.html"), "utf8")).not.toContain("slk_");
+  });
+
+  it("refuses a folder that holds no run, a findings file it cannot read, and a title or detail that is too long", async () => {
+    const { dir } = await cleanRun();
+    await expect(addFinding(await mkdtemp(join(tmpdir(), "td-find-empty-")), { title: "x" })).rejects.toMatchObject({ code: "USAGE", message: expect.stringContaining("report.json") });
+    await expect(addFinding(dir, { title: "x".repeat(201) })).rejects.toMatchObject({ code: "USAGE", message: expect.stringContaining("title") });
+    await expect(addFinding(dir, { title: "" })).rejects.toMatchObject({ code: "USAGE" });
+    await expect(addFinding(dir, { title: "x", detail: "y".repeat(2001) })).rejects.toMatchObject({ code: "USAGE", message: expect.stringContaining("detail") });
+    expect(existsSync(join(dir, FINDINGS_FILE))).toBe(false);
+    await writeFile(join(dir, FINDINGS_FILE), file([claimed], 9));
+    await expect(addFinding(dir, { title: "x" })).rejects.toMatchObject({ code: "USAGE", message: expect.stringContaining("version") });
+    // The file it could not read is left as it was.
+    expect(readFileSync(join(dir, FINDINGS_FILE), "utf8")).toBe(file([claimed], 9));
+  });
+
+  it("works in a copy of the run's folder: the files are looked up in the folder named, not where the run wrote them", async () => {
+    const { dir, cwd } = await cleanRun();
+    const copy = join(cwd, "downloaded");
+    await cp(dir, copy, { recursive: true });
+    await rm(dir, { recursive: true });
+    const added = await addFinding(copy, { title: "Seen in the copy", checkpoint: "home" });
+    expect(added).toMatchObject({ findingsPath: join(copy, FINDINGS_FILE), proofPath: join(copy, "proof.html"), finding: { evidence: "screenshot" } });
+    const html = await readFile(join(copy, "proof.html"), "utf8");
+    expect(html.match(/src="data:image\/png;base64,/g)).toHaveLength(2);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it("a finding the agent added is not a step: the session's scenario leaves the call out without a note", () => {
+    const { scenario, notes } = scenarioFromToolCalls([{ tool: "launch_app", arguments: { app_id: "dev.tapdance.demo" } }, { tool: "add_finding", arguments: { title: "The total is wrong" } }]);
+    expect(scenario.steps.map((s) => s.action)).toEqual(["launch_app", "checkpoint"]);
+    expect(notes).toEqual([]);
+  });
+
+  it("latestRunDir: the folder of the session's latest run, and nothing before the first", async () => {
+    const { t, provider, cwd } = await setup();
+    provider.screen = HOME;
+    expect(await latestRunDir(t)).toBeUndefined();
+    const first = await runScenario(t, twoCheckpoints);
+    expect(await latestRunDir(t)).toBe(first.evidenceDir);
+    const second = await runScenario(t, twoCheckpoints, { artifactsDir: join(cwd, "second") });
+    expect(await latestRunDir(t)).toBe(second.evidenceDir);
+  });
+
+  it("the message stays under 1100 characters with many long findings, shows two with evidence and one without, and counts the rest", async () => {
+    const { report } = await cleanRun();
+    const long = (n: number, evidence: Finding["evidence"]): Finding => ({ title: `Finding ${n} ${"long ".repeat(40)}`.slice(0, 200), source: "agent", evidence, ...(evidence === "screenshot" ? { checkpoint: { name: "home", step: 1, screenshot: "step-01-checkpoint.png" } } : {}) });
+    const failed = Array.from({ length: 20 }, (_, i) => ({ kind: "step" as const, name: `${i + 1}. tap ${"x".repeat(200)}`, status: "fail" as const, reason: "y".repeat(300) }));
+    const text = renderProofMessage(
+      { ...report, scenario: "s".repeat(300), verdict: { status: "fail", criteria: failed }, environment: { ...report.environment, git: { commit: "a".repeat(40), branch: "b".repeat(200) } } },
+      [long(1, "none"), long(2, "screenshot"), long(3, "none"), long(4, "screenshot"), long(5, "screenshot"), long(6, "none")],
+    );
+    expect(text.length).toBeLessThan(1100);
+    const lines = text.trimEnd().split("\n");
+    const at = lines.indexOf("Findings: 3 with evidence, 3 without");
+    expect(lines.slice(at + 1, at + 5).map((l) => /^.*?: Finding \d|^and .*/.exec(l)?.[0])).toEqual([
+      "Claimed by the agent (screenshot): Finding 2",
+      "Claimed by the agent (screenshot): Finding 4",
+      "Claimed by the agent (no evidence): Finding 1",
+      "and 3 more findings",
+    ]);
+    for (const line of lines.slice(at + 1, at + 4)) expect(line).toMatch(/^.{99}…$/);
+    expect(lines.at(-1)).toMatch(/^git a{12}/);
+  });
+});
+
+describe("mergeFindings: several runs, by screen", () => {
+  const at = (fingerprint: string, title: string, source: Finding["source"] = "agent"): Finding =>
+    source === "agent"
+      ? { title, source, evidence: "screenshot", checkpoint: { name: "any", step: 1, screenshot: "step-01-checkpoint.png", fingerprint } }
+      : { title, source, check: "accessibility", evidence: "audit", checkpoint: { name: "any", step: 1, fingerprint } };
+  const A = "a".repeat(64);
+  const B = "b".repeat(64);
+
+  it("two runs, the same screen, different titles: one entry; different screens, the same title: two", () => {
+    const merged = mergeFindings([
+      { run: "run-1", findings: [at(A, "The total is wrong")] },
+      { run: "run-2", findings: [at(A, "Sum does not add up"), at(B, "The total is wrong")] },
+    ]);
+    expect(merged.screens).toHaveLength(2);
+    expect(merged.screens[0]).toEqual({ fingerprint: A, findings: [{ run: "run-1", ...at(A, "The total is wrong") }, { run: "run-2", ...at(A, "Sum does not add up") }] });
+    expect(merged.screens[1]).toEqual({ fingerprint: B, findings: [{ run: "run-2", ...at(B, "The total is wrong") }] });
+    expect(merged.unplaced).toEqual([]);
+  });
+
+  it("keeps who says so on each finding of an entry, and lists a finding with no screen apart", () => {
+    const crash: Finding = { title: "The app crashed", source: "tapdance", check: "crashes", evidence: "crash" };
+    const merged = mergeFindings([
+      { run: "run-1", findings: [at(A, "1 accessibility error", "tapdance"), crash, claimed] },
+      { run: "run-2", findings: [at(A, "The button says nothing"), { ...claimed, checkpoint: { name: "cart", step: 3 } }] },
+    ]);
+    expect(merged.screens).toHaveLength(1);
+    expect(merged.screens[0]!.findings.map((f) => [f.run, f.source])).toEqual([["run-1", "tapdance"], ["run-2", "agent"]]);
+    // No fingerprint, no screen to merge by: each stays on its own, the same title or not.
+    expect(merged.unplaced.map((f) => [f.run, f.title])).toEqual([["run-1", "The app crashed"], ["run-1", "The total is wrong"], ["run-2", "The total is wrong"]]);
+  });
+});

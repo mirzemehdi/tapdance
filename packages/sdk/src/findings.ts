@@ -1,0 +1,209 @@
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { z } from "zod";
+import { TapdanceError, redactObject } from "@tapdance/core";
+import type { CheckResult, CheckpointAudit } from "./checks.js";
+import type { StepReport } from "./scenario.js";
+import { fingerprintOf, type FingerprintElement } from "./tapdance.js";
+
+/**
+ * `findings.json` in a run's folder: what the run found, each finding with who says so and with the
+ * evidence the run captured for it. A finding one of the run's checks decided is marked `tapdance`;
+ * every other finding is a claim and is marked `agent`. The two are never mixed: a check belongs to
+ * a finding of the first kind only, and the evidence labels of a check are not a claim's to carry.
+ * A finding does not enter the verdict: a check's finding has the effect its check has, a claim none.
+ */
+
+export const FINDINGS_FILE = "findings.json";
+export const FINDINGS_VERSION = 1;
+
+/** Who says so: `tapdance` for a finding one of the run's checks decided, `agent` for a claim. */
+export const FINDING_SOURCES = ["tapdance", "agent"] as const;
+/**
+ * What the run captured for a finding, never what its writer says: `crash` (the crashes check: a crash
+ * report or crash lines), `log` (the fault_logs check: log lines), `audit` (the accessibility audit of
+ * a checkpoint's UI tree), `screenshot` (the screenshot of the checkpoint a claim points at), `none`.
+ */
+export const FINDING_EVIDENCE = ["crash", "log", "audit", "screenshot", "none"] as const;
+
+/** A file by its name in the run's folder: no path, no address, so a page can link it and stay in its folder. */
+const fileName = z.string().min(1).max(255).regex(/^(?!\.{1,2}$)[^/\\:]+$/, "a file's name in the run's folder, with no path");
+
+const CheckpointRefSchema = z
+  .object({
+    /** The checkpoint's name in the scenario. */
+    name: z.string().min(1).max(100),
+    /** The index of the step that took it, as in report.json. */
+    step: z.number().int().min(1),
+    screenshot: fileName.optional(),
+    tree: fileName.optional(),
+    /** The screen's content without positions (role, label, value, id and states of each element, the status bar left out), as SHA-256. */
+    fingerprint: z.string().regex(/^[0-9a-f]{64}$/, "64 hex characters").optional(),
+  })
+  .strict();
+
+const FindingSchema = z
+  .object({
+    title: z.string().min(1).max(200),
+    detail: z.string().min(1).max(2000).optional(),
+    source: z.enum(FINDING_SOURCES),
+    /** The check that decided it; on a `tapdance` finding only. */
+    check: z.string().min(1).max(60).optional(),
+    evidence: z.enum(FINDING_EVIDENCE),
+    checkpoint: CheckpointRefSchema.optional(),
+    /** Files of the run's folder with the data behind it: the crash lines, the log, the audit. */
+    files: z.array(fileName).min(1).max(20).optional(),
+  })
+  .strict()
+  .superRefine((f, ctx) => {
+    if (f.source === "tapdance" && f.check === undefined) ctx.addIssue({ code: "custom", path: ["check"], message: "A finding Tapdance decided names the check that decided it" });
+    if (f.source === "agent" && f.check !== undefined) ctx.addIssue({ code: "custom", path: ["check"], message: "A claimed finding has no check" });
+    if (f.source === "agent" && f.evidence !== "screenshot" && f.evidence !== "none") ctx.addIssue({ code: "custom", path: ["evidence"], message: `${f.evidence} is the evidence of a check; a claimed finding has screenshot or none` });
+    if (f.evidence === "screenshot" && !f.checkpoint?.screenshot) ctx.addIssue({ code: "custom", path: ["checkpoint"], message: "The evidence screenshot needs the checkpoint and its screenshot file" });
+  });
+
+const FindingsFileSchema = z.object({ version: z.literal(FINDINGS_VERSION, { error: `version must be ${FINDINGS_VERSION}` }), findings: z.array(FindingSchema).max(1000) }).strict();
+
+export type Finding = z.output<typeof FindingSchema>;
+export type FindingCheckpoint = z.output<typeof CheckpointRefSchema>;
+export type FindingsFile = z.output<typeof FindingsFileSchema>;
+export type FindingSource = (typeof FINDING_SOURCES)[number];
+export type FindingEvidence = (typeof FINDING_EVIDENCE)[number];
+
+const DOCS = "See https://github.com/mirzemehdi/tapdance/blob/main/docs/findings.md for the format.";
+
+function invalid(source: string, issues: ReadonlyArray<{ path: PropertyKey[]; message: string }>): TapdanceError {
+  const path = (p: ReadonlyArray<PropertyKey>) => p.map((k, i) => (typeof k === "number" ? `[${k}]` : `${i === 0 ? "" : "."}${String(k)}`)).join("");
+  const lines = issues.map((i) => (i.path.length ? `${path(i.path)}: ${i.message}` : i.message));
+  return new TapdanceError("USAGE", `Invalid findings file ${source}: ${lines.slice(0, 5).join("; ")}${lines.length > 5 ? ` (+${lines.length - 5} more)` : ""}`, { hint: DOCS, details: { issues: lines } });
+}
+
+/** Checks one finding; a bad one fails with USAGE and what is wrong with it. */
+export function validateFinding(value: unknown, source = "finding"): Finding {
+  const parsed = FindingSchema.safeParse(value);
+  if (!parsed.success) throw invalid(source, parsed.error.issues);
+  return parsed.data;
+}
+
+/** Reads the text of a findings file. A file that is not JSON, has another version or a key it does not know fails with USAGE. */
+export function parseFindings(text: string, source = FINDINGS_FILE): FindingsFile {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    throw new TapdanceError("USAGE", `Cannot read the findings file ${source}: ${(error as Error).message.split("\n")[0]}`, { hint: DOCS });
+  }
+  const parsed = FindingsFileSchema.safeParse(value);
+  if (!parsed.success) throw invalid(source, parsed.error.issues);
+  return parsed.data;
+}
+
+/** The findings of the run in `dir`, or nothing when the folder has no findings file. */
+export async function readFindings(dir: string): Promise<Finding[] | undefined> {
+  const path = join(dir, FINDINGS_FILE);
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw new TapdanceError("USAGE", `Cannot read the findings file ${path}: ${(error as NodeJS.ErrnoException).code ?? (error as Error).message}`);
+  }
+  return parseFindings(text, path).findings;
+}
+
+/** Writes the run's findings file, with secrets taken out, and returns the findings as written. */
+export async function writeFindings(dir: string, findings: Finding[]): Promise<Finding[]> {
+  const file: FindingsFile = redactObject({ version: FINDINGS_VERSION, findings });
+  await writeFile(join(dir, FINDINGS_FILE), `${JSON.stringify(file, null, 2)}\n`);
+  return file.findings;
+}
+
+const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+/** The file's name when it is in the run's folder under a name a finding may carry. */
+const named = (dir: string, path: string | undefined) => (path && fileName.safeParse(basename(path)).success && existsSync(join(dir, basename(path))) ? basename(path) : undefined);
+
+/** A passed checkpoint as a finding points at it: its name, its step and its files in the run's folder, with the fingerprint of its saved UI tree. */
+export async function checkpointRef(dir: string, step: StepReport): Promise<FindingCheckpoint | undefined> {
+  if (!step.checkpoint) return undefined;
+  const screenshot = named(dir, step.evidence?.screenshot);
+  const tree = named(dir, step.evidence?.tree);
+  let fingerprint: string | undefined;
+  if (tree) {
+    try {
+      const saved = JSON.parse(await readFile(join(dir, tree), "utf8")) as { elements?: FingerprintElement[] };
+      if (Array.isArray(saved.elements)) fingerprint = createHash("sha256").update(fingerprintOf(saved.elements)).digest("hex");
+    } catch {
+      // A tree that cannot be read gives no fingerprint; the finding still points at the checkpoint.
+    }
+  }
+  return { name: step.checkpoint.name, step: step.index, ...(screenshot ? { screenshot } : {}), ...(tree ? { tree } : {}), ...(fingerprint ? { fingerprint } : {}) };
+}
+
+/**
+ * The findings Tapdance decides itself: one for a failed crashes check, one for a failed fault_logs
+ * check, and for a failed accessibility check one per checkpoint whose audit has errors. A check that
+ * passed, is unsure or is only reported gives none.
+ */
+export async function findingsOfChecks(dir: string, steps: StepReport[], checks: CheckResult[], audits: CheckpointAudit[]): Promise<Finding[]> {
+  const findings: Finding[] = [];
+  const text = (lines: string[] | undefined) => (lines?.length ? { detail: cut(lines.join("\n"), 2000) } : {});
+  const files = (paths: string[] | undefined) => {
+    const names = (paths ?? []).flatMap((p) => named(dir, p) ?? []);
+    return names.length ? { files: names } : {};
+  };
+  for (const c of checks) {
+    if (c.status !== "fail") continue;
+    if (c.id === "crashes" || c.id === "fault_logs") {
+      findings.push({ title: cut(c.summary, 200), ...text(c.details), source: "tapdance", check: c.id, evidence: c.id === "crashes" ? "crash" : "log", ...files(c.files) });
+    }
+    if (c.id === "accessibility") {
+      for (const a of audits) {
+        const errors = a.report.findings.filter((f) => f.severity === "error");
+        if (errors.length === 0) continue;
+        const step = steps.find((s) => s.checkpoint?.name === a.checkpoint);
+        const checkpoint = step ? await checkpointRef(dir, step) : undefined;
+        findings.push({
+          title: cut(`${errors.length} accessibility error${errors.length === 1 ? "" : "s"} at checkpoint "${a.checkpoint}"`, 200),
+          ...text(errors.map((f) => `${f.detail} (${f.ref})`)),
+          source: "tapdance",
+          check: c.id,
+          evidence: "audit",
+          ...(checkpoint ? { checkpoint } : {}),
+          ...files([a.file]),
+        });
+      }
+    }
+  }
+  return findings;
+}
+
+/** A finding of a merge, with the run it came from. */
+export type MergedFinding = Finding & { run: string };
+
+export interface MergedFindings {
+  /** One entry per screen, in the order the screens were first seen; each holds every finding at that screen, of every run. */
+  screens: Array<{ fingerprint: string; findings: MergedFinding[] }>;
+  /** Findings with no checkpoint, or a checkpoint with no fingerprint: there is no screen to merge them by. */
+  unplaced: MergedFinding[];
+}
+
+/**
+ * Puts the findings of several runs together by screen: two findings are in one entry when the
+ * checkpoints they point at have the same fingerprint, whatever their titles say. Nothing is merged
+ * by title and no finding is dropped or rewritten; each keeps who says so.
+ */
+export function mergeFindings(runs: Array<{ run: string; findings: Finding[] }>): MergedFindings {
+  const screens = new Map<string, MergedFinding[]>();
+  const unplaced: MergedFinding[] = [];
+  for (const { run, findings } of runs) {
+    for (const finding of findings) {
+      const fingerprint = finding.checkpoint?.fingerprint;
+      const merged = { run, ...finding };
+      if (!fingerprint) unplaced.push(merged);
+      else screens.set(fingerprint, [...(screens.get(fingerprint) ?? []), merged]);
+    }
+  }
+  return { screens: [...screens].map(([fingerprint, findings]) => ({ fingerprint, findings })), unplaced };
+}

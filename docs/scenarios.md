@@ -231,6 +231,7 @@ Each run writes an evidence folder in the session's artifacts folder (`artifacts
 | `proof.html` | The run as one page to open in a browser: the verdict, the checkpoints' screenshots, the recording with its steps, the checks. See [The proof page](#the-proof-page). |
 | `proof.md` | The verdict as Markdown for a pull request. |
 | `proof-message.txt` | The verdict in a few lines of plain text, to paste or post into a chat. See [The proof page](#the-proof-page). |
+| `findings.json` | Only when the run has findings: what a failed check decided, and what was added with `tapdance finding add`. See [Findings](findings.md). |
 | `proof-pairs.png` | Only with `--baseline`: one picture with a row per checkpoint, the baseline's screenshot, this run's and the changed pixels. See [Compare with a baseline run](#compare-with-a-baseline-run). |
 | `step-NN-failure.png` | The screen when step NN failed. |
 | `step-NN-tree.json` | The full UI tree (all elements, not only interactive ones) when step NN failed. |
@@ -528,6 +529,8 @@ outside the run's folder, so the folder can be zipped, moved or attached as it i
   the failure. When the scenario recorded a video (`start_recording`), the page plays `recording.mp4`
   from the file beside it, and a click on a step moves the video to where that step started.
 - **Checks:** the four checks and the three security checks with their summaries and detail lines.
+- **Findings:** only in a run that has a `findings.json`, under the verdict: the findings with
+  evidence, then the ones without, each with who says so ([Findings](findings.md)).
 
 A step's place in the video is `recordingOffsetMs` in `report.json`: the time from when Tapdance
 started the recording to when the step started. It is this machine's clock, not the video's, so it can
@@ -584,7 +587,10 @@ Not decided: Step 8. take_screenshot "signed in": Not run: an earlier step faile
 git 0123456789ab (main)
 ```
 
-It stays under 700 characters: a long name or reason is cut, and each text from the report has its
+A run with findings has up to five lines more before the git line
+([Findings](findings.md#on-the-proof-page-and-in-the-message)).
+
+It stays under 700 characters (under 1100 with findings): a long name or reason is cut, and each text from the report has its
 secrets taken out first. From those texts the characters `#`, `*`, the backtick, `|` and `~` are
 removed, and a link's `](` is split. Underscores (step names such as `expect_visible`), bare URLs
 and an `@name` stay as they are, so send the file as plain text, with no Markdown parse mode.

@@ -12,6 +12,19 @@ file means the code exists, not that it has been tested on every platform.
 
 ### Added
 
+- A findings file in a run's folder (Y-33): `findings.json`, with `version` 1 and a list of
+  findings, each with a `title`, an optional `detail`, who says so (`source`: `tapdance` for a
+  finding one of the run's checks decided, `agent` for a claim; never mixed), an `evidence` label
+  set from what the run captured (`crash`, `log`, `audit`, `screenshot` or `none`) and a pointer to
+  a checkpoint of the run. Every scenario run writes its failed `crashes`, `fault_logs` and
+  `accessibility` checks as findings; a run with none writes no file and its proof page and message
+  are unchanged. `tapdance finding add <title>` (MCP `add_finding`, SDK `addFinding`) adds a claimed
+  finding to a finished run, at the checkpoint named or the last one the run passed, and writes
+  `proof.html` and `proof-message.txt` again; a claim never changes the verdict. The proof page and
+  the message list the findings with evidence, then the ones without. SDK `mergeFindings` merges
+  the findings of several runs by screen (the fingerprint of the checkpoint's UI tree), never by
+  title. SDK also exports `parseFindings`, `readFindings` and the types. Unit-tested with fake
+  providers; not run on a device ([findings](docs/findings.md)).
 - `tapdance matrix <file> --variants <names>` (SDK `runMatrix` option `variants`, MCP
   `run_screen_matrix` argument `variants`): the screen matrix runs the variants named, each once, in
   that order. Two new variants, each light at the default text size with one more setting:

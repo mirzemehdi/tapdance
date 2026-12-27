@@ -241,8 +241,8 @@ export function elementFingerprint(e: FingerprintElement): string {
   return [e.role, e.label ?? "", e.value ?? "", e.identifier ?? "", (e.states ?? []).join(",")].join("|");
 }
 
-/** The screen's content without positions (see SimlockProvider's stable wait). */
-function fingerprintOf(elements: FingerprintElement[]): string {
+/** The screen's content without positions (see SimlockProvider's stable wait); a run's findings name a checkpoint's screen by it. */
+export function fingerprintOf(elements: FingerprintElement[]): string {
   return elements
     .filter((e) => !isStatusBar(e))
     .map(elementFingerprint)
