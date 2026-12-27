@@ -10,6 +10,8 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-27
+
 ### Added
 
 - Tester types (Y-30): a tester type is a small YAML file that says how one kind of person uses an
