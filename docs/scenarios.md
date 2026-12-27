@@ -576,9 +576,10 @@ one more setting:
 | `reduced-motion` | animations `off`: by the code, Android's three animation scales set to 0 | Android |
 
 `landscape` and `reduced-motion` are unit-tested with a fake provider, and both ran on an Android
-emulator ([evidence](testing/evidence/2026-12-27-matrix-variants-android.md)). On an iOS simulator
-`landscape` passed once with the turn set before the first step, and has not run there since the
-turn is set after the app starts ([STATUS](../STATUS.md) Y-27). They are in no release yet.
+emulator ([evidence](testing/evidence/2026-12-27-matrix-variants-android.md)). `landscape` also ran
+on an iOS simulator, from the command line and through the MCP tool
+([evidence](testing/evidence/2026-12-27-matrix-variants-ios-and-locked-apps.md); [STATUS](../STATUS.md)
+Y-27). They are in no release yet.
 
 - A name that is no variant, a name given twice, and `reduced-motion` on iOS (the simulator has no
   switch for animations) are refused before a device is leased.
@@ -594,10 +595,14 @@ turn is set after the app starts ([STATUS](../STATUS.md) Y-27). They are in no r
   takes a turn back once the Home Screen has been in front, and an install or a relaunch shows it.
   A scenario with no `launch_app` step gets the turn before its first step. A scenario that goes to
   the Home Screen in the middle of its run loses the turn again.
-- A `landscape` variant whose last screen is still higher than wide has a `note`: "The last screen
-  is portrait: the app did not turn." A note never changes `status`. On Android an app locked to
-  portrait gets this note and the status its run had, and the refused turn takes about 15 s; such
-  an app has not run on iOS.
+- A variant whose last screen has the other shape than the orientation it ran with has a `note`:
+  "The last screen is portrait: the app did not turn.", or "… is landscape …" for a variant that
+  is not `landscape`. A note never changes `status`. An app locked to one orientation gets this
+  note and the status its run had; on Android the refused turn takes about 15 s. With such an app
+  in front at the end, Android also refuses the put-back, and `restored.orientation` says so.
+- On an iOS simulator a screenshot is always in the device's upright frame: the picture of a
+  landscape screen lies on its side in `matrix.png` and in the run's own pictures. The tree and
+  the note use the viewport and are right.
 - Any other refusal of the turn is an error (`DEVICE_ERROR`): before the first step it is an error
   of the command in the first run and stops the matrix in a later one; after a `launch_app` step it
   fails that step, and the matrix goes on with the next variant.
