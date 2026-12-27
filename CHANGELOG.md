@@ -21,11 +21,8 @@ file means the code exists, not that it has been tested on every platform.
   are unchanged and still have their advisories (GHSA-37g9-w4hg-h9qr, GHSA-jpvv-r467-5p4w,
   GHSA-qv5m-9pm6-hqp3). Unit-tested only: no device has run on `ws` 8.23.4 yet.
 - Preparation for newer versions of Simlock and agent-device. The pinned versions are unchanged
-  (Simlock 0.6.0, agent-device 0.21.36), and nothing changes on a host that runs them. Four inputs
-  are now accepted as well. A ref whose snapshot suffix is written `-s` (`@e4-s9`) is taken the same
-  way as `@e4~s9`: by `tapdance ui tap`, by the MCP tools `tap` and `type_text`, in scenario steps,
-  by the warning about a ref with no suffix, by a tap with `--settle-ms`, and in the session's
-  recorded scenario. Tapdance still prints `~s`. A launchd service file whose `ProgramArguments`
+  (Simlock 0.6.0, agent-device 0.21.36), and nothing changes on a host that runs them. Three inputs
+  are now read as well. A launchd service file whose `ProgramArguments`
   begin with `/usr/bin/env` is read as Node and the daemon main after it, so the worker's login
   service is not called out of date for that. A JSON answer to the file read of a worker guard
   (`GET /v1/leases/{id}/files`) is reported as `NOT_SUPPORTED`, the same as an endpoint without that

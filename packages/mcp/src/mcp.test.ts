@@ -125,13 +125,6 @@ describe("MCP tool surface", () => {
     }
   });
 
-  it("takes a ref with its snapshot suffix written as ~s or as -s", () => {
-    const tap = TOOLS.find((t) => t.name === "tap")!.input;
-    for (const ref of ["@e4", "e4", "@e4~s9", "@e4-s9"]) expect(tap.safeParse({ ref }).success, ref).toBe(true);
-    for (const ref of ["@e4-9", "@e4~s", "@e4-s9x"]) expect(tap.safeParse({ ref }).success, ref).toBe(false);
-    expect(TOOLS.find((t) => t.name === "type_text")!.input.safeParse({ text: "a", into_ref: "@e4-s9" }).success).toBe(true);
-  });
-
   it("only tools that delete device state are destructive", () => {
     expect(TOOLS.filter((t) => t.annotations.destructiveHint === true).map((t) => t.name).sort()).toEqual(["clear_app_data", "release_device", "uninstall_app"]);
     for (const name of DEVICE_ACTIONS) {
@@ -285,33 +278,6 @@ describe("MCP agent flow", () => {
     expect((await call("handle_alert", { action: "get" })).json).toMatchObject({ present: true, buttons: ["Allow", "Don't Allow"] });
     expect((await call("lease_device", { platform: "android" })).json).toMatchObject({ reused: true });
     expect((await call("release_device")).json).toMatchObject({ released: true });
-  });
-
-  // MOCKED (FakeProvider): a ref a reply names again is a new element, with either form of the snapshot suffix.
-  it("keeps a ref that a tap's reply named again as a ref in session.scenario.yaml, with a ~s and with a -s suffix", async () => {
-    for (const s of ["~s", "-s"]) {
-      const provider = new FakeProvider();
-      provider.screen = {
-        ...provider.screen,
-        elements: [
-          { ref: `@e1${s}3`, role: "button", label: "Sign in" },
-          { ref: `@e2${s}3`, role: "text-field", label: "Email", identifier: "email_field" },
-        ],
-      };
-      provider.tap = async () => ({ ok: true, message: "Tapped", changes: [`+ @e2${s}3 [text-field] "Password"`] });
-      const { call, tapdance } = await connect(provider);
-      await call("lease_device", { platform: "android", device: "Pixel 8" });
-      await call("launch_app", { app_id: "com.example.app" });
-      await call("inspect_screen");
-      await call("tap", { ref: `@e1${s}3` });
-      await call("type_text", { text: "first", into_ref: `@e2${s}3` });
-      const scenario = parseScenario(readFileSync(join(tapdance.artifacts.sessionDir(tapdance.sessionId), "session.scenario.yaml"), "utf8"));
-      expect(scenario.steps.slice(0, 3).map((x) => ({ [x.action]: x.args })), s).toEqual([
-        { launch_app: { app_id: "com.example.app" } },
-        { tap: { text: "Sign in" } },
-        { type_text: { text: "first", into_ref: `@e2${s}3` } },
-      ]);
-    }
   });
 
   // MOCKED (FakeProvider): that the server writes down what the session did, in a form run_scenario takes back.

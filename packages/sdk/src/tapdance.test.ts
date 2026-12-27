@@ -145,20 +145,6 @@ describe("Tapdance session scoping", () => {
       expect(state.generation).toBe(reads + 2);
     });
 
-    it("does not read the screen before a tap by a ref whose suffix is written -s", async () => {
-      const { t, provider, state } = await counting();
-      await t.inspect();
-      const reads = state.generation;
-      let readsAtTap = -1;
-      const tap = provider.tap.bind(provider);
-      provider.tap = async (handle, target) => {
-        readsAtTap = state.generation;
-        return tap(handle, target);
-      };
-      await t.tap({ kind: "ref", ref: `e1-s${reads}` }, { settleMs: 100 });
-      expect(readsAtTap).toBe(reads);
-    });
-
     it("pins the refs of the tap's change list to the last read, when that read has the same element", async () => {
       const { t, provider, state } = await counting();
       provider.tap = async () => ({

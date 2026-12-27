@@ -39,7 +39,7 @@ import { leaseCommand, type Tapdance } from "./tapdance.js";
 
 const appId = z.string().regex(/^[A-Za-z][A-Za-z0-9_.-]{0,254}$/, "an Android package or iOS bundle id, e.g. dev.tapdance.demo");
 const text = z.string().min(1).max(500);
-const ref = z.string().regex(/^@?e\d+([~-]s\d+)?$/, "a ref such as @e7");
+const ref = z.string().regex(/^@?e\d+(~s\d+)?$/, "a ref such as @e7");
 const selector = z.string().min(1).max(1000);
 const coordinate = z.number().nonnegative();
 const waitTimeout = z.number().int().min(100).max(30_000).optional();
