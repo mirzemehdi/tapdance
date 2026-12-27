@@ -109,6 +109,27 @@ describe("targets and elements", () => {
     expect(el).toEqual({ ref: "@e3", role: "search", label: "Search", editable: true, rect: { x: 16, y: 151, width: 361, height: 36 }, depth: 2 });
   });
 
+  it("keeps whether a text field is marked as a password field, only where the snapshot says so", () => {
+    expect(toUiElement({ ref: "e4", type: "SecureTextField", kind: "text-field", label: "Password", password: true }).secure).toBe(true);
+    expect(toUiElement({ ref: "e5", type: "TextField", kind: "text-field", label: "Password", password: false }).secure).toBe(false);
+    expect(toUiElement({ ref: "e6", type: "TextField", kind: "text-field", label: "Password" })).not.toHaveProperty("secure");
+  });
+
+  it("an element that is no text field does not gain the key: Android's snapshot has the flag on every node", () => {
+    // Seen on an Android emulator (2026-12-27): texts, images, groups and buttons all carried password: false.
+    for (const node of [
+      { ref: "e1", type: "android.widget.Button", kind: "button", label: "Sign in", password: false },
+      { ref: "e2", type: "android.widget.TextView", label: "Password", password: false },
+      { ref: "e3", type: "android.widget.ImageView", password: false },
+      { ref: "e4", type: "android.view.ViewGroup", editable: false, password: false },
+    ]) {
+      expect(toUiElement(node), node.type).not.toHaveProperty("secure");
+    }
+    expect(toUiElement({ ref: "e5", type: "android.widget.EditText", label: "Password", password: false }).secure).toBe(false);
+    expect(toUiElement({ ref: "e6", type: "android.view.View", editable: true, label: "Password", password: false }).secure).toBe(false);
+    expect(toUiElement({ ref: "e7", type: "android.widget.EditText", password: true }).secure).toBe(true);
+  });
+
   it("summarizes settle diffs with additions first and a cap", () => {
     const diff = [{ kind: "removed", text: "@e1 [cell] \"A\"" }, { kind: "added", text: "@e2 [text-field] \"Email\"" }];
     expect(summarizeDiff(diff)).toEqual(['+ @e2 [text-field] "Email"', '- @e1 [cell] "A"']);

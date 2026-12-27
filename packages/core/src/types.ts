@@ -152,6 +152,8 @@ export interface UiElement {
   placeholder?: string;
   enabled?: boolean;
   editable?: boolean;
+  /** Whether a text field is marked as a password field, as the device reports it; absent when it does not say, and on an element that is no text field unless it is true. */
+  secure?: boolean;
   /** State flags the backend reports: checked / unchecked (checkable controls), selected, focused, expanded. */
   states?: string[];
   rect?: { x: number; y: number; width: number; height: number };

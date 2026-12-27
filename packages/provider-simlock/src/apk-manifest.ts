@@ -21,28 +21,104 @@ const VERSION_CODE_ID = 0x0101021b;
 const VERSION_NAME_ID = 0x0101021c;
 const APP_ID = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
 
+/** The compiled AndroidManifest.xml of an APK, or undefined when the file has none this can read. */
+async function manifestOf(apkPath: string): Promise<Buffer | undefined> {
+  const entries = await readZipEntries(apkPath, 100_000);
+  const entry = entries.find((e) => e.name === "AndroidManifest.xml");
+  if (!entry || (entry.method !== 0 && entry.method !== 8) || entry.size > MAX_MANIFEST_BYTES || entry.compressedSize > MAX_MANIFEST_BYTES) return undefined;
+  const fh = await open(apkPath, "r");
+  try {
+    const local = Buffer.alloc(30);
+    await fh.read(local, 0, 30, entry.localOffset);
+    if (local.readUInt32LE(0) !== 0x04034b50) return undefined;
+    const start = entry.localOffset + 30 + local.readUInt16LE(26) + local.readUInt16LE(28);
+    const raw = Buffer.alloc(entry.compressedSize);
+    await fh.read(raw, 0, entry.compressedSize, start);
+    return entry.method === 8 ? inflateRawSync(raw, { maxOutputLength: MAX_MANIFEST_BYTES }) : raw;
+  } finally {
+    await fh.close();
+  }
+}
+
 export async function readApkManifest(apkPath: string): Promise<ApkManifest | undefined> {
   try {
-    const entries = await readZipEntries(apkPath, 100_000);
-    const entry = entries.find((e) => e.name === "AndroidManifest.xml");
-    if (!entry || (entry.method !== 0 && entry.method !== 8) || entry.size > MAX_MANIFEST_BYTES || entry.compressedSize > MAX_MANIFEST_BYTES) return undefined;
-    const fh = await open(apkPath, "r");
-    let data: Buffer;
-    try {
-      const local = Buffer.alloc(30);
-      await fh.read(local, 0, 30, entry.localOffset);
-      if (local.readUInt32LE(0) !== 0x04034b50) return undefined;
-      const start = entry.localOffset + 30 + local.readUInt16LE(26) + local.readUInt16LE(28);
-      const raw = Buffer.alloc(entry.compressedSize);
-      await fh.read(raw, 0, entry.compressedSize, start);
-      data = entry.method === 8 ? inflateRawSync(raw, { maxOutputLength: MAX_MANIFEST_BYTES }) : raw;
-    } finally {
-      await fh.close();
-    }
-    return parseBinaryManifest(data);
+    const data = await manifestOf(apkPath);
+    return data && parseBinaryManifest(data);
   } catch {
     return undefined;
   }
+}
+
+/**
+ * What an APK's <application> element declares that bears on the app's security. A name is absent
+ * when the manifest does not declare it; `unread` when it is declared in a form this does not read
+ * (a reference to a resource).
+ */
+export interface ApkDeclarations {
+  debuggable?: boolean | "unread";
+  usesCleartextTraffic?: boolean | "unread";
+  allowBackup?: boolean | "unread";
+  /** The manifest names a network security configuration: a file of the build that this does not read. */
+  networkSecurityConfig?: true;
+}
+
+/** The attributes read, by their resource id, for manifests whose attribute names were stripped. */
+const DECLARATION_IDS: Record<number, keyof ApkDeclarations> = { 0x0101000f: "debuggable", 0x01010280: "allowBackup", 0x010104ec: "usesCleartextTraffic", 0x01010527: "networkSecurityConfig" };
+const DECLARATION_NAMES = new Set<string>(Object.values(DECLARATION_IDS));
+
+export async function readApkDeclarations(apkPath: string): Promise<ApkDeclarations | undefined> {
+  try {
+    const data = await manifestOf(apkPath);
+    return data && parseManifestDeclarations(data);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The <application> element's declarations from Android's binary XML; undefined when the bytes are not a manifest. */
+export function parseManifestDeclarations(buf: Buffer): ApkDeclarations | undefined {
+  if (buf.length < 8 || buf.readUInt16LE(0) !== 0x0003) return undefined;
+  let strings: string[] = [];
+  let resourceIds: number[] = [];
+  let manifest = false;
+  let p = buf.readUInt16LE(2);
+  for (let chunks = 0; p + 8 <= buf.length && chunks < 100_000; chunks++) {
+    const type = buf.readUInt16LE(p);
+    const headerSize = buf.readUInt16LE(p + 2);
+    const size = buf.readUInt32LE(p + 4);
+    if (size < 8 || p + size > buf.length) return undefined;
+    if (type === 0x0001) strings = readStringPool(buf, p, headerSize, size);
+    else if (type === 0x0180) resourceIds = Array.from({ length: Math.floor((size - headerSize) / 4) }, (_, i) => buf.readUInt32LE(p + headerSize + i * 4));
+    else if (type === 0x0102) {
+      const ext = p + headerSize;
+      if (ext + 20 > p + size) return undefined;
+      const element = strings[buf.readUInt32LE(ext + 4)];
+      // The first element is <manifest>; anything else is not an Android manifest.
+      if (!manifest && element !== "manifest") return undefined;
+      manifest = true;
+      if (element === "application") {
+        const attrStart = buf.readUInt16LE(ext + 8);
+        const attrSize = buf.readUInt16LE(ext + 10);
+        const attrCount = buf.readUInt16LE(ext + 12);
+        const out: ApkDeclarations = {};
+        for (let i = 0; i < attrCount; i++) {
+          const a = ext + attrStart + i * attrSize;
+          if (a + 20 > p + size) break;
+          const nameIndex = buf.readUInt32LE(a + 4);
+          const text = strings[nameIndex] ?? "";
+          const name = DECLARATION_IDS[resourceIds[nameIndex] ?? -1] ?? (DECLARATION_NAMES.has(text) ? (text as keyof ApkDeclarations) : undefined);
+          if (name === undefined) continue;
+          if (name === "networkSecurityConfig") out.networkSecurityConfig = true;
+          // A boolean is 0 or all ones; a value that names a resource cannot be read from the manifest alone.
+          else out[name] = buf.readUInt8(a + 15) === 0x12 ? buf.readUInt32LE(a + 16) !== 0 : "unread";
+        }
+        return out;
+      }
+    }
+    p += size;
+  }
+  // A manifest with no <application> element declares none of them.
+  return manifest ? {} : undefined;
 }
 
 /** The <manifest> element's package, versionCode and versionName from Android's binary XML. */

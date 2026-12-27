@@ -1,11 +1,14 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { crc32, deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import type { TapdanceError } from "@tapdance/core";
 import { withInstallHintFor } from "./agent-device-errors.js";
-import { parseBinaryManifest, readApkManifest } from "./apk-manifest.js";
+import { parseBinaryManifest, parseManifestDeclarations, readApkManifest } from "./apk-manifest.js";
+import { readBuildDeclarations } from "./build-declarations.js";
 import { SimlockProvider } from "./provider.js";
 
 /**
@@ -156,6 +159,163 @@ describe("reading an APK's package without Android tools (#89)", () => {
     await writeFile(notZip, "APK");
     expect(await readApkManifest(notZip)).toBeUndefined();
     expect(await readApkManifest(join(dir, "missing.apk"))).toBeUndefined();
+  });
+});
+
+/**
+ * A compiled manifest with a <manifest> and an <application> element. Each application attribute is a
+ * boolean, or `"@"` for a value that names a resource. `strip` blanks the attribute names, so only the
+ * resource-id map names them; `root` replaces the first element's name.
+ */
+function declaringManifest(application: Record<string, boolean | "@"> | undefined, opts: { strip?: boolean; root?: string } = {}): Buffer {
+  const ids: Record<string, number> = { debuggable: 0x0101000f, allowBackup: 0x01010280, usesCleartextTraffic: 0x010104ec, networkSecurityConfig: 0x01010527, label: 0x01010001 };
+  const names = Object.keys(application ?? {});
+  const strings = [...names.map((n) => (opts.strip ? "" : n)), "package", opts.root ?? "manifest", "application", "com.example.app"];
+  const at = (s: string) => strings.lastIndexOf(s);
+  const encoded = strings.map((s) => {
+    const len = Buffer.alloc(2);
+    len.writeUInt16LE(s.length);
+    return Buffer.concat([len, Buffer.from(s, "utf16le"), Buffer.alloc(2)]);
+  });
+  const offsets = Buffer.alloc(strings.length * 4);
+  let offset = 0;
+  encoded.forEach((e, i) => {
+    offsets.writeUInt32LE(offset, i * 4);
+    offset += e.length;
+  });
+  let data = Buffer.concat(encoded);
+  if (data.length % 4) data = Buffer.concat([data, Buffer.alloc(4 - (data.length % 4))]);
+  const poolHeader = Buffer.alloc(28);
+  poolHeader.writeUInt16LE(0x0001, 0);
+  poolHeader.writeUInt16LE(28, 2);
+  poolHeader.writeUInt32LE(28 + offsets.length + data.length, 4);
+  poolHeader.writeUInt32LE(strings.length, 8);
+  poolHeader.writeUInt32LE(28 + offsets.length, 20);
+  const resMap = Buffer.alloc(8 + names.length * 4);
+  resMap.writeUInt16LE(0x0180, 0);
+  resMap.writeUInt16LE(8, 2);
+  resMap.writeUInt32LE(resMap.length, 4);
+  names.forEach((n, i) => resMap.writeUInt32LE(ids[n] ?? 0x01010000, 8 + i * 4));
+  const attr = (name: number, type: number, value: number) => {
+    const a = Buffer.alloc(20);
+    a.writeUInt32LE(0xffffffff, 0);
+    a.writeUInt32LE(name, 4);
+    a.writeUInt32LE(0xffffffff, 8);
+    a.writeUInt16LE(8, 12);
+    a.writeUInt8(type, 15);
+    a.writeUInt32LE(value, 16);
+    return a;
+  };
+  const element = (name: string, attrs: Buffer[]) => {
+    const e = Buffer.alloc(36);
+    e.writeUInt16LE(0x0102, 0);
+    e.writeUInt16LE(16, 2);
+    e.writeUInt32LE(36 + attrs.length * 20, 4);
+    e.writeUInt32LE(0xffffffff, 16);
+    e.writeUInt32LE(at(name), 20);
+    e.writeUInt16LE(20, 24);
+    e.writeUInt16LE(20, 26);
+    e.writeUInt16LE(attrs.length, 28);
+    return Buffer.concat([e, ...attrs]);
+  };
+  const body = Buffer.concat([
+    poolHeader,
+    offsets,
+    data,
+    resMap,
+    element(opts.root ?? "manifest", [attr(at("package"), 0x03, at("com.example.app"))]),
+    // A boolean is type 0x12 with all ones for true; a reference to a resource is type 0x01.
+    ...(application ? [element("application", names.map((n, i) => (application[n] === "@" ? attr(i, 0x01, 0x7f050000) : attr(i, 0x12, application[n] ? 0xffffffff : 0))))] : []),
+  ]);
+  const header = Buffer.alloc(8);
+  header.writeUInt16LE(0x0003, 0);
+  header.writeUInt16LE(8, 2);
+  header.writeUInt32LE(8 + body.length, 4);
+  return Buffer.concat([header, body]);
+}
+
+describe("what a build declares about itself, read from the file alone", () => {
+  it("reads debuggable, cleartext traffic and backup from the <application> element, by name or by resource id", () => {
+    expect(parseManifestDeclarations(declaringManifest({ debuggable: true, usesCleartextTraffic: true, allowBackup: false }))).toEqual({ debuggable: true, usesCleartextTraffic: true, allowBackup: false });
+    expect(parseManifestDeclarations(declaringManifest({ debuggable: false, allowBackup: true, networkSecurityConfig: "@" }, { strip: true }))).toEqual({ debuggable: false, allowBackup: true, networkSecurityConfig: true });
+  });
+
+  it("leaves out what the manifest does not declare, and says so when a value names a resource", () => {
+    // Near misses: another attribute of the element, an <application> with no attribute, no <application> at all.
+    expect(parseManifestDeclarations(declaringManifest({ label: true }))).toEqual({});
+    expect(parseManifestDeclarations(declaringManifest({}))).toEqual({});
+    expect(parseManifestDeclarations(declaringManifest(undefined))).toEqual({});
+    expect(parseManifestDeclarations(declaringManifest({ allowBackup: "@" }))).toEqual({ allowBackup: "unread" });
+  });
+
+  it("answers undefined, never throws, for bytes that are not a manifest", () => {
+    for (const bad of [Buffer.alloc(0), Buffer.from("<manifest/>"), declaringManifest({ debuggable: true }, { root: "resources" }), declaringManifest({ debuggable: true }).subarray(0, 60)]) {
+      expect(parseManifestDeclarations(bad)).toBeUndefined();
+    }
+  });
+
+  it("reads an APK that Android's own aapt2 linked", async () => {
+    // `aapt2 link` (build-tools 36.0.0, android-37.0) of a manifest whose <application> has label,
+    // debuggable="true", usesCleartextTraffic="true" and allowBackup="false", and one activity: 895 bytes.
+    const real =
+      "UEsDBAAAAAAIAAAAIQBKhNQ9ZQIAABgGAAATAAAAQW5kcm9pZE1hbmlmZXN0LnhtbJVUuW4TURQ9z2MnQ+I1MeCEVEhIERI20IDoWEQFNCBKpCGOEyveNDMOASGUAlFF1NR8ARUVBSVfwAdQU9LDudd37PEQS/BG5y3n7vc924OPxhLgsIUTD9jEbLxN7cuYyK4T94k28Yb4QHwhvhM5B2wTz4jXxDviPfGR+Ex8I34Q5RzQIV4RJ8RX4hdRQA8BnmOXK5DHgKc+T8AK4+1SMsYeP9HpKe9zPsIIQ4SIuZesSrTp0vYxTwd4SjZERGZIDljF4Rxzl3NbfWUlj6bRq/QdULLHU7zQb8Ccejy9wB3ud6gzZmZAnWtE7YixJOvAcj3i/IT7AB1+XVoANc5DRh3xLLqnx9r4B62krlkPS2jiIU/Sm9v0EHN3SMR4SamHa5RflVvk7ob29h7tdvROQuutr5XNWy6TG1AaMmJXtaQXI349rSpQ/Unmdcu8qfUHWoNU0NRc52Ndxj4tY2rcQotfRPk+ZX3qRLSYj9o0zy2NfcA11J63/srOVw8DnjqqEWsNI7uzQG8ZaGhmkntHX1eftzrWfrcXdPp/bGZvy5++jiuE3CNw7HzchPwmnfOIClElijnnLhBbxIg4Jn7mnQsLzkUEqNXQGwR+c9S04/K7rOJTipdxVmV1Vj4Zolcwuc8n74xb0pcjecIrGbeS0rtk3Kr9R4he2eTnuK4bt27c+Yyt7Bsprmb5PtA3Oct3w/LNpfLNp+w2jVtOcRfFh/Uk60tixCkfMtYsRj4VQ0bFaqgk/ZzFWJO1PpFPucT2TEYvqauQilk9pS7pfdFiFo3zMr6SurK+Ej5bl5d5G8kbcAvezB9QSwMEAAAAAAAAAAAhAAtQNhMoAAAAKAAAAA4AAgByZXNvdXJjZXMuYXJzYwAAAgAMACgAAAAAAAAAAQAcABwAAAAAAAAAAAAAAAABAAAcAAAAAAAAAFBLAQIAAAAAAAAIAAAAIQBKhNQ9ZQIAABgGAAATAAAAAAAAAAAAAAAAAAAAAABBbmRyb2lkTWFuaWZlc3QueG1sUEsBAgAAAAAAAAAAAAAhAAtQNhMoAAAAKAAAAA4AAAAAAAAAAAAAAAAAlgIAAHJlc291cmNlcy5hcnNjUEsFBgAAAAACAAIAfQAAAOwCAAAAAA==";
+    const dir = await mkdtemp(join(tmpdir(), "td-declared-"));
+    const apk = join(dir, "aapt2.apk");
+    await writeFile(apk, Buffer.from(real, "base64"));
+    expect(await readBuildDeclarations(apk)).toEqual({ platform: "android", debuggable: true, usesCleartextTraffic: true, allowBackup: false });
+  });
+
+  it("reads an APK's manifest and a simulator app's XML Info.plist, and nothing else", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "td-declared-"));
+    const apk = join(dir, "app-debug.apk");
+    await writeFile(apk, zipOf([{ name: "AndroidManifest.xml", data: declaringManifest({ debuggable: true }), deflate: true }]));
+    expect(await readBuildDeclarations(apk)).toEqual({ platform: "android", debuggable: true });
+
+    const plist = (dict: string) => `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>\n<key>CFBundleIdentifier</key><string>com.example.Demo</string>\n${dict}</dict></plist>\n`;
+    const app = async (name: string, dict: string) => {
+      await mkdir(join(dir, name));
+      await writeFile(join(dir, name, "Info.plist"), plist(dict));
+      return readBuildDeclarations(join(dir, name));
+    };
+    expect(await app("Open.app", "<key>NSAppTransportSecurity</key>\n<dict>\n\t<key>NSAllowsArbitraryLoads</key>\n\t<true/>\n</dict>\n")).toEqual({ platform: "ios", arbitraryLoads: true });
+    // Near misses: the key set to false, a key that only starts the same way, no such dictionary.
+    expect(await app("Off.app", "<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><false/></dict>")).toEqual({ platform: "ios", arbitraryLoads: false });
+    expect(await app("Web.app", "<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>")).toEqual({ platform: "ios", arbitraryLoads: false });
+    expect(await app("Plain.app", "")).toEqual({ platform: "ios", arbitraryLoads: false });
+    // iOS does not apply the key when one of three others is in the file, whatever their value.
+    expect(await app("Narrowed.app", "<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/><key>NSAllowsLocalNetworking</key><false/><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>")).toEqual({
+      platform: "ios",
+      arbitraryLoads: true,
+      notAppliedFor: ["NSAllowsLocalNetworking", "NSAllowsArbitraryLoadsInWebContent"],
+    });
+
+    // Not read: an .aab, an archive, an APK with no manifest, an .app with no Info.plist, a file that is not a plist.
+    await writeFile(join(dir, "app.aab"), zipOf([{ name: "base/manifest/AndroidManifest.xml", data: declaringManifest({ debuggable: true }) }]));
+    await writeFile(join(dir, "Demo.zip"), zipOf([{ name: "Demo.app/Info.plist", data: Buffer.from(plist("")) }]));
+    await writeFile(join(dir, "empty.apk"), zipOf([{ name: "classes.dex", data: Buffer.from("dex") }]));
+    await mkdir(join(dir, "Bare.app"));
+    await mkdir(join(dir, "Text.app"));
+    await writeFile(join(dir, "Text.app", "Info.plist"), "not a property list");
+    for (const name of ["app.aab", "Demo.zip", "empty.apk", "Bare.app", "Text.app", "Missing.app"]) expect(await readBuildDeclarations(join(dir, name)), name).toBeUndefined();
+  });
+
+  it.skipIf(process.platform !== "darwin")("reads a binary Info.plist through plutil (macOS only)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "td-declared-"));
+    const run = promisify(execFile);
+    for (const [name, dict, expected] of [
+      ["Open.app", "<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>", true],
+      ["Plain.app", "", false],
+    ] as const) {
+      await mkdir(join(dir, name));
+      const file = join(dir, name, "Info.plist");
+      await writeFile(file, `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.Demo</string>${dict}</dict></plist>\n`);
+      await run("plutil", ["-convert", "binary1", file]);
+      expect(await readBuildDeclarations(join(dir, name)), name).toEqual({ platform: "ios", arbitraryLoads: expected });
+    }
+    // A file that starts as a binary plist and is not one is not a reading: it must not pass for a file without the key.
+    await mkdir(join(dir, "Corrupt.app"));
+    await writeFile(join(dir, "Corrupt.app", "Info.plist"), "bplist00garbage");
+    expect(await readBuildDeclarations(join(dir, "Corrupt.app"))).toBeUndefined();
   });
 });
 

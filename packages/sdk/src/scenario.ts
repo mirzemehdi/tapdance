@@ -446,6 +446,8 @@ interface RunContext {
   checkpoints: Map<number, NonNullable<StepReport["checkpoint"]>>;
   /** The audit of each passed checkpoint, for the accessibility check. */
   audits: CheckpointAudit[];
+  /** The build file the run installed last, for the build_declarations check. */
+  build?: string;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -457,6 +459,7 @@ async function runStep(ctx: RunContext, step: ScenarioStep, index: number, name:
   switch (step.action) {
     case "install_app": {
       const r = await t.installApp(ctx.resolvePath(step.args.path), step.args.app_id);
+      ctx.build = ctx.resolvePath(step.args.path);
       ctx.appId ??= r.appId ?? step.args.app_id;
       return undefined;
     }
@@ -571,7 +574,7 @@ async function captureCheckpoint(ctx: RunContext, index: number, name: string): 
   const report = auditScreen(screen, record?.handle.platform === "ios" ? "ios" : "android");
   await writeFile(audit, `${JSON.stringify(redactObject(report), null, 2)}\n`);
   await t.artifacts.record({ ...base, kind: "other", path: audit, note: `accessibility audit at checkpoint: ${name}` });
-  ctx.audits.push({ checkpoint: name, report, file: audit });
+  ctx.audits.push({ checkpoint: name, report, file: audit, elements: screen.elements });
   ctx.checkpoints.set(index, { name, ...(offset !== undefined ? { recordingOffsetMs: offset } : {}) });
   return { screenshot, tree, audit };
 }
@@ -756,7 +759,7 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
   // Before the device goes back: the checks read it.
   // The scenario's own install is step 1; when the device refused it, the app did not run.
   const notInstalled = Boolean(scenario.app?.path) && reports[0]?.status === "fail";
-  const checks = await runChecks(tapdance, { platform: h.platform, ...(ctx.appId ? { appId: ctx.appId } : {}), before, audits: ctx.audits, dir, ...(notInstalled ? { notInstalled } : {}) });
+  const checks = await runChecks(tapdance, { platform: h.platform, ...(ctx.appId ? { appId: ctx.appId } : {}), before, audits: ctx.audits, dir, ...(notInstalled ? { notInstalled } : {}), ...(ctx.build ? { build: ctx.build } : {}) });
 
   let released = false;
   if (leased && !options.keepLease) released = (await tapdance.release().catch(() => ({ released: false }))).released;

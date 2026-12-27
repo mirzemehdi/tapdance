@@ -644,7 +644,9 @@ A failed step gets a screenshot and the full UI tree in the run's evidence folde
 and the accessibility audit of a screen the run reached. After the last step every run makes four
 checks (`crashes`, `fault_logs`, `accessibility`, `frames`; see [scenarios.md](scenarios.md)) and
 prints one line for each; a failed check makes the run FAIL even when every step passed, and
-`--continue-on-failure` does not change that. `--baseline <folder>` compares the UI tree of each
+`--continue-on-failure` does not change that. Three more lines are the security checks
+(`log_secrets`, `password_fields`, `build_declarations`), which report and are never part of the
+verdict ([Security checks with no model](scenarios.md#security-checks-with-no-model)). `--baseline <folder>` compares the UI tree of each
 checkpoint, and when the trees are equal its screenshot, with the checkpoint of the same name in an
 earlier run's folder and prints one line per checkpoint; added, removed or changed elements, or a
 screenshot that differs, make the run FAIL. `--baseline-changes unsure` makes such a checkpoint
