@@ -13,7 +13,7 @@ systems' own Settings apps; no other app was looked at. Nothing here is in a rel
 
 | | |
 | --- | --- |
-| Tapdance | Built from the branch `feat/device-settings-contrast-motion-network` at `49fb409` |
+| Tapdance | Built from the branch `feat/device-settings-contrast-motion-network` at the commit that is `c88ccfb` in the branch now (the run was made before that commit was rebased onto `main`; the change is the same) |
 | Machine | A Mac with Apple silicon, its local worker on Simlock 0.12.0 with agent-device 0.22.15 |
 | Android device | Android emulator: Pixel 8, API 34 |
 | iOS device | iOS simulator: iPhone 16, iOS 26.5 |
