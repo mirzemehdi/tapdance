@@ -9,5 +9,4 @@ overrides:
   vite: 8.3.8
 
 patchedDependencies:
-  agent-device@0.21.36: patches/agent-device@0.21.36.patch
-  simlock@0.6.0: patches/simlock@0.6.0.patch
+  agent-device@0.22.15: patches/agent-device@0.22.15.patch

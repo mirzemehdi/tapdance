@@ -485,7 +485,7 @@ export const WARM_KEYS = ["warmPool.enabled", "warmPool.reserveRunning.android",
 
 /**
  * Simlock's config without the warm-pool keys Tapdance writes, so Simlock's own default applies
- * again: one booted spare per device kind leases used (learned). Objects left empty are dropped;
+ * again: no warm spare (Simlock 0.12.0 ships its warm pool off). Objects left empty are dropped;
  * any other key stays as it is. Returns the keys that were present.
  */
 export function withoutWarmSettings(config: Record<string, unknown>): { config: Record<string, unknown>; removed: string[] } {
@@ -523,7 +523,7 @@ export function describeWarm(
   const set = WARM_KEYS.filter((k) => withoutWarmSettings(config ?? {}).removed.includes(k));
   const lines: string[] = [];
   if (warm.enabled === false) lines.push("Warm spares: off (tapdance host warm android=0,ios=0); idle devices shut down.");
-  else if (set.length === 0) lines.push("Warm spares: Simlock's default: one booted spare of each device kind a lease used (learned from leases).");
+  else if (set.length === 0) lines.push("Warm spares: Simlock's default: none. Each lease boots its device; a count keeps spares booted.");
   else {
     // Simlock stores slots held back from spares (limit - spares); show the spares that leaves (#153 run).
     const held = { android: Number(warm.reserveRunning?.["android"] ?? 0), ios: Number(warm.reserveRunning?.["ios"] ?? 0) };

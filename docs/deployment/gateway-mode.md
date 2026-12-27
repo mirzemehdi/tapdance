@@ -34,7 +34,7 @@ Windows cannot be a worker: Simlock runs on macOS and Linux only, and `tapdance 
 refuses on Windows. A Windows machine is expected to run the CLI and MCP server against a gateway, but this has not been tested.
 
 Install Tapdance on every machine with `npm install -g tapdance-cli`, or from source
-([installation](../installation.md)). Use the same Tapdance version everywhere: it pins Simlock 0.6.0, and
+([installation](../installation.md)). Use the same Tapdance version everywhere: it pins Simlock 0.12.0, and
 gateway and worker must run versions that can talk to each other.
 
 ## Steps

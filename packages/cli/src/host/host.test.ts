@@ -425,6 +425,8 @@ describe("rendering", () => {
     expect(describeWarm({ warmPool: { enabled: false } }, { enabled: false, targets: [] })).toMatch(/off[\s\S]*No spares\./);
     // Before the first lease, or after a reset that forgot the learned kind.
     expect(describeWarm({}, { enabled: true, targets: [] })).toMatch(/No spare yet: the next lease boots a device/);
+    // With nothing set, Simlock 0.12.0 keeps no spare.
+    expect(describeWarm({}, { enabled: false, targets: [] })).toMatch(/Simlock's default: none[\s\S]*No spares\./);
     expect(describeWarm(undefined, undefined)).toMatch(/not running/);
     expect(describeWarm({}, learned)).toMatch(/tapdance host warm default/);
   });

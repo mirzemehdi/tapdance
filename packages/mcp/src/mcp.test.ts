@@ -125,6 +125,13 @@ describe("MCP tool surface", () => {
     }
   });
 
+  it("takes a ref with its snapshot suffix written as -s or as ~s", () => {
+    const tap = TOOLS.find((t) => t.name === "tap")!.input;
+    for (const ref of ["@e4", "e4", "@e4-s9", "@e4~s9"]) expect(tap.safeParse({ ref }).success, ref).toBe(true);
+    for (const ref of ["@e4-9", "@e4-s", "@e4-s9x"]) expect(tap.safeParse({ ref }).success, ref).toBe(false);
+    expect(TOOLS.find((t) => t.name === "type_text")!.input.safeParse({ text: "a", into_ref: "@e4~s9" }).success).toBe(true);
+  });
+
   it("only tools that delete device state are destructive", () => {
     expect(TOOLS.filter((t) => t.annotations.destructiveHint === true).map((t) => t.name).sort()).toEqual(["clear_app_data", "release_device", "uninstall_app"]);
     for (const name of DEVICE_ACTIONS) {
@@ -283,6 +290,41 @@ describe("MCP agent flow", () => {
     expect((await call("handle_alert", { action: "get" })).json).toMatchObject({ present: true, buttons: ["Allow", "Don't Allow"] });
     expect((await call("lease_device", { platform: "android" })).json).toMatchObject({ reused: true });
     expect((await call("release_device")).json).toMatchObject({ released: true });
+  });
+
+  // MOCKED (FakeProvider): the screen's refs carry their snapshot suffix the way agent-device 0.22.15 takes it (-s).
+  // An agent may still give one the earlier way (~s), from a saved scenario or from what it read before.
+  it("taps a ref whose suffix is written -s or ~s as the screen printed it, and writes it to session.scenario.yaml as text or id", async () => {
+    for (const s of ["-s", "~s"]) {
+      const provider = new FakeProvider();
+      provider.screen = {
+        ...provider.screen,
+        elements: [
+          { ref: "@e1-s3", role: "button", label: "Sign in" },
+          { ref: "@e2-s3", role: "text-field", label: "Email", identifier: "email_field" },
+          { ref: "@e3-s3", role: "button", label: "Next" },
+        ],
+      };
+      // Each tap's reply names @e3 again in its changes: from there @e3 is another element than the one inspected.
+      const tap = provider.tap.bind(provider);
+      provider.tap = async (handle, target) => ({ ...(await tap(handle, target)), changes: ['+ @e3-s3 [button] "Next"'] });
+      const { call, tapdance } = await connect(provider);
+      await call("lease_device", { platform: "android", device: "Pixel 8" });
+      await call("launch_app", { app_id: "com.example.app" });
+      await call("inspect_screen");
+      expect((await call("tap", { ref: `@e1${s}3` })).isError, s).not.toBe(true);
+      expect((await call("type_text", { text: "first", into_ref: `@e2${s}3` })).isError, s).not.toBe(true);
+      await call("tap", { ref: `@e3${s}3` });
+      expect(provider.calls.filter((c) => c.method === "tap").map((c) => c.args[0]), s).toEqual([{ kind: "ref", ref: "e1-s3" }, { kind: "ref", ref: "e3-s3" }]);
+      expect(provider.calls.find((c) => c.method === "typeText")?.args[1], s).toEqual({ kind: "ref", ref: "e2-s3" });
+      const scenario = parseScenario(readFileSync(join(tapdance.artifacts.sessionDir(tapdance.sessionId), "session.scenario.yaml"), "utf8"));
+      expect(scenario.steps.slice(0, 4).map((x) => ({ [x.action]: x.args })), s).toEqual([
+        { launch_app: { app_id: "com.example.app" } },
+        { tap: { text: "Sign in" } },
+        { type_text: { text: "first", into_id: "email_field" } },
+        { tap: { ref: `@e3${s}3` } },
+      ]);
+    }
   });
 
   // MOCKED (FakeProvider): that the server writes down what the session did, in a form run_scenario takes back.

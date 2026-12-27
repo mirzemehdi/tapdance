@@ -10,12 +10,20 @@ export interface TargetInput {
   y?: number;
 }
 
+/**
+ * A ref without its `@`, with a snapshot suffix written the earlier way (`e7~s4`) put in the form
+ * inspect prints and agent-device takes (`e7-s4`).
+ */
+export function bareRef(ref: string): string {
+  return ref.replace(/^@/, "").replace(/~s(?=\d+$)/, "-s");
+}
+
 /** Turns loose CLI/MCP inputs into exactly one target, refusing ambiguous or partial ones. */
 export function parseTarget(input: TargetInput): ElementTarget {
   const named: ElementTarget[] = [];
   if (input.text !== undefined) named.push({ kind: "text", text: input.text });
   if (input.id !== undefined) named.push({ kind: "id", id: input.id });
-  if (input.ref !== undefined) named.push({ kind: "ref", ref: input.ref.replace(/^@/, "") });
+  if (input.ref !== undefined) named.push({ kind: "ref", ref: bareRef(input.ref) });
   if (input.selector !== undefined) named.push({ kind: "selector", selector: input.selector });
   const hasX = input.x !== undefined;
   const hasY = input.y !== undefined;

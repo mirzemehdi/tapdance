@@ -6,8 +6,8 @@ The npm versions 0.1.0 to 0.3.1 were published under the GNU Affero General Publ
 b3ec7e3, and everything after 0.3.1, are under the MIT License.
 
 Tapdance copies no source code from the projects below. It depends on some of them as npm packages,
-runs others as separate executables, and follows the published formats or designs of a few. Two of
-the npm packages are patched in place when you install from source (see
+runs others as separate executables, and follows the published formats or designs of a few. One of
+the npm packages is patched in place when you install from source (see
 [Patches to dependencies](#patches-to-dependencies)). Each
 dependency's own license file travels inside its package. This file lists them so you can check
 the terms in one place.
@@ -19,8 +19,8 @@ These are installed with Tapdance. Versions are the exact pins in `packages/*/pa
 
 | Package | Version | License | Copyright | Used for |
 | --- | --- | --- | --- | --- |
-| [simlock](https://github.com/callstackincubator/simlock) | 0.6.0 (patched, see below) | MIT | Szymon Chmal | Device leasing, queue, workers, gateway, simulator/emulator lifecycle, screen stream and input sockets. Bundled with the CLI and run as its own daemon. |
-| [agent-device](https://github.com/callstack/agent-device) | 0.21.36 (patched, see below) | MIT | Callstack | UI snapshots, selectors, gestures, typing, app upload, screenshots, MP4 recordings, app logs. |
+| [simlock](https://github.com/callstackincubator/simlock) | 0.12.0 | MIT | Szymon Chmal | Device leasing, queue, workers, gateway, simulator/emulator lifecycle, screen stream and input sockets. Bundled with the CLI and run as its own daemon. |
+| [agent-device](https://github.com/callstack/agent-device) | 0.22.15 (patched, see below) | MIT | Callstack | UI snapshots, selectors, gestures, typing, app upload, screenshots, MP4 recordings, app logs. |
 | [@modelcontextprotocol/sdk](https://github.com/modelcontextprotocol/typescript-sdk) | 1.32.2 | MIT | Anthropic, PBC | The MCP server (stdio and Streamable HTTP). |
 | [zod](https://github.com/colinhacks/zod) | 4.6.7 | MIT | Colin McDonnell | Config, MCP input and scenario validation. |
 | [commander](https://github.com/tj/commander.js) | 15.0.0 | MIT | TJ Holowaychuk | CLI parsing. |
@@ -28,9 +28,9 @@ These are installed with Tapdance. Versions are the exact pins in `packages/*/pa
 | [yaml](https://github.com/eemeli/yaml) | 2.9.1 | ISC | Eemeli Aro | Reading scenario files (`tapdance run`). |
 
 Transitive dependencies (for example Simlock's `hono`, `jose` and `@agent-device/proxy`) carry
-their own licenses in their packages. Simlock 0.6.0 pins `@agent-device/proxy` 0.21.35 (MIT,
-Callstack), one release behind the agent-device Tapdance pins; 0.21.36 of the proxy changes only how
-it serializes diagnostics, so Tapdance does not override it. `pnpm licenses list` prints the full set for your install.
+their own licenses in their packages. Simlock 0.12.0 pins `@agent-device/proxy` 0.22.4 (MIT,
+Callstack), an earlier release than the agent-device Tapdance pins (0.22.15); Tapdance does not
+override it. `pnpm licenses list` prints the full set for your install.
 
 ### Third-party components shipped inside those packages
 
@@ -44,26 +44,30 @@ Some packages above ship code from other projects, with their own notices:
   `LICENSES/`) inside the installed package.
 - **agent-device** includes a Simulator accessibility bridge adapted from Meta's
   [idb](https://github.com/facebook/idb) (MIT); its notice is `apple/snapshot-bridge/LICENSE.idb`
-  inside the installed package.
+  inside the installed package. Its compiled JavaScript also contains code of other npm packages and a
+  TypeScript port of files from Google's [TalkBack](https://github.com/google/talkback) (MIT,
+  Apache-2.0 and BSD-3-Clause); their notices and license texts are in
+  `dist/src/THIRD_PARTY_NOTICES.txt` inside the installed package, which the npm package
+  `tapdance-cli` carries in its bundled copy.
 
 Tapdance does not modify or redistribute these components separately; they reach you inside the
 upstream packages, with those packages' notices.
 
 ## Patches to dependencies
 
-`pnpm install` in this repository applies these patches (listed under `patchedDependencies` in
-`pnpm-workspace.yaml`) to the installed packages. Each changes the package's compiled JavaScript in
-place; the packages stay under their own MIT licenses and copyright, and the changed lines are marked
-with a `tapdance patch` comment. They are Tapdance's own fixes, not upstream releases.
+`pnpm install` in this repository applies this patch (listed under `patchedDependencies` in
+`pnpm-workspace.yaml`) to the installed package. It changes the package's compiled JavaScript and
+the Swift source of its iOS runner in place; the package stays under its own MIT license and
+copyright. It is Tapdance's own fix, not an upstream release. Simlock is not patched.
 
 | Patch | Package (license, copyright) | What it changes and why |
 | --- | --- | --- |
-The npm package `tapdance-cli` bundles these two patched copies, with their own dependencies and
-license files, so an npm install runs the same code as the workspace ([releasing](docs/releasing.md)).
+| `patches/agent-device@0.22.15.patch` | agent-device 0.22.15 (MIT, Callstack) | `dist/src/c031l.js`, Android recordings longer than 170 s (agent-device splits them into chunks): a chunk stopped at rotation whose pid now belongs to another process no longer fails the rotation to the next chunk or the final stop. 0.22.15 itself counts a recorder that has exited but is not reaped yet as gone. Another recorder writing a chunk's file still fails the stop. Unit-tested with a fake transport; with the patched copy a 400 s recording in three parts was saved on an Android emulator (same evidence as below), and whether a pid was reused in it is not known. `dist/apple/runner/AgentDeviceRunner/AgentDeviceRunnerUITests/RunnerTests+Interaction.swift`, iOS taps on an element in landscape: 0.22.15 asks what a tap would reach at the app's point on the portrait screen and refuses the tap (`target_receiver_unconfirmed`); the point and the frame box now turn with the app, as in agent-device's pull request 5970, which is in no release yet. Not unit-tested (Swift); on one simulator model (iPhone 16, iOS 26.5) element taps in landscape were refused without it and passed with it ([evidence](docs/testing/evidence/2026-12-27-simlock-0.12-agent-device-0.22.md)). |
 
-| `patches/agent-device@0.21.36.patch` | agent-device 0.21.36 (MIT, Callstack) | The iOS runner rotates landscape taps against the app's window instead of its own legacy-size screen (#56). 0.21.36 still has the unpatched code; the patch moved by five lines. |
-| `patches/agent-device@0.21.36.patch` | agent-device 0.21.36 (MIT, Callstack) | `dist/src/runtime2.js`, Android recordings longer than 170 s (agent-device splits them into chunks): a recorder that has exited after its stop signal, but whose pid is still there, no longer fails the rotation to the next chunk, and the final stop no longer fails on a chunk stopped at rotation whose pid now belongs to another process. Another recorder writing a chunk's file still fails the stop. Unit-tested with a fake transport, not yet run on a device. |
-| `patches/simlock@0.6.0.patch` | Simlock 0.6.0 (MIT, Szymon Chmal) | `core/doctor.js`: every reconcile, including the daemon's startup pass, moves a `ready` Android record whose emulator is gone to `shutdown`, so a restarted host does not grant a dead emulator (#94; 0.6.0 still applies that fix only under `doctor --fix` and still grants a `ready` record without checking its emulator). `drivers/android/seeds.js`, `drivers/android/index.js` and a new `drivers/android/baseline-cpu.js`: when Simlock saves an Android boot snapshot (a device kind's seed, made once, or a saved baseline), logs one info line, "Saving the Android boot snapshot", with the guest CPU at that moment (one `/proc/stat` sample pair), without waiting for it (#103). In 0.6.0 every Android device is a copy booted from that snapshot, so the line tells whether copies start busy (#139). On 0.5.0 the line was logged at each device's clean baseline capture; an earlier settle wait and dexopt step before it (#79, #101) were removed after measurements on a Google Cloud N2 host showed no benefit. |
+The npm package `tapdance-cli` bundles this patched copy, with its own dependencies and
+license files, so an npm install runs the same agent-device code as the workspace
+([releasing](docs/releasing.md)). Simlock is not bundled: npm installs it at its exact version, and
+those of its own dependencies that it asks for by range (`hono`, `zod`) resolve when you install.
 
 ## Formats and designs Tapdance follows
 

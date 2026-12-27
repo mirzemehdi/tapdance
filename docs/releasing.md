@@ -10,10 +10,11 @@ Tapdance is published as one npm package, **`tapdance-cli`**, whose command is `
 - the CLI's `dist/`;
 - the four other workspace packages (`@tapdance/core`, `@tapdance/provider-simlock`, `@tapdance/sdk`,
   `@tapdance/mcp`), which are not published on their own;
-- Simlock 0.6.0 and agent-device 0.21.36 with the same patches pnpm applies in the workspace
-  (`patches/`). A plain npm install of those packages would get the unpatched releases, so they travel
-  inside the package as bundled dependencies, together with their own dependencies. Each patched copy's
-  `package.json` names its patch in a `tapdancePatch` field.
+- agent-device 0.22.15 with the same patch pnpm applies in the workspace (`patches/`). A plain npm
+  install of it would get the unpatched release, so it travels inside the package as a bundled
+  dependency, together with its own dependencies. The patched copy's `package.json` names its patch
+  in a `tapdancePatch` field. Simlock 0.12.0 has no patch: it is an ordinary dependency at its exact
+  version, installed from npm.
 
 The packed `tapdance-cli-0.1.0.tgz` was about 9 MB, 36 MB unpacked. The script never publishes.
 
@@ -47,7 +48,7 @@ Use a scratch `TAPDANCE_HOME` for anything beyond `--help`.
 
 3. The [release workflow](../.github/workflows/release.yml) runs on a GitHub-hosted Linux runner:
    install, typecheck, tests,
-   `docs:check`, pack, a smoke test of the packed package (`--version`, the bundled Simlock, an exit
+   `docs:check`, pack, a smoke test of the packed package (`--version`, its Simlock, an exit
    code), then `npm publish` with provenance. It refuses a tag that does not match the package version.
 
 To build and pack without publishing, run the workflow by hand from the Actions tab with **publish**

@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { scenarioFromToolCalls, stringifyScenario, type RecordedToolCall, type Tapdance } from "@tapdance/sdk";
+import { bareRef, scenarioFromToolCalls, stringifyScenario, type RecordedToolCall, type Tapdance } from "@tapdance/sdk";
 import type { ToolResult } from "./tools.js";
 
 /** The file in the session's artifacts folder that holds the session's actions as a scenario. */
@@ -12,7 +12,7 @@ interface SeenElement {
   identifier?: string;
 }
 
-const bare = (ref: unknown): string => String(ref).replace(/^@/, "");
+const bare = (ref: unknown): string => bareRef(String(ref));
 /** The longest text or id a step target takes. */
 const fits = (value: string | undefined): value is string => value !== undefined && value.length >= 1 && value.length <= 500;
 
@@ -88,7 +88,7 @@ export function createSessionRecorder(tapdance: Tapdance): SessionRecorder {
       known = new Set(elements.map((e) => bare(e.ref)));
     } else {
       // A ref in another reply (its changes) belongs to the screen after that call, whatever it named before.
-      for (const match of reply.matchAll(/@(e\d+(?:~s\d+)?)/g)) known.delete(match[1]!);
+      for (const match of reply.matchAll(/@(e\d+(?:-s\d+)?)/g)) known.delete(match[1]!);
     }
     let built: ReturnType<typeof scenarioFromToolCalls>;
     try {

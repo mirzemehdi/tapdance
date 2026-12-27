@@ -575,9 +575,10 @@ one more setting:
 | `landscape` | the orientation `landscape` | Android, iOS |
 | `reduced-motion` | animations `off`: by the code, Android's three animation scales set to 0 | Android |
 
-`landscape` and `reduced-motion` are unit-tested with a fake provider only: neither has run on a
-device ([STATUS](../STATUS.md) Y-27), and they are in no release yet. What is said below about
-the device is read from the code.
+`landscape` and `reduced-motion` are unit-tested with a fake provider. Each passed once on an
+Android emulator, `landscape` there with the note that the app did not turn, and `landscape`
+passed once on an iOS simulator ([STATUS](../STATUS.md) Y-27); they are in no release yet. What
+is said below about the device is read from the code.
 
 - A name that is no variant, a name given twice, and `reduced-motion` on iOS (the simulator has no
   switch for animations) are refused before a device is leased.

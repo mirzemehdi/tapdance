@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Command } from "commander";
-import { DEVICE_SETTINGS, LocalArtifactStore, MAX_LOG_LINES, cloudApiFor, createProfile, deleteProfile, editProfile, findAndroidSdk, listProfiles, TapdanceError, parseTarget, runKeepalive, toTapdanceError, withInstallHintFor, type ArtifactRef, type DeviceInventory, type DeviceKey, type DeviceSettingName, type Platform } from "@tapdance/sdk";
+import { DEVICE_SETTINGS, LocalArtifactStore, MAX_LOG_LINES, cloudApiFor, createProfile, deleteProfile, editProfile, findAndroidSdk, listProfiles, TapdanceError, bareRef, parseTarget, runKeepalive, toTapdanceError, withInstallHintFor, type ArtifactRef, type DeviceInventory, type DeviceKey, type DeviceSettingName, type Platform } from "@tapdance/sdk";
 import { leaseWithNotices, renderDevice, run, spawnKeepalive, type GlobalOptions } from "./context.js";
 import { bold, dim, green, red, table, yellow } from "./output.js";
 
@@ -779,15 +779,15 @@ export function registerDeviceCommands(program: Command, globals: () => GlobalOp
     .action(async (positional: string | undefined, o: { text?: string; id?: string; ref?: string; selector?: string; x?: string; y?: string; settle: boolean; settleMs?: string; inject?: boolean }) =>
       run(globals(), async (t, out) => {
         const settleMs = intArg("--settle-ms", o.settleMs, 100, 30_000);
-        // `ui inspect` prints refs like @e3~s152203, so agents pass one as the argument (#131).
+        // `ui inspect` prints refs like @e3-s152203, so agents pass one as the argument (#131).
         if (positional !== undefined) {
           if (/^@?u\d+$/.test(positional)) {
             throw new TapdanceError("USAGE", `${positional} is a system-view ref (\`ui inspect --system\`), which cannot be tapped by ref`, { hint: "Tap it by its coordinates (--x --y), or by --text with --inject." });
           }
-          if (!/^@?e\d+(~\S+)?$/.test(positional)) {
+          if (!/^@?e\d+([~-]s\d+)?$/.test(positional)) {
             throw new TapdanceError("USAGE", `"${positional}" is not a ref from \`ui inspect\``, { hint: `Use --text "${positional}" for visible text, --id for an identifier, or a ref like \`ui tap @e3\`.` });
           }
-          if (o.ref !== undefined && o.ref.replace(/^@/, "") !== positional.replace(/^@/, "")) throw new TapdanceError("USAGE", "Give the ref once: as the argument or with --ref");
+          if (o.ref !== undefined && bareRef(o.ref) !== bareRef(positional)) throw new TapdanceError("USAGE", "Give the ref once: as the argument or with --ref");
           o.ref = positional;
         }
         const target = parseTarget({
