@@ -1,6 +1,6 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { TapdanceError, parseTarget } from "@tapdance/core";
 import {
@@ -942,6 +942,41 @@ describe("iOS gaps (#48-#50)", () => {
     })({ kind: "local", baseUrl: "http://x", token: "t", tenant: "local", runId: "r", clientId: "c", source: "test" });
     expect(await p.stopRecording(handle)).toEqual({ path: "/tmp/rec.mp4", durationMs: 553_000, capturedDurationMs: 519_900, warning, extraPaths: ["/tmp/rec.part-002.mp4", "/tmp/rec.part-003.mp4", "/tmp/rec.part-004.mp4"] });
     expect(await p.stopRecording(handle)).toEqual({ path: "/tmp/short.mp4", durationMs: 9_000, extraPaths: [] });
+  });
+  // MOCKED agent-device client that saves a stopped recording the way 0.22.15 does over http: the first
+  // file where the stop names it, else in the working directory under its base name; every further part
+  // in the working directory under its base name.
+  it("leaves a recording, and each part of a long one, at the path it was started with", async () => {
+    const handle = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "android", deviceId: "emulator-5554", providerData: { baseUrl: "http://x", agentDeviceSession: "td-x", deviceKey: "android:mobile:emulator-5554", tenant: "local", runId: "r", clientId: "c" } } as never;
+    const workdir = await mkdtemp(join(tmpdir(), "td-rec-workdir-"));
+    const out = await mkdtemp(join(tmpdir(), "td-rec-out-"));
+    let parts = 1;
+    let name = "";
+    const p = new (class extends SimlockProvider {
+      protected override agentClient() {
+        return {
+          recording: {
+            record: async (o: { action: string; path?: string }) => {
+              if (o.action === "start") return ((name = basename(o.path!)), { outPath: o.path });
+              const files = Array.from({ length: parts }, (_, i) => join(workdir, i === 0 ? name : name.replace(/\.mp4$/, `.part-00${i + 1}.mp4`)));
+              if (o.path) files[0] = o.path;
+              for (const file of files) await writeFile(file, "video", { mode: 0o600 });
+              return { outPath: files[0], durationMs: 9_000, ...(parts > 1 ? { chunks: files.map((path, i) => ({ index: i + 1, path })) } : {}) };
+            },
+          },
+        } as never;
+      }
+    })({ kind: "local", baseUrl: "http://x", token: "t", tenant: "local", runId: "r", clientId: "c", source: "test" });
+
+    const short = await p.startRecording(handle, join(out, "short.mp4"));
+    expect(await p.stopRecording(handle, short.token)).toEqual({ path: join(out, "short.mp4"), durationMs: 9_000, extraPaths: [] });
+
+    parts = 3;
+    const long = await p.startRecording(handle, join(out, "long.mp4"));
+    expect(await p.stopRecording(handle, long.token)).toEqual({ path: join(out, "long.mp4"), durationMs: 9_000, extraPaths: [join(out, "long.part-002.mp4"), join(out, "long.part-003.mp4")] });
+
+    expect((await readdir(out)).sort()).toEqual(["long.mp4", "long.part-002.mp4", "long.part-003.mp4", "short.mp4"]);
+    expect(await readdir(workdir)).toEqual([]);
   });
 
   it("reads a filled field back and fills it slower when characters were dropped (#58)", async () => {

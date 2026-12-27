@@ -1,9 +1,9 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { createAgentDeviceClient, formatPinnedRef, type AgentDeviceClient } from "agent-device";
 import {
@@ -1618,15 +1618,29 @@ export class SimlockProvider implements DeviceProvider {
       const stopped = await this.axe.stopRecording(token["pid"], path ?? "");
       return { path: stopped.path, extraPaths: [] };
     }
+    const path = typeof token?.["path"] === "string" ? token["path"] : undefined;
     try {
-      const result = (await this.agentClient(handle).recording.record({ action: "stop", ...this.scope(handle) } as never)) as {
+      // agent-device 0.22.15 saves the video where the stop names it, and each further part of a long
+      // recording in the working directory under its base name; before, it kept the path of the start.
+      const result = (await this.agentClient(handle).recording.record({ action: "stop", ...(path ? { path } : {}), ...this.scope(handle) } as never)) as {
         outPath: string;
         durationMs?: number;
         capturedDurationMs?: number;
         chunks?: Array<{ path: string }>;
         warning?: string;
       };
-      const extra = (result.chunks ?? []).map((c) => c.path).filter((p) => p !== result.outPath);
+      const extra: string[] = [];
+      for (const part of (result.chunks ?? []).map((c) => c.path).filter((p) => p !== result.outPath)) {
+        const beside = path ? join(dirname(path), basename(part)) : part;
+        // Another volume refuses a rename: copy the part, then remove it.
+        if (beside !== part) {
+          await rename(part, beside).catch(async () => {
+            await copyFile(part, beside);
+            await rm(part);
+          });
+        }
+        extra.push(beside);
+      }
       return {
         path: result.outPath,
         ...(result.durationMs ? { durationMs: result.durationMs } : {}),
@@ -1638,7 +1652,6 @@ export class SimlockProvider implements DeviceProvider {
       // agent-device gives a remote artifact download 90 s in all; a long recording over a slow link
       // takes longer, and the file would be lost. Fetch the same artifact with more time (#51).
       const artifactId = (error as { details?: { artifactId?: unknown } }).details?.artifactId;
-      const path = typeof token?.["path"] === "string" ? token["path"] : undefined;
       // A cut stream (undici's "terminated", a reset) is the same story as a timeout (#63).
       if (/download timed out|terminated|ECONNRESET|socket hang up|other side closed|aborted/i.test(String((error as Error).message)) && typeof artifactId === "string" && path && !this.isLocal()) {
         const d = this.data(handle);

@@ -1,11 +1,12 @@
 // Every test here runs against FakeProvider (an in-memory stand-in, not a device).
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import { SimlockProvider } from "@tapdance/provider-simlock";
 import { Tapdance, TapdanceError, describeStep, loadScenario, parseScenario, runScenario, scenarioFromToolCalls, stringifyScenario, validateScenario, type DeviceOperation, type DeviceOperationResult, type LeaseHandle, type StepReport } from "./index.js";
 import { decodePng, encodePng, pngSize } from "./image.js";
 import { renderProofMessage } from "./proof-page.js";
@@ -341,6 +342,49 @@ describe("scenario files (FakeProvider)", () => {
     expect(provider.calls.some((c) => c.method === "stopRecording")).toBe(true);
     expect(report).toMatchObject({ leased: true, released: false });
     expect(await t.current()).toBeDefined();
+  });
+
+  // MOCKED: FakeProvider for the device; the recording goes through SimlockProvider over a stand-in for
+  // agent-device 0.22.15's client, which saves a stopped recording in the working directory under its
+  // base name unless the stop names a path.
+  it("keeps a recording where it was started: the default artifacts folder and a run's folder", async () => {
+    const workdir = await mkdtemp(join(tmpdir(), "td-scn-workdir-"));
+    let name = "";
+    const simlock = new (class extends SimlockProvider {
+      protected override agentClient() {
+        return {
+          recording: {
+            record: async (o: { action: string; path?: string }) => {
+              if (o.action === "start") return ((name = basename(o.path!)), { outPath: o.path });
+              const saved = o.path ?? join(workdir, name);
+              await writeFile(saved, "video");
+              return { outPath: saved, durationMs: 9_000 };
+            },
+          },
+        } as never;
+      }
+    })({ kind: "local", baseUrl: "http://x", token: "t", tenant: "local", runId: "r", clientId: "c", source: "test" });
+    const leased = (h: LeaseHandle): LeaseHandle => ({ ...h, provider: "simlock", providerData: { agentDeviceSession: "td-x", deviceKey: "android:mobile:emulator-5554", tenant: "local", runId: "r", clientId: "c" } });
+    const { t } = await setup(
+      new (class extends FakeProvider {
+        override startRecording(h: LeaseHandle, outPath: string) {
+          return simlock.startRecording(leased(h), outPath);
+        }
+        override stopRecording(h: LeaseHandle, token?: Record<string, unknown>) {
+          return simlock.stopRecording(leased(h), token);
+        }
+      })(),
+    );
+    await t.lease({ platform: "android" });
+    const started = await t.startRecording();
+    const stopped = await t.stopRecording();
+    expect(stopped.path).toBe(started.path);
+    expect(existsSync(started.path)).toBe(true);
+
+    const report = await runScenario(t, validateScenario({ name: "rec", steps: ["start_recording", { press_key: { key: "home" } }] }));
+    expect(report.steps[0]!.evidence!.recording).toBe(join(report.evidenceDir, "recording.mp4"));
+    expect(existsSync(join(report.evidenceDir, "recording.mp4"))).toBe(true);
+    expect(await readdir(workdir)).toEqual([]);
   });
 
   // MOCKED (FakeProvider): which files a checkpoint writes on a passing step; not a device.

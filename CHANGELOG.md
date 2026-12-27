@@ -55,7 +55,9 @@ file means the code exists, not that it has been tested on every platform.
   memory (`memoryPressure`); and on a Mac a worker that serves iOS builds agent-device's iOS runner
   when it starts, not at the first use. A ref target that SDK code builds by hand in the old form,
   and `ui tap` with the same ref as argument and as `--ref` in two forms, are taken too. The
-  example of `tapdance worker logs --contains` is now "Discovered driver". Unit-tested only: no
+  example of `tapdance worker logs --contains` is now "Discovered driver". A recording's files are
+  now readable by their owner only (mode 0600; they had the default mode, 0644 under the usual
+  umask), the mode agent-device 0.22.15 saves a recording with. Unit-tested only: no
   device has run on these versions yet.
 
 ### Fixed
