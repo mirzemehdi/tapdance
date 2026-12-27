@@ -23,8 +23,11 @@ file means the code exists, not that it has been tested on every platform.
   With no `--variants` the matrix runs its four variants as before. `matrix.png` and `matrix.html`
   hold any number of variants, two to a row. The "may be clipped" rule that compares two text sizes
   now pairs the two variants of an appearance by their text size and never takes `landscape` or
-  `reduced-motion`. Unit-tested with fake providers only: the two new variants have not run on a
-  device ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
+  `reduced-motion`. Unit-tested with fake providers. On an Android emulator the two new variants
+  passed once with the app in front, `landscape` with the note that the app did not turn, and on
+  an iOS simulator `landscape` passed once
+  ([evidence](docs/testing/evidence/2026-12-27-simlock-0.12-agent-device-0.22.md);
+  [a screen matrix](docs/scenarios.md#a-screen-matrix)).
 
 ### Changed
 
@@ -35,7 +38,10 @@ file means the code exists, not that it has been tested on every platform.
   (was 7.0.6), `hono` 4.13.28 (was 4.13.16) and `vite` 8.3.8 (was 8.3.5, used by the test runner
   only). The copies of `ws` 8.22.0 and `@hono/node-server` 2.1.5 that Simlock 0.6.0 pinned for itself
   had their advisories (GHSA-37g9-w4hg-h9qr, GHSA-jpvv-r467-5p4w, GHSA-qv5m-9pm6-hqp3); Simlock
-  0.12.0 (below) pins versions past them. Unit-tested only: no device has run on `ws` 8.23.4 yet.
+  0.12.0 (below) pins versions past them. Unit-tested; the Android emulator runs of the Simlock
+  and agent-device entry below were made with `ws` 8.23.4 installed
+  ([evidence](docs/testing/evidence/2026-12-27-simlock-0.12-agent-device-0.22.md)), and the browser
+  viewer was not among their checks.
 - Preparation for newer versions of Simlock and agent-device, made before the pins moved (next
   entry); nothing changes on a host that still runs Simlock 0.6.0. Three inputs
   are now read as well. A launchd service file whose `ProgramArguments`
@@ -64,9 +70,9 @@ file means the code exists, not that it has been tested on every platform.
   (`target_receiver_unconfirmed`), because its check of what the tap would reach asks about the
   app's point on the portrait screen. The patched iOS runner turns that point with the app (the
   change of agent-device's pull request 5970, which is in no release yet); a host builds the
-  patched runner at its next `tapdance worker restart`. Read from the code, and the added lines
-  compiled against agent-device's own geometry code; the patched runner has not run on a simulator
-  yet. The npm package now bundles only the
+  patched runner at its next `tapdance worker restart`. On an iPhone 16 simulator (iOS 26.5) every
+  element tap in the three landscape orientations was refused without that part and passed with
+  it. The npm package now bundles only the
   patched agent-device; Simlock is installed from npm at its exact version. Simlock 0.12.0's own
   `ws` 8.23.0 and `@hono/node-server` 2.1.11 are past the advisories named above; in an install
   from source the MCP SDK's `@hono/node-server` is still 2.1.5. Simlock's own defaults that a host
@@ -85,7 +91,14 @@ file means the code exists, not that it has been tested on every platform.
   the new and the old ref form, typing, screenshot, recordings of 28 s, 63 s and 400 s in three
   parts, logs, appearance, text size, perf, a second lease, a scenario run and a four-variant
   matrix; [run](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52040869138) at
-  commit c02ea59). No iOS simulator, MCP tool, worker guard or remote host has run on them yet.
+  commit c02ea59), and so did an iOS simulator on one Mac whose worker was moved in place from
+  Simlock 0.6.0 (iPhone 16, iOS 26.5: lease, install, launch, typing, a tap by a ref in the old
+  form, screenshot, a recording at its path, logs, appearance, text size, perf, a scenario run, a
+  four-variant matrix and, with the iOS part of the patch, element taps in landscape and
+  `matrix --variants landscape`)
+  ([evidence](docs/testing/evidence/2026-12-27-simlock-0.12-agent-device-0.22.md)). Not run on
+  them: MCP tools on a device, a worker guard, a remote host or gateway, device-only mode over a
+  private http address, a recording over 340 s on iOS, a roll-back to 0.6.0.
 
 ### Fixed
 
