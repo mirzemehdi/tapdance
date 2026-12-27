@@ -663,9 +663,13 @@ mirrored under `right-to-left` (the app built with `android:supportsRtl="true"` 
 on iOS the three screens looked the same. Not run on a device: an app with Arabic or German texts,
 Android 13 (API 33), the refusal below API 33, a scenario that does not install its app, the MCP
 tool with these variants, and a worker guard in front of the worker. `high-contrast` is
-unit-tested with a fake provider only: the variant has not run on a device. The device setting it
-switches ran on an Android emulator and an iOS simulator
-([evidence](testing/evidence/2026-12-27-high-contrast-setting.md)).
+unit-tested with a fake provider, and ran from the command line on an Android emulator (Pixel 8,
+API 34) and on an iOS simulator (iPhone 16, iOS 26.5), with the demo apps
+([evidence](testing/evidence/2026-12-27-matrix-variant-high-contrast.md)). On Android the app's title
+and its welcome line were drawn in black where the default picture has them in grey; on iOS the
+"Sign in" button was a darker blue; on both the setting was read the same before and after. Not
+run on a device: the refusal on a device that has no such setting, the MCP tool with this variant,
+and `high-contrast` in one matrix with `landscape` or a language variant.
 
 - A name that is no variant, a name given twice, and `reduced-motion` on iOS (the simulator has no
   switch for animations) are refused before a device is leased.
@@ -738,6 +742,8 @@ Contrast on the iOS simulator.
   first change, set before each run's first step (`on` for this variant, what was read for the
   others) and put back at the end (`restored.highContrast`; `off` is assumed when the device does
   not answer). Through a worker guard the read is inspection and the change needs `allow.settings`.
+- On a device that already has high contrast on, the other variants run with it on too, so their
+  pictures do not differ from the `high-contrast` one.
 - A device that has no such setting (a simulator with no Increase Contrast) is refused
   (`NOT_SUPPORTED`) in the first run, before a setting is changed: nothing is put back, and a
   device the run leased is released. Any other refusal of the switch is an error as for every

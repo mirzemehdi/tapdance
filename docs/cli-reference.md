@@ -689,11 +689,14 @@ app than `app.id`, and an Android device below API 33 are refused before anythin
 the device. Steps that find an element by its visible text stop matching once the app shows its
 Arabic or German texts: such a scenario needs ids.
 `high-contrast` is light at the default text size with the device's `high-contrast` setting `on`
-(high contrast text on Android, Increase Contrast on the iOS simulator); unit-tested only, the
-variant has not run on a device. When it is named, the setting is read first, the other variants
+(high contrast text on Android, Increase Contrast on the iOS simulator); it ran on an Android
+emulator (API 34) and on an iOS simulator, with the demo apps
+([evidence](testing/evidence/2026-12-27-matrix-variant-high-contrast.md)). When it is named, the setting is read first, the other variants
 run with what the device had, and it is put back at the end. A device that has no such setting is
 refused before a setting is changed. The setting changes what the system and the apps that honour
-it draw: an app that ignores it shows the same screen.
+it draw: an app that ignores it shows the same screen. On a device that already has high contrast
+on, the other variants run with it on too, so their pictures do not differ from the
+`high-contrast` one.
 It prints one line per variant (its verdict and the path of its `proof.html`), the texts that may be
 clipped, the error when the matrix stopped early, then PASS, FAIL or UNSURE, what appearance and
 text size were put back to, and the paths of `matrix.html` and `matrix.png`. The matrix folder

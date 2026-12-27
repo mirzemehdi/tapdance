@@ -295,7 +295,10 @@ and each checkpoint's screenshot. Notes for the agent:
   ran on an Android emulator and an iOS simulator with demo apps that have no such texts
   ([evidence](testing/evidence/2026-12-27-matrix-variants-language.md)). `high-contrast` runs with
   the device's `high-contrast` setting on and shows a difference only in an app that honours the
-  setting; it is unit-tested only. Its "may be clipped" list is a note to
+  setting. On a device that already has high contrast on, the other variants run with it on too,
+  so their pictures do not differ from the `high-contrast` one. It ran on an Android emulator and
+  an iOS simulator with the demo apps
+  ([evidence](testing/evidence/2026-12-27-matrix-variant-high-contrast.md)). Its "may be clipped" list is a note to
   look at and can be wrong. Run with the CLI on an Android 14 emulator
   ([evidence](testing/evidence/2026-12-26-screen-matrix-android.md)) and on an iOS 26.5 simulator
   ([evidence](testing/evidence/2026-12-26-screen-matrix-ios.md)).
