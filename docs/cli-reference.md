@@ -37,6 +37,7 @@ Global flags for every command: `--json`, `-c, --config <path>`, `--session <id>
 | Evidence | [`screenshot`](#screenshot), [`record start / stop`](#record), [`logs`](#logs), [`artifacts`](#artifacts) |
 | Scenarios | [`run`](#run), [`finding add`](#finding-add), [`finding replay`](#finding-replay), [`proof comment`](#proof-comment), [`proof summary`](#proof-summary), [`proof media`](#proof-media) |
 | Tester types | [`tester list / show`](#tester) |
+| Personas | [`persona list / show`](#persona) |
 | Hosting (on the host) | [`host up`](#host-up), [`host status / pause / resume / warm / builds / artifacts / token / gh-login / down`](#host) |
 | Hosting (on the agent's machine) | [`connect`](#connect), [`connect --list`](#connect), [`disconnect`](#connect) |
 | Machines in your own cloud (on the agent's machine) | [`machine create / list / stop / start / destroy`](#machine), [`machine auto / auto on / auto off`](#machine-auto) |
@@ -872,6 +873,61 @@ characters than letters, digits, dots, dashes and underscores. A folder and a li
 are not read. Exit code 8 (`NOT_SUPPORTED`) for a platform the type is not
 written for (`offline` with `--platform ios`) and for a type on the variant `reduced-motion` with
 `--platform ios`. A file that names `reduced-motion` and only `ios` in `platforms` is refused with exit code 2 when it is read. A line break, another control character or a character that reorders or hides text in the path of the project's folder is printed as `?`; `--json` keeps the path as it is. Unit-tested; four briefs (`reads-everything`, `odd-input`, `offline` and a project's own type on the variant `high-contrast`) were followed from a shell on an Android emulator, each before the last fixes those sessions led to ([evidence](testing/evidence/2026-12-27-tester-types.md)); the brief as it is now, the MCP tools, iOS and the other built-in types have not run on a device.
+
+### `persona`
+
+```text
+tapdance persona list
+tapdance persona show <name> [--app <appId>] [-p, --platform <platform>]
+```
+
+Personas: a name, one line that says who this is, and the tester types it is made of, in the order
+they are done, with an optional task. A persona has no mission, no finding line, no budget, no
+variant and no platforms of its own: each comes from one of its types. Both commands read files and
+print text. They need no device and no login, and Tapdance runs no tester and calls no model. The
+file format, the built-in personas and a whole brief are in [Personas](personas.md).
+
+`persona list` prints one line per persona: its name, its title, its tester types in order, the
+platforms every one of them runs on (`both`, `android` or `ios`; `none` for a built-in persona that
+a tester type of the project leaves with no platform, with a line below the list that names the
+type and its file) and where it comes from:
+`built in`, or `project:` with the file's path, and `(replaces the built-in persona)` when it has a
+built-in persona's name. The last line names the project's own folder, `tapdance-personas` beside
+the project's `tapdance.config.json` (the working directory when the project has none; with
+`--config <path>`, beside that file). With `--json` stdout is
+`{ folder, personas: [{ name, title, types, platforms?, noPlatform?, budget, source, path?, replacesBuiltIn? }] }`:
+`platforms` is there when only one platform runs every type, `noPlatform` is that line (beside an
+empty `platforms`), and `budget` is the sum of the types' budgets. None of them is in a persona's
+file.
+
+`persona show <name>` prints one brief for one session: the persona's name and its line, its types,
+the task when it has one, then the six parts of a tester type's brief, each put together from the
+lines of its types' briefs. Each type keeps its mission, its finding lines and its budget, and the
+brief says the sum of the budgets. A type's device variant is set before that type and put back
+after it. A finding's call has the type's name in the title and the persona and the type in the
+detail. The session ends once: one scenario file (`persona-<name>.scenario.yaml`), one replay, one
+run folder (`runs/persona-<name>`) and one release. `--app` and `--platform` fill the calls, as for
+`tester show`. With `--json` stdout is `{ persona, app?, platform?, brief }`, where `persona` is
+the list's entry with `task` when the file has one.
+
+A persona is only its tester types in a row. Nothing has shown that a persona's name or wording
+changes what an agent finds, and a long persona costs the sum of its types' budgets. Tapdance
+enforces nothing of the brief but what the device calls in it set.
+
+Exit code 2 for a name that is no persona (the message lists the names), a `--platform` that is not
+`android` or `ios`, an `--app` that is not an app id, and a file of the project's folder that is
+not a valid persona: an unknown key (`mission`, `finding`, `budget`, `variant` and `platforms`
+among them), an empty `types`, more than 8 types, a type named twice, a name that is no tester
+type, a persona named in `types`, or types that share no platform. The message names the file and
+the key. `persona show` of a built-in persona that the list gives with `none` is refused with exit
+code 2 and the list's line; the other personas are shown. The files of
+the folder are read by the rules of the `tapdance-testers` folder: regular files only, at most
+64 KB, a name of letters, digits, dots, dashes and underscores, one file per `name`. A file of
+`tapdance-testers` that is not a valid tester type stops these commands too. Exit code 8
+(`NOT_SUPPORTED`) for a platform one of the persona's types cannot be done on (`on-the-move` with
+`--platform ios`); the message names the type. Unit-tested, and one brief was followed once from a
+shell on an Android emulator, before the fixes that followed its review
+([evidence](testing/evidence/2026-12-27-personas.md)).
 
 ### `proof comment`
 
@@ -3060,6 +3116,70 @@ Options:
                              id), written into the brief's commands
   -p, --platform <platform>  android or ios: written into the brief's commands,
                              and picks that platform's way to set the device
+                             variant
+  -h, --help                 display help for command
+```
+
+### `tapdance persona`
+
+```text
+Usage: tapdance persona [options] [command]
+
+Personas: a name, one line that says who this is, and the tester types it is
+made of, as one brief your agent follows. Tapdance runs no tester and calls no
+model
+
+Options:
+  -h, --help             display help for command
+
+Commands:
+  list                   List the personas: the built-in ones and the ones in
+                         the project's tapdance-personas folder, each with its
+                         title, the tester types it is made of in their order,
+                         the platforms all of them run on and where it comes
+                         from. Needs no device
+  show [options] <name>  Print a persona as one brief an agent follows: who this
+                         is, the task when the persona has one, then each of its
+                         tester types in order with its mission, what counts as
+                         a finding, its device variant to set before it and to
+                         put back after it and its budget, and one way to record
+                         a finding and to end for the whole session. A persona
+                         is only its types in a row: the session's budget is the
+                         sum of theirs. Needs no device
+  help [command]         display help for command
+```
+
+### `tapdance persona list`
+
+```text
+Usage: tapdance persona list [options]
+
+List the personas: the built-in ones and the ones in the project's
+tapdance-personas folder, each with its title, the tester types it is made of in
+their order, the platforms all of them run on and where it comes from. Needs no
+device
+
+Options:
+  -h, --help  display help for command
+```
+
+### `tapdance persona show`
+
+```text
+Usage: tapdance persona show [options] <name>
+
+Print a persona as one brief an agent follows: who this is, the task when the
+persona has one, then each of its tester types in order with its mission, what
+counts as a finding, its device variant to set before it and to put back after
+it and its budget, and one way to record a finding and to end for the whole
+session. A persona is only its types in a row: the session's budget is the sum
+of theirs. Needs no device
+
+Options:
+  --app <appId>              the app under test (Android package or iOS bundle
+                             id), written into the brief's commands
+  -p, --platform <platform>  android or ios: written into the brief's commands,
+                             and picks that platform's way to set a device
                              variant
   -h, --help                 display help for command
 ```

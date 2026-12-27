@@ -106,6 +106,8 @@ for (const p of WORKSPACE) {
   copyDist(join(root, `packages/${p}/dist`), join(dir, "dist"));
   // The built-in tester types are files beside dist, read at run time.
   if (p === "sdk") cpSync(join(root, "packages/sdk/testers"), join(dir, "testers"), { recursive: true });
+  // So are the built-in personas.
+  if (p === "sdk") cpSync(join(root, "packages/sdk/personas"), join(dir, "personas"), { recursive: true });
   for (const field of ["dependencies", "peerDependencies"]) {
     for (const [name, range] of Object.entries(pkg[field] ?? {})) if (String(range).startsWith("workspace:")) pkg[field][name] = version;
   }

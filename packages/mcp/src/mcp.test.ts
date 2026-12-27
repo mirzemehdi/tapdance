@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Tapdance, TapdanceError, builtInTesterTypes, getTesterType, parseScenario, testerBrief, testerTypesDir, type LeaseHandle, type LeaseRequest } from "@tapdance/sdk";
+import { Tapdance, TapdanceError, builtInPersonas, builtInTesterTypes, getPersona, getTesterType, parseScenario, personaBrief, personasDir, testerBrief, testerTypesDir, type LeaseHandle, type LeaseRequest } from "@tapdance/sdk";
 import { FakeProvider } from "@tapdance/sdk/testing";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
@@ -16,7 +16,7 @@ const REQUIRED = [
   "inspect_screen", "tap", "swipe", "type_text", "press_key", "take_screenshot", "start_recording", "stop_recording",
   "get_logs", "get_crash_logs", "get_test_artifacts", "wait_for", "handle_alert", "list_tools", "execute_tool", "list_apps",
   "uninstall_app", "kill_app", "build_app", "clipboard", "tap_sequence", "clear_app_data", "set_device_setting", "push_file", "pull_file", "notifications", "measure_performance", "device_shell", "run_scenario", "run_screen_matrix", "request_human", "add_finding", "list_tester_types", "get_tester_brief",
-  "replay_finding",
+  "replay_finding", "list_personas", "get_persona_brief",
 ];
 
 /** Minimal valid arguments per tool, for the strictness check. */
@@ -67,6 +67,8 @@ const VALID_ARGS: Record<string, Record<string, unknown>> = {
   list_tester_types: {},
   get_tester_brief: { name: "first-run" },
   replay_finding: { finding: "1", expect: { expect_visible: { text: "Total 21.00" } } },
+  list_personas: {},
+  get_persona_brief: { name: "new-and-in-a-hurry" },
 };
 
 const DEVICE_ACTIONS = ["launch_app", "stop_app", "install_app", "tap", "swipe", "type_text", "press_key", "handle_alert", "start_recording", "stop_recording"];
@@ -174,6 +176,15 @@ describe("MCP tool surface", () => {
     expect(SERVER_INSTRUCTIONS).toContain("Tapdance enforces none of it but the device settings the brief names");
     expect(TOOLS.find((t) => t.name === "get_tester_brief")!.description).toContain("calls no model");
     for (const name of ["list_tester_types", "get_tester_brief"]) expect(TOOLS.find((t) => t.name === name)!.annotations, name).toMatchObject({ readOnlyHint: true });
+  });
+
+  it("the instructions name the two persona tools, and the brief's tool says that a persona is only its tester types in a row (text only, no device)", () => {
+    expect(SERVER_INSTRUCTIONS).toContain("A persona is a name and the tester types it is made of, done one after another in one session: list_personas, then get_persona_brief with a name.");
+    const brief = TOOLS.find((t) => t.name === "get_persona_brief")!.description;
+    expect(brief).toContain("calls no model");
+    expect(brief).toContain("A persona is only its tester types in a row, and its budget is the sum of theirs");
+    expect(brief).toContain("nothing has shown that a persona's wording changes what you find");
+    for (const name of ["list_personas", "get_persona_brief"]) expect(TOOLS.find((t) => t.name === name)!.annotations, name).toMatchObject({ readOnlyHint: true });
   });
 });
 
@@ -448,6 +459,57 @@ describe("MCP agent flow", () => {
     expect(unknown.isError).toBe(true);
     expect(unknown.json).toMatchObject({ error: { code: "USAGE", message: expect.stringContaining("says-no") } });
     expect((await call("get_tester_brief", { name: "offline", platform: "ios" })).json).toMatchObject({ error: { code: "NOT_SUPPORTED" } });
+  });
+
+  // No device: the two tools read persona and tester type files and answer text. The project is the folder the test server runs in.
+  it("list_personas and get_persona_brief: the built-in personas and the project's own, a brief with its calls filled, no folder but the project's, and no step in the session's scenario", async () => {
+    const { call, tapdance } = await connect();
+    const [dir, typesDir] = [personasDir(tapdance.resolved), testerTypesDir(tapdance.resolved)];
+    const listed = (await call("list_personas")).json as { folder: string; personas: Array<Record<string, unknown>> };
+    expect(listed.folder).toBe(dir);
+    expect(listed.personas.map((p) => p["name"])).toEqual((await builtInPersonas()).map((p) => p.name));
+    expect(listed.personas.find((p) => p["name"] === "on-the-move")).toEqual({
+      name: "on-the-move",
+      title: "Someone on the move, who is interrupted and loses the connection",
+      types: ["interrupted", "offline"],
+      platforms: ["android"],
+      budget: { steps: 95, minutes: 35 },
+      source: "built-in",
+    });
+    const got = (await call("get_persona_brief", { name: "reads-and-goes-back", app_id: "dev.tapdance.demo", platform: "android" })).json as { persona: Record<string, unknown>; brief: string };
+    const { persona, testerTypes } = await getPersona(dir, typesDir, "reads-and-goes-back");
+    expect(got).toEqual({ persona, brief: personaBrief(persona, testerTypes, { appId: "dev.tapdance.demo", platform: "android" }) });
+    expect(got.brief).toContain('launch_app {"app_id":"dev.tapdance.demo","relaunch":true}');
+    // The folders are the project's own: neither tool takes a path, a folder or a file.
+    for (const extra of [{ folder: "/etc" }, { path: "../other" }, { dir: "/tmp" }]) {
+      expect((await call("list_personas", extra)).isError, JSON.stringify(extra)).toBe(true);
+      expect((await call("get_persona_brief", { name: "on-the-move", ...extra })).isError, JSON.stringify(extra)).toBe(true);
+    }
+    // A persona of the project is made of the project's own type, replaces the built-in one of its name, and both tools say so.
+    mkdirSync(dir);
+    mkdirSync(typesDir);
+    writeFileSync(join(typesDir, "shopper.yaml"), "name: shopper\ntitle: A person who buys one thing\nmission: [Put one item into the cart.]\nfinding: [A wrong total.]\nbudget: { minutes: 5 }\n");
+    writeFileSync(join(dir, "on-the-move.yaml"), "name: on-the-move\ntitle: Someone who buys on the way\ntypes: [shopper, in-a-hurry]\ntask: [Buy one thing.]\n");
+    const own = ((await call("list_personas")).json as { personas: Array<Record<string, unknown>> }).personas.find((p) => p["name"] === "on-the-move");
+    expect(own).toEqual({ name: "on-the-move", title: "Someone who buys on the way", types: ["shopper", "in-a-hurry"], budget: { steps: 50, minutes: 15 }, source: "project", path: join(dir, "on-the-move.yaml"), replacesBuiltIn: true });
+    const mine = (await call("get_persona_brief", { name: "on-the-move" })).json as { persona: Record<string, unknown>; brief: string };
+    expect(mine.persona).toMatchObject({ task: ["Buy one thing."], replacesBuiltIn: true });
+    expect(mine.brief).toContain("which replaces the built-in persona of this name");
+    expect(mine.brief).toContain(`Type 1 of 2: shopper (this project's file ${join(typesDir, "shopper.yaml")}). A person who buys one thing\n`);
+    // Asking for a brief is a read: the session's scenario gets no step and no comment for it.
+    await call("lease_device", { platform: "android" });
+    await call("launch_app", { app_id: "dev.tapdance.demo" });
+    const session = readFileSync(join(tapdance.artifacts.sessionDir(tapdance.sessionId), "session.scenario.yaml"), "utf8");
+    expect(session).toContain("launch_app");
+    expect(session).not.toMatch(/persona/);
+    // A name is looked up in the list, never opened as a path.
+    expect((await call("get_persona_brief", { name: "../tapdance-testers/first-run" })).json).toMatchObject({ error: { code: "USAGE", message: expect.stringContaining("No persona is named") } });
+    const unknown = await call("get_persona_brief", { name: "nobody" });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.json).toMatchObject({ error: { code: "USAGE", message: expect.stringContaining("new-and-says-no") } });
+    // The built-in on-the-move was replaced above; a persona of the project that is for Android only is refused on iOS.
+    writeFileSync(join(dir, "commuter.yaml"), "name: commuter\ntitle: Someone on a train\ntypes: [offline]\n");
+    expect((await call("get_persona_brief", { name: "commuter", platform: "ios" })).json).toMatchObject({ error: { code: "NOT_SUPPORTED" } });
   });
 
   // MOCKED (FakeProvider, which has no device settings): the tool's arguments and the project-directory rule, not a matrix on a device.

@@ -19,7 +19,8 @@
   "files": [
     "dist",
     "!dist/**/*.test.*",
-    "testers"
+    "testers",
+    "personas"
   ],
   "engines": {
     "node": ">=22.13"

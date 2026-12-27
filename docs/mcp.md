@@ -347,6 +347,26 @@ and it enforces nothing of a brief but what the device calls in it set: it count
 minutes. The same text comes from `tapdance tester show`. See [Tester types](tester-types.md).
 Unit-tested; the tools themselves have not run in an agent's session on a device (four briefs were followed from a shell, each before the last fixes those sessions led to: [evidence](testing/evidence/2026-12-27-tester-types.md)).
 
+### Personas
+
+| Tool | Inputs | Returns |
+| --- | --- | --- |
+| `list_personas` | none | `{folder, personas: [{name, title, types, platforms?, noPlatform?, budget, source, path?, replacesBuiltIn?}]}`: the built-in personas and the ones of this project's `tapdance-personas` folder (`folder`). `types` is the tester types a persona is made of, in the order they are done. `platforms` (there when only one platform runs every type) and `budget` (the sum of the types' budgets) are worked out from the types. `source` is `built-in` or `project`; a project persona with a built-in persona's name is listed in its place with `replacesBuiltIn: true`. `noPlatform`, beside an empty `platforms`, is there for a built-in persona that a tester type of the project leaves with no platform: it says why, and names the type and its file. |
+| `get_persona_brief` | `name` (from `list_personas`), `app_id?`, `platform?` | `{persona, brief}`: the persona with its `task` when it has one, and one brief as plain text. `app_id` and `platform` are written into the brief's calls. `USAGE` for a name that is no persona, for a file of the project that is not a valid persona or tester type, and for a persona the list gives with `noPlatform` (the message is that text); `NOT_SUPPORTED` for a platform one of the persona's types cannot be done on. |
+
+A persona is a name, one line that says who this is, and the tester types it is made of, with an
+optional task. Its brief is one text for one session, put together from the lines of its types'
+briefs: each type's mission, finding lines and budget in order, each type's device variant set
+before that type and put back after it, one call to record a finding (the type's name in the
+title, the persona and the type in the detail) and one ending: one scenario, one replay with
+`run_scenario`, one release. Both tools read files only and are marked `readOnlyHint: true`; they
+need no device, take no path (the two folders are the project's own) and are no step of
+[the session's scenario](#the-session-as-a-scenario). A persona is only its types in a row: the
+session's budget is the sum of theirs, and nothing has shown that a persona's name or wording
+changes what an agent finds. Tapdance runs no tester and calls no model. The same text comes from
+`tapdance persona show`. See [Personas](personas.md). Unit-tested only: the tools have not run in
+an agent's session on a device, and no persona's brief has been followed on one.
+
 ### Device state
 
 There is no audio tool: agent-device's audio probe samples the host's whole system audio through
@@ -418,6 +438,8 @@ them. The server sends nothing itself. See [a first proof](agents.md#a-first-pro
 One more line names the [tester types](#tester-types): `list_tester_types`, then
 `get_tester_brief` with a name, and the agent follows the brief it gets. It says that the agent
 does the testing and that Tapdance enforces none of it but the device settings the brief names.
+The same line names the [personas](#personas): `list_personas`, then `get_persona_brief` with a
+name, for the tester types a persona is made of, done one after another in one session.
 
 ### The session as a scenario
 
