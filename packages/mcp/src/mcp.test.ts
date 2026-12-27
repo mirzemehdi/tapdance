@@ -267,6 +267,7 @@ describe("MCP agent flow", () => {
       proofPath: join(run.evidenceDir, "proof.html"),
       proofMessagePath: join(run.evidenceDir, "proof-message.txt"),
     });
+    expect(added.json).not.toHaveProperty("notes");
     const named = await call("add_finding", { title: "No way back", checkpoint: "home" });
     expect(named.json).toMatchObject({ count: 2, finding: { checkpoint: { name: "home", step: 1 } } });
     expect(JSON.parse(readFileSync(join(run.evidenceDir, "findings.json"), "utf8"))).toMatchObject({ version: 1, findings: [{ title: "The total is wrong" }, { title: "No way back" }] });
@@ -283,14 +284,20 @@ describe("MCP agent flow", () => {
     process.env["TAPDANCE_ALLOWED_ROOTS"] = outside;
     try {
       const out = join(outside, "run");
-      await call("run_scenario", { scenario, out });
-      expect((await call("add_finding", { title: "In the folder named", run: out })).json).toMatchObject({ count: 1, findingsPath: join(out, "findings.json") });
+      await call("run_scenario", { scenario, out: join(outside, "before") });
+      await call("run_scenario", { scenario, out, baseline: join(outside, "before") });
+      const inside = (await call("add_finding", { title: "In the folder named", run: out })).json;
+      expect(inside).toMatchObject({ count: 1, findingsPath: join(out, "findings.json") });
+      expect(inside).not.toHaveProperty("notes");
       // The latest run is now that one; the first run's file is as it was.
       expect(JSON.parse(readFileSync(join(run.evidenceDir, "findings.json"), "utf8")).findings).toHaveLength(2);
     } finally {
       if (roots === undefined) delete process.env["TAPDANCE_ALLOWED_ROOTS"];
       else process.env["TAPDANCE_ALLOWED_ROOTS"] = roots;
     }
+    // The baseline's folder is no longer inside the project: the page is written without its screenshots, and the result says so.
+    const less = (await call("add_finding", { title: "After the folder was taken away" })).json;
+    expect(less).toMatchObject({ count: 2, notes: [expect.stringContaining("the page is written without the baseline's screenshots")] });
   });
 
   // MOCKED (FakeProvider, which has no device settings): the tool's arguments and the project-directory rule, not a matrix on a device.

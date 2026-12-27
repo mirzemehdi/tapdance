@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { z } from "zod";
 import { TapdanceError, redactObject } from "@tapdance/core";
@@ -17,16 +17,22 @@ import { fingerprintOf, type FingerprintElement } from "./tapdance.js";
  */
 
 export const FINDINGS_FILE = "findings.json";
-export const FINDINGS_VERSION = 1;
+const FINDINGS_VERSION = 1;
 
 /** Who says so: `tapdance` for a finding one of the run's checks decided, `agent` for a claim. */
-export const FINDING_SOURCES = ["tapdance", "agent"] as const;
+const FINDING_SOURCES = ["tapdance", "agent"] as const;
 /**
  * What the run captured for a finding, never what its writer says: `crash` (the crashes check: a crash
  * report or crash lines), `log` (the fault_logs check: log lines), `audit` (the accessibility audit of
  * a checkpoint's UI tree), `screenshot` (the screenshot of the checkpoint a claim points at), `none`.
  */
-export const FINDING_EVIDENCE = ["crash", "log", "audit", "screenshot", "none"] as const;
+const FINDING_EVIDENCE = ["crash", "log", "audit", "screenshot", "none"] as const;
+/** The checks a run writes findings for, each with the evidence it captures. */
+const CHECK_EVIDENCE = { crashes: "crash", fault_logs: "log", accessibility: "audit" } as const;
+
+const TITLE_MAX = 200;
+const DETAIL_MAX = 2000;
+const NAME_MAX = 100;
 
 /** A file by its name in the run's folder: no path, no address, so a page can link it and stay in its folder. */
 const fileName = z.string().min(1).max(255).regex(/^(?!\.{1,2}$)[^/\\:]+$/, "a file's name in the run's folder, with no path");
@@ -34,7 +40,7 @@ const fileName = z.string().min(1).max(255).regex(/^(?!\.{1,2}$)[^/\\:]+$/, "a f
 const CheckpointRefSchema = z
   .object({
     /** The checkpoint's name in the scenario. */
-    name: z.string().min(1).max(100),
+    name: z.string().min(1).max(NAME_MAX),
     /** The index of the step that took it, as in report.json. */
     step: z.number().int().min(1),
     screenshot: fileName.optional(),
@@ -46,11 +52,11 @@ const CheckpointRefSchema = z
 
 const FindingSchema = z
   .object({
-    title: z.string().min(1).max(200),
-    detail: z.string().min(1).max(2000).optional(),
+    title: z.string().min(1).max(TITLE_MAX),
+    detail: z.string().min(1).max(DETAIL_MAX).optional(),
     source: z.enum(FINDING_SOURCES),
     /** The check that decided it; on a `tapdance` finding only. */
-    check: z.string().min(1).max(60).optional(),
+    check: z.enum(["crashes", "fault_logs", "accessibility"]).optional(),
     evidence: z.enum(FINDING_EVIDENCE),
     checkpoint: CheckpointRefSchema.optional(),
     /** Files of the run's folder with the data behind it: the crash lines, the log, the audit. */
@@ -60,6 +66,7 @@ const FindingSchema = z
   .superRefine((f, ctx) => {
     if (f.source === "tapdance" && f.check === undefined) ctx.addIssue({ code: "custom", path: ["check"], message: "A finding Tapdance decided names the check that decided it" });
     if (f.source === "agent" && f.check !== undefined) ctx.addIssue({ code: "custom", path: ["check"], message: "A claimed finding has no check" });
+    if (f.source === "tapdance" && f.check !== undefined && f.evidence !== CHECK_EVIDENCE[f.check]) ctx.addIssue({ code: "custom", path: ["evidence"], message: `The evidence of the check ${f.check} is ${CHECK_EVIDENCE[f.check]}` });
     if (f.source === "agent" && f.evidence !== "screenshot" && f.evidence !== "none") ctx.addIssue({ code: "custom", path: ["evidence"], message: `${f.evidence} is the evidence of a check; a claimed finding has screenshot or none` });
     if (f.evidence === "screenshot" && !f.checkpoint?.screenshot) ctx.addIssue({ code: "custom", path: ["checkpoint"], message: "The evidence screenshot needs the checkpoint and its screenshot file" });
   });
@@ -113,14 +120,38 @@ export async function readFindings(dir: string): Promise<Finding[] | undefined> 
   return parseFindings(text, path).findings;
 }
 
-/** Writes the run's findings file, with secrets taken out, and returns the findings as written. */
-export async function writeFindings(dir: string, findings: Finding[]): Promise<Finding[]> {
-  const file: FindingsFile = redactObject({ version: FINDINGS_VERSION, findings });
-  await writeFile(join(dir, FINDINGS_FILE), `${JSON.stringify(file, null, 2)}\n`);
-  return file.findings;
+const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+/**
+ * The findings as the file holds them: secrets taken out first, then each text cut to its limit
+ * (taking a secret out can make a text longer), then checked. What this returns is what the parser reads.
+ */
+export function fitFindings(findings: Finding[]): Finding[] {
+  const fitted = redactObject(findings).map((f) => ({
+    ...f,
+    title: cut(f.title, TITLE_MAX),
+    ...(f.detail !== undefined ? { detail: cut(f.detail, DETAIL_MAX) } : {}),
+    ...(f.checkpoint ? { checkpoint: { ...f.checkpoint, name: cut(f.checkpoint.name, NAME_MAX) } } : {}),
+  }));
+  const parsed = FindingsFileSchema.safeParse({ version: FINDINGS_VERSION, findings: fitted });
+  if (!parsed.success) throw invalid("to write", parsed.error.issues);
+  return parsed.data.findings;
 }
 
-const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+/** Writes findings that went through `fitFindings`: to a file beside it, then renamed, so a reader never sees half a file. */
+export async function saveFindings(dir: string, fitted: Finding[]): Promise<void> {
+  const path = join(dir, FINDINGS_FILE);
+  const tmp = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  await writeFile(tmp, `${JSON.stringify({ version: FINDINGS_VERSION, findings: fitted }, null, 2)}\n`);
+  await rename(tmp, path);
+}
+
+/** Writes the run's findings file, with secrets taken out, and returns the findings as written. */
+export async function writeFindings(dir: string, findings: Finding[]): Promise<Finding[]> {
+  const fitted = fitFindings(findings);
+  await saveFindings(dir, fitted);
+  return fitted;
+}
 /** The file's name when it is in the run's folder under a name a finding may carry. */
 const named = (dir: string, path: string | undefined) => (path && fileName.safeParse(basename(path)).success && existsSync(join(dir, basename(path))) ? basename(path) : undefined);
 
@@ -148,7 +179,8 @@ export async function checkpointRef(dir: string, step: StepReport): Promise<Find
  */
 export async function findingsOfChecks(dir: string, steps: StepReport[], checks: CheckResult[], audits: CheckpointAudit[]): Promise<Finding[]> {
   const findings: Finding[] = [];
-  const text = (lines: string[] | undefined) => (lines?.length ? { detail: cut(lines.join("\n"), 2000) } : {});
+  // No text is cut here: writeFindings takes the secrets out first and cuts after.
+  const text = (lines: string[] | undefined) => (lines?.length ? { detail: lines.join("\n") } : {});
   const files = (paths: string[] | undefined) => {
     const names = (paths ?? []).flatMap((p) => named(dir, p) ?? []);
     return names.length ? { files: names } : {};
@@ -156,7 +188,7 @@ export async function findingsOfChecks(dir: string, steps: StepReport[], checks:
   for (const c of checks) {
     if (c.status !== "fail") continue;
     if (c.id === "crashes" || c.id === "fault_logs") {
-      findings.push({ title: cut(c.summary, 200), ...text(c.details), source: "tapdance", check: c.id, evidence: c.id === "crashes" ? "crash" : "log", ...files(c.files) });
+      findings.push({ title: c.summary, ...text(c.details), source: "tapdance", check: c.id, evidence: CHECK_EVIDENCE[c.id], ...files(c.files) });
     }
     if (c.id === "accessibility") {
       for (const a of audits) {
@@ -165,11 +197,11 @@ export async function findingsOfChecks(dir: string, steps: StepReport[], checks:
         const step = steps.find((s) => s.checkpoint?.name === a.checkpoint);
         const checkpoint = step ? await checkpointRef(dir, step) : undefined;
         findings.push({
-          title: cut(`${errors.length} accessibility error${errors.length === 1 ? "" : "s"} at checkpoint "${a.checkpoint}"`, 200),
+          title: `${errors.length} accessibility error${errors.length === 1 ? "" : "s"} at checkpoint "${a.checkpoint}"`,
           ...text(errors.map((f) => `${f.detail} (${f.ref})`)),
           source: "tapdance",
           check: c.id,
-          evidence: "audit",
+          evidence: CHECK_EVIDENCE[c.id],
           ...(checkpoint ? { checkpoint } : {}),
           ...files([a.file]),
         });

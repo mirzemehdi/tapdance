@@ -3,7 +3,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { TapdanceError } from "@tapdance/core";
 import { loadBaseline } from "./baseline.js";
-import { FINDINGS_FILE, checkpointRef, readFindings, validateFinding, writeFindings, type Finding } from "./findings.js";
+import { FINDINGS_FILE, checkpointRef, fitFindings, readFindings, saveFindings, validateFinding, type Finding } from "./findings.js";
+import { parseProofReport } from "./proof-comment.js";
 import { proofData, renderProofHtml, renderProofMessage } from "./proof-page.js";
 import type { ScenarioReport } from "./scenario.js";
 import type { Tapdance } from "./tapdance.js";
@@ -27,6 +28,11 @@ export interface AddFindingResult {
   count: number;
   proofPath: string;
   proofMessagePath: string;
+  /**
+   * Only when the page written again has less than the run's own page could have: each note names a
+   * file or folder the page is made from that could not be read, and what the page is without.
+   */
+  notes?: string[];
 }
 
 /**
@@ -34,13 +40,17 @@ export interface AddFindingResult {
  * the paths of the machine that wrote it, and a file a page reads must be one of this folder.
  */
 async function reportIn(dir: string): Promise<ScenarioReport> {
-  let report: ScenarioReport;
+  const file = join(dir, "report.json");
+  let text: string;
   try {
-    report = JSON.parse(await readFile(join(dir, "report.json"), "utf8")) as ScenarioReport;
-    if (!Array.isArray(report.steps) || !Array.isArray(report.checks) || !Array.isArray(report.verdict?.criteria) || typeof report.evidenceDir !== "string") throw new Error("not a run's report");
+    text = await readFile(file, "utf8");
   } catch {
     throw new TapdanceError("USAGE", `The folder ${dir} has no report.json of a scenario run`, { hint: "Name the folder of a run; `tapdance run <file> --out <folder>` writes a run to a folder you name." });
   }
+  // The fields the pull request comment reads are checked the way it checks them; the page reads more, see `add`.
+  parseProofReport(text, file);
+  const report = JSON.parse(text) as ScenarioReport;
+  if (typeof report.evidenceDir !== "string") throw unfit(file, "evidenceDir is not a folder's path");
   const here = (path: string) => join(dir, basename(path));
   const moved = (path: string) => (dirname(path) === report.evidenceDir ? here(path) : path);
   return {
@@ -51,6 +61,17 @@ async function reportIn(dir: string): Promise<ScenarioReport> {
     proofPath: join(dir, "proof.html"),
     proofMessagePath: join(dir, "proof-message.txt"),
   };
+}
+
+function unfit(file: string, what: string): TapdanceError {
+  return new TapdanceError("USAGE", `${file} is not a report of \`tapdance run\` a page can be made from: ${what}`, { hint: "Name the folder a `tapdance run` wrote (its --out); the report in it is read as it is." });
+}
+
+/** The files of the run the page shows or plays, by their names in the folder. */
+function pageFiles(report: ScenarioReport): string[] {
+  const steps = report.steps.flatMap((s) => [...((s.checkpoint && s.status === "pass") || s.status === "fail" ? [s.evidence?.screenshot] : []), s.action === "start_recording" && s.status === "pass" ? s.evidence?.recording : undefined]);
+  const differences = report.verdict.criteria.flatMap((c) => (c.files ?? []).filter((f) => f.endsWith("-diff.png")));
+  return [...new Set([...steps, ...differences].flatMap((f) => (f ? [f] : [])))];
 }
 
 /** One at a time per folder: two findings added at once must both be in the file. */
@@ -91,16 +112,42 @@ async function add(dir: string, input: AddFindingInput, options: AddFindingOptio
     },
     "to add",
   );
-  const findings = await writeFindings(dir, [...((await readFindings(dir)) ?? []), finding]);
-  let baseline;
-  try {
-    baseline = report.baseline ? await loadBaseline((options.resolveBaseline ?? ((f) => f))(report.baseline)) : undefined;
-  } catch {
-    // The baseline's folder is gone or not allowed: the page keeps the comparison's words and has no picture of before.
+  const existing = (await readFindings(dir)) ?? [];
+  // Who says so is not the file's to change: a finding marked as decided by Tapdance needs the failed check of this run behind it.
+  const unbacked = existing.find((f) => f.source === "tapdance" && !report.checks.some((c) => c.id === f.check && c.status === "fail"));
+  if (unbacked) {
+    throw new TapdanceError("USAGE", `${join(dir, FINDINGS_FILE)} holds a finding decided by Tapdance for the check ${unbacked.check}, and that check did not fail in this run's report.json`, {
+      hint: "A run writes the findings Tapdance decides; take that finding out of the file, or mark it as the agent's (source: agent, no check).",
+    });
   }
-  await writeFile(report.proofPath, renderProofHtml(await proofData(report, baseline, findings)));
-  await writeFile(report.proofMessagePath, renderProofMessage(report, findings));
-  return { finding: findings.at(-1)!, findingsPath: join(dir, FINDINGS_FILE), count: findings.length, proofPath: report.proofPath, proofMessagePath: report.proofMessagePath };
+  const findings = fitFindings([...existing, finding]);
+
+  const notes: string[] = [];
+  let baseline;
+  if (report.baseline) {
+    try {
+      baseline = await loadBaseline((options.resolveBaseline ?? ((f) => f))(report.baseline));
+    } catch {
+      notes.push(`The baseline's folder ${basename(report.baseline)} cannot be read: the page is written without the baseline's screenshots.`);
+    }
+  }
+  for (const path of pageFiles(report)) {
+    if (!existsSync(path)) notes.push(`${basename(path)} is not in the folder: the page is written without it.`);
+  }
+
+  // Everything is made before anything is written: a page that cannot be made leaves the folder as it was.
+  let html: string;
+  let message: string;
+  try {
+    html = renderProofHtml(await proofData(report, baseline, findings));
+    message = renderProofMessage(report, findings);
+  } catch (error) {
+    throw unfit(join(dir, "report.json"), (error as Error).message);
+  }
+  await saveFindings(dir, findings);
+  await writeFile(report.proofPath, html);
+  await writeFile(report.proofMessagePath, message);
+  return { finding: findings.at(-1)!, findingsPath: join(dir, FINDINGS_FILE), count: findings.length, proofPath: report.proofPath, proofMessagePath: report.proofMessagePath, ...(notes.length ? { notes } : {}) };
 }
 
 /** The folder of the latest scenario run this session wrote, from its artifacts; nothing when it ran none. */

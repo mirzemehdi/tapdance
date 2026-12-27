@@ -433,6 +433,18 @@ describe("tapdance CLI (built)", () => {
     expect(text.code).toBe(0);
     expect(text.stdout).toContain('checkpoint "cart" (step 1)');
     expect(text.stdout).toContain(join(dir, "findings.json"));
+    expect(text.stdout).not.toContain("note:");
+    // A page that is written with less than it had says so: here the baseline's folder is not there.
+    writeFileSync(join(dir, "report.json"), JSON.stringify({ ...report, baseline: join(dir, "gone") }));
+    const less = tapdance(["finding", "add", "Third", "--run", dir], { TAPDANCE_HOME: home });
+    expect(less.code).toBe(0);
+    expect(less.stdout).toMatch(/note: The baseline's folder gone cannot be read: the page is written without the baseline's screenshots\./);
+    expect(JSON.parse(tapdance(["--json", "finding", "add", "Fourth", "--run", dir], { TAPDANCE_HOME: home }).stdout).notes).toHaveLength(1);
+    // A report the page cannot be made from is exit 2, and the finding is not kept.
+    writeFileSync(join(dir, "report.json"), JSON.stringify({ ...report, device: undefined }));
+    const broken = tapdance(["--json", "finding", "add", "Fifth", "--run", dir], { TAPDANCE_HOME: home });
+    expect([broken.code, JSON.parse(broken.stdout).error.code]).toEqual([2, "USAGE"]);
+    expect(JSON.parse(readFileSync(join(dir, "findings.json"), "utf8")).findings).toHaveLength(4);
   });
 
   it("proof comment: one comment from run folders, the same on stdout and in --out, and exit 2 for what is not a report", () => {

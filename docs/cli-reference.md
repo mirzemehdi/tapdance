@@ -725,12 +725,21 @@ takes the latest run of this session. The evidence label is set by the command, 
 
 The command then writes the run's `proof.html` and `proof-message.txt` again, with the findings
 listed. It never changes the run's verdict, and it leaves `report.json`, `report.md` and `proof.md`
-as they are. It needs no device. With `--json` stdout is
-`{ finding, findingsPath, count, proofPath, proofMessagePath }`. Exit code 2 for a folder with no
-`report.json`, a session with no run when `--run` is not given, a checkpoint the run does not have,
-a title or detail that is too long, and a `findings.json` that cannot be read. The file's format,
-the findings a run writes itself and the SDK's merge are in [Findings](findings.md). Unit-tested;
-not run on a folder a device run wrote.
+as they are. It needs no device. The page is made again from the run's files and the baseline's
+folder: when one of them cannot be read (the baseline's folder is gone, a screenshot is not in the
+run's folder) the page is written without it and the command prints a `note:` line that names it.
+With `--json` stdout is `{ finding, findingsPath, count, proofPath, proofMessagePath, notes? }`;
+`notes` is there only when the page was written with less. Exit code 2 for a folder with no
+`report.json` or one the page cannot be made from, a session with no run when `--run` is not
+given, a checkpoint the run does not have, a title or detail that is too long, a `findings.json`
+that cannot be read, and one that marks a finding as decided by Tapdance for a check that did not
+fail in the run; a refused call writes nothing. Two processes adding to one folder at the same
+moment can lose one of the two findings: add to one run from one process at a time. The file's
+format, the findings a run writes itself and the SDK's merge are in [Findings](findings.md).
+Unit-tested; run on folders that runs on an Android emulator and an iOS simulator wrote
+([evidence](testing/evidence/2026-12-27-findings-file.md)). The notes, and the refusals of a
+report the page cannot be made from and of a finding no failed check stands behind, were added
+after those runs and are unit-tested only.
 
 ### `proof comment`
 

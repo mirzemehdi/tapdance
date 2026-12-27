@@ -1,7 +1,7 @@
 import type { Command } from "commander";
 import { TapdanceError, addFinding, latestRunDir } from "@tapdance/sdk";
 import { run, type GlobalOptions } from "./context.js";
-import { dim } from "./output.js";
+import { dim, yellow } from "./output.js";
 
 export function registerFindingCommands(program: Command, globals: () => GlobalOptions): void {
   const finding = program.command("finding").description("The findings of a scenario run (findings.json in the run's folder)");
@@ -25,6 +25,7 @@ export function registerFindingCommands(program: Command, globals: () => GlobalO
             `Added: ${f.title} ${dim(`· claimed by the agent · evidence ${f.evidence}${f.checkpoint ? ` · checkpoint "${f.checkpoint.name}" (step ${f.checkpoint.step})` : " · no checkpoint"}`)}`,
             `${dim("findings:")} ${added.findingsPath} ${dim(`(${added.count})`)}`,
             `${dim("proof:")} ${added.proofPath}`,
+            ...(added.notes ?? []).map((n) => `${yellow("note:")} ${n}`),
           ].join("\n"),
         );
       }),

@@ -1,5 +1,5 @@
 // Every test here runs against FakeProvider (an in-memory stand-in, not a device), or reads files a test wrote.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,9 +29,11 @@ import { FakeProvider } from "./testing.js";
 class FakeRunProvider extends FakeProvider {
   crashLines: string[] = [];
   crashOnTap = false;
+  /** More lines of the crash a tap causes. */
+  crashTrace: string[] = [];
   async tap(...args: Parameters<FakeProvider["tap"]>) {
     const r = await super.tap(...args);
-    if (this.crashOnTap) this.crashLines.push("12-12 10:00:01.000  4242  4242 E AndroidRuntime: FATAL EXCEPTION: main", "12-12 10:00:01.000  4242  4242 E AndroidRuntime: Process: dev.tapdance.demo, PID: 4242");
+    if (this.crashOnTap) this.crashLines.push("12-12 10:00:01.000  4242  4242 E AndroidRuntime: FATAL EXCEPTION: main", "12-12 10:00:01.000  4242  4242 E AndroidRuntime: Process: dev.tapdance.demo, PID: 4242", ...this.crashTrace);
     return r;
   }
   async crashLogs() {
@@ -95,6 +97,14 @@ describe("findings.json: the format", () => {
     refused(file([{ title: "x", source: "tapdance", evidence: "crash" }]), /check/);
     // The labels of a check's evidence are not the agent's to give.
     refused(file([{ ...claimed, evidence: "crash" }]), /evidence/);
+    // A check is one of the three the run writes findings for, and its evidence is that check's.
+    const decided = { title: "x", source: "tapdance", check: "crashes", evidence: "crash" };
+    refused(file([{ ...decided, check: "made_up" }]), /check/);
+    refused(file([{ ...decided, check: "frames" }]), /check/);
+    refused(file([{ ...decided, evidence: "log" }]), /evidence/);
+    refused(file([{ ...decided, check: "accessibility", evidence: "crash" }]), /evidence/);
+    refused(file([{ ...decided, evidence: "none" }]), /evidence/);
+    refused(file([{ ...decided, evidence: "screenshot", checkpoint: { name: "cart", step: 3, screenshot: "step-03-checkpoint.png" } }]), /evidence/);
     // A screenshot is evidence only with the checkpoint that holds it.
     refused(file([{ ...claimed, evidence: "screenshot" }]), /checkpoint/);
     // A file is a name in the run's folder: no path, no address.
@@ -171,6 +181,23 @@ describe("the findings of a run (MOCKED: FakeProvider)", () => {
     const message = await readFile(report.proofMessagePath, "utf8");
     expect(message).toContain("Findings: 3 with evidence, 0 without");
     expect(message).toContain("Decided by Tapdance (crash): dev.tapdance.demo crashed during the run");
+  });
+
+  it("takes secrets out of a check's lines before it cuts them: the file the run writes is one the parser reads", async () => {
+    const { t, provider } = await setup();
+    provider.screen = HOME;
+    provider.crashOnTap = true;
+    // Each line grows when its secret is taken out (a made-up password, not a real one).
+    provider.crashTrace = Array.from({ length: 40 }, (_, i) => `12-12 10:00:01.000  4242  4242 E AndroidRuntime: line ${i} of the trace, password: hunter2`);
+    const report = await runScenario(t, twoCheckpoints);
+    const text = readFileSync(join(report.evidenceDir, FINDINGS_FILE), "utf8");
+    expect(text).not.toContain("hunter2");
+    const findings = parseFindings(text).findings;
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.detail!.length).toBeLessThanOrEqual(2000);
+    expect(findings[0]!.detail).toContain("[REDACTED]");
+    // And a claim can be added to it.
+    await expect(addFinding(report.evidenceDir, { title: "Seen too" })).resolves.toMatchObject({ count: 2 });
   });
 
   it("a run written into a folder again takes the earlier run's findings file away", async () => {
@@ -272,6 +299,83 @@ describe("addFinding: a finding the agent claims (MOCKED: FakeProvider)", () => 
     expect(await readFile(join(dir, "proof.html"), "utf8")).not.toContain("slk_");
   });
 
+  it("a title or detail that grows when its secret is taken out is cut to the limit: the next finding can still be added", async () => {
+    const { dir } = await cleanRun();
+    const title = `${"t".repeat(181)} password: hunter2`;
+    const detail = `${"d".repeat(1981)} password: hunter2`;
+    expect([title.length, detail.length]).toEqual([199, 1999]);
+    const added = await addFinding(dir, { title, detail });
+    expect(added.finding.title).toHaveLength(200);
+    expect(added.finding.title.endsWith("…")).toBe(true);
+    expect(added.finding.detail).toHaveLength(2000);
+    const text = readFileSync(join(dir, FINDINGS_FILE), "utf8");
+    expect(text).not.toContain("hunter2");
+    expect(parseFindings(text).findings).toEqual([added.finding]);
+    await expect(addFinding(dir, { title: "The next one" })).resolves.toMatchObject({ count: 2 });
+  });
+
+  it("a report it cannot make the page from is refused, and nothing is written: no finding is kept for a page that was not written", async () => {
+    const { report, dir } = await cleanRun();
+    const page = readFileSync(report.proofPath, "utf8");
+    const message = readFileSync(report.proofMessagePath, "utf8");
+    const whole = JSON.parse(readFileSync(report.reportPath, "utf8")) as Record<string, unknown>;
+    for (const broken of [{ ...whole, device: undefined }, { ...whole, environment: undefined }, { ...whole, durationMs: "<b>long</b>" }, { ...whole, steps: "none" }]) {
+      await writeFile(report.reportPath, JSON.stringify(broken));
+      await expect(addFinding(dir, { title: "x" })).rejects.toMatchObject({ code: "USAGE", message: expect.stringContaining("report.json") });
+      expect(existsSync(join(dir, FINDINGS_FILE))).toBe(false);
+    }
+    expect(readFileSync(report.proofPath, "utf8")).toBe(page);
+    expect(readFileSync(report.proofMessagePath, "utf8")).toBe(message);
+    // With the report as the run wrote it, the finding is added once.
+    await writeFile(report.reportPath, JSON.stringify(whole));
+    await expect(addFinding(dir, { title: "x" })).resolves.toMatchObject({ count: 1 });
+    // Only the three files are in the folder for it: no part of a file that was being written.
+    expect(readdirSync(dir).filter((f) => f.includes(".tmp"))).toEqual([]);
+  });
+
+  it("refuses a file that says Tapdance decided what no failed check of the run decided", async () => {
+    const { report, dir } = await cleanRun();
+    expect(report.checks.find((c) => c.id === "crashes")!.status).toBe("pass");
+    const forged = file([{ title: "The app crashed", source: "tapdance", check: "crashes", evidence: "crash" }]);
+    await writeFile(join(dir, FINDINGS_FILE), forged);
+    const page = readFileSync(report.proofPath, "utf8");
+    await expect(addFinding(dir, { title: "x" })).rejects.toMatchObject({ code: "USAGE", message: expect.stringContaining("crashes") });
+    expect(readFileSync(join(dir, FINDINGS_FILE), "utf8")).toBe(forged);
+    expect(readFileSync(report.proofPath, "utf8")).toBe(page);
+  });
+
+  it("says what the page written again does not have: the baseline's screenshots when its folder cannot be read, and a file that is not in the folder", async () => {
+    const { t, provider, cwd } = await setup();
+    provider.screen = HOME;
+    const before = await runScenario(t, twoCheckpoints, { artifactsDir: join(cwd, "before") });
+    const after = await runScenario(t, twoCheckpoints, { artifactsDir: join(cwd, "after"), baseline: before.evidenceDir });
+    const pictures = (html: string) => (html.match(/src="data:image\/png;base64,/g) ?? []).length;
+    // Two checkpoints, each with the baseline's screenshot and this run's.
+    expect(pictures(readFileSync(after.proofPath, "utf8"))).toBe(4);
+
+    // Everything can be read: the page keeps its pictures and the result has no note.
+    const whole = await addFinding(after.evidenceDir, { title: "First" });
+    expect(whole).not.toHaveProperty("notes");
+    expect(pictures(readFileSync(after.proofPath, "utf8"))).toBe(4);
+
+    // A folder the caller may not read (over MCP: one outside the project directory).
+    const forbidden = await addFinding(after.evidenceDir, { title: "Second" }, { resolveBaseline: () => { throw new TapdanceError("FORBIDDEN", "outside the project"); } });
+    expect(forbidden.notes).toEqual([expect.stringMatching(/baseline.*before.*cannot be read.*without the baseline's screenshots/)]);
+    expect(pictures(readFileSync(after.proofPath, "utf8"))).toBe(2);
+
+    // The folder is there again: the pictures are back.
+    expect(await addFinding(after.evidenceDir, { title: "Third" })).not.toHaveProperty("notes");
+    expect(pictures(readFileSync(after.proofPath, "utf8"))).toBe(4);
+
+    // The baseline's folder is gone, and so is one screenshot of this run.
+    await rm(before.evidenceDir, { recursive: true });
+    await rm(join(after.evidenceDir, "step-01-checkpoint.png"));
+    const lost = await addFinding(after.evidenceDir, { title: "Fourth", checkpoint: "cart" });
+    expect(lost.count).toBe(4);
+    expect(lost.notes).toEqual([expect.stringContaining("baseline"), expect.stringMatching(/step-01-checkpoint\.png is not in the folder/)]);
+    expect(pictures(readFileSync(after.proofPath, "utf8"))).toBe(1);
+  });
+
   it("refuses a folder that holds no run, a findings file it cannot read, and a title or detail that is too long", async () => {
     const { dir } = await cleanRun();
     await expect(addFinding(await mkdtemp(join(tmpdir(), "td-find-empty-")), { title: "x" })).rejects.toMatchObject({ code: "USAGE", message: expect.stringContaining("report.json") });
@@ -292,6 +396,7 @@ describe("addFinding: a finding the agent claims (MOCKED: FakeProvider)", () => 
     await rm(dir, { recursive: true });
     const added = await addFinding(copy, { title: "Seen in the copy", checkpoint: "home" });
     expect(added).toMatchObject({ findingsPath: join(copy, FINDINGS_FILE), proofPath: join(copy, "proof.html"), finding: { evidence: "screenshot" } });
+    expect(added).not.toHaveProperty("notes");
     const html = await readFile(join(copy, "proof.html"), "utf8");
     expect(html.match(/src="data:image\/png;base64,/g)).toHaveLength(2);
     expect(existsSync(dir)).toBe(false);
@@ -332,6 +437,20 @@ describe("addFinding: a finding the agent claims (MOCKED: FakeProvider)", () => 
     ]);
     for (const line of lines.slice(at + 1, at + 4)) expect(line).toMatch(/^.{99}…$/);
     expect(lines.at(-1)).toMatch(/^git a{12}/);
+  });
+});
+
+describe("the findings on the page", () => {
+  it("links a file by its name in the run's folder, whatever characters the name has", async () => {
+    const { t, provider } = await setup();
+    provider.screen = HOME;
+    const report = await runScenario(t, twoCheckpoints);
+    const finding: Finding = { title: "x", source: "tapdance", check: "crashes", evidence: "crash", files: ["%2e%2e", "a b#c?.txt"] };
+    const html = renderProofHtml(await proofData(report, undefined, [finding]));
+    // A browser reads %2e%2e in an address as the folder above; as a file's name it is %252e%252e.
+    expect(html).toContain('<a href="%252e%252e">%2e%2e</a>');
+    expect(html).not.toContain('href="%2e%2e"');
+    expect(html).toContain('<a href="a%20b%23c%3F.txt">a b#c?.txt</a>');
   });
 });
 

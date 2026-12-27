@@ -50,7 +50,7 @@ fits.
 | [Proof on a pull request](guides/pull-request-proof.md) | A GitHub Actions workflow that runs your scenarios on a pull request and posts the verdict as one comment. Run on GitHub in one test repository. |
 | [Testing in-app purchases](guides/purchase-testing.md) | StoreKit and Play Billing tests, with a person in the loop. |
 | [Scenarios](scenarios.md) | Replay saved steps with `tapdance run` and get PASS, FAIL or UNSURE. `tapdance matrix` runs a scenario in light and dark, at the default and the largest text size, and puts the four screens side by side. |
-| [Findings](findings.md) | `findings.json` in a run's folder: what a failed check decided and what an agent claims, each tied to a checkpoint, and how the proof page shows them. Unit-tested only. |
+| [Findings](findings.md) | `findings.json` in a run's folder: what a failed check decided and what an agent claims, each tied to a checkpoint, and how the proof page shows them. Run from the command line on an Android emulator and an iOS simulator. |
 | [Browser viewer](deployment/browser-access.md) | Watch the device live, take over, hand back. |
 | [Android](platforms/android.md) | Android SDK, KVM, system image choices. |
 | [iOS](platforms/ios.md) | Xcode, runtimes, what works on simulators. |

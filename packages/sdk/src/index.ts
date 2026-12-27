@@ -58,9 +58,6 @@ export { auditScreen, type AuditReport, type AuditFinding, type AuditRule } from
 export { type CheckResult, type CheckId, type CheckStatus } from "./checks.js";
 export {
   FINDINGS_FILE,
-  FINDINGS_VERSION,
-  FINDING_SOURCES,
-  FINDING_EVIDENCE,
   parseFindings,
   readFindings,
   mergeFindings,

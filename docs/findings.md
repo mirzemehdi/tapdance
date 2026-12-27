@@ -4,7 +4,13 @@ A scenario run can carry findings in `findings.json`, a file in the run's folder
 `report.json`. Each finding has a short title, says who says so, and points at what the run captured
 for it. The run's proof page and its message for a chat list them.
 
-Unit-tested with a fake provider. Not run on a device: no run on a device has written this file.
+Unit-tested with a fake provider. Run from the command line on an Android emulator and on an iOS
+simulator ([evidence](testing/evidence/2026-12-27-findings-file.md)): a crash and fault lines as
+findings Tapdance decided on Android, no file from a clean run on both, claims added to those runs,
+and the same fingerprint for the same screen over several runs. Not seen on a device: the MCP tool
+`add_finding`, an accessibility finding, an iOS crash, a run with a baseline or a recording, and
+everything this page says about notes, about texts cut after their secrets are taken out and about
+files that are refused, which was changed after those runs and is unit-tested only.
 
 ## Who says so
 
@@ -33,8 +39,8 @@ from the words of whoever wrote the finding, and a caller cannot choose it.
 | `screenshot` | A claimed finding points at a checkpoint, and that checkpoint's screenshot is in the run's folder. |
 | `none` | A claimed finding with no checkpoint, or whose checkpoint has no screenshot in the folder. |
 
-`crash`, `log` and `audit` belong to findings Tapdance decided; a claimed finding has `screenshot`
-or `none`. A finding with `none` is kept. The proof page and the message list it after the findings
+`crash`, `log` and `audit` belong to findings Tapdance decided, each to its own check and to no
+other; a claimed finding has `screenshot` or `none`. A finding with `none` is kept. The proof page and the message list it after the findings
 that have evidence.
 
 ## The file
@@ -90,7 +96,7 @@ that have evidence.
 | `title` | One line, 1 to 200 characters. |
 | `detail` | Optional, up to 2000 characters. For a finding Tapdance decided: the lines of the check behind it. |
 | `source` | `tapdance` or `agent` ([who says so](#who-says-so)). |
-| `check` | On a `tapdance` finding only, and always there: the check that decided it (`crashes`, `fault_logs` or `accessibility`). |
+| `check` | On a `tapdance` finding only, and always there: the check that decided it, `crashes`, `fault_logs` or `accessibility`; no other name is read. |
 | `evidence` | `crash`, `log`, `audit`, `screenshot` or `none` ([the evidence label](#the-evidence-label)). |
 | `checkpoint` | Optional: the checkpoint of this run the finding points at. |
 | `checkpoint.name` | The checkpoint's name in the scenario, as in `report.json` (`steps[].checkpoint.name`). |
@@ -103,7 +109,10 @@ Every file is named without a path: a name with `/`, `\` or `:` in it is refused
 points only into its own run's folder, and the folder can be moved as it is. A file that is not
 JSON, has another `version`, has a key this list does not name, or breaks one of the rules above is
 refused with exit code 2 (`USAGE`) and what is wrong in it. Secrets Tapdance recognises are taken
-out of every text before the file is written.
+out of every text before the file is written. A title or detail that is over its limit after that
+(the word that replaces a secret can be longer than the secret) is cut to the limit and ends with
+`…`, so the file Tapdance writes is always one it reads. The proof page links a file by its name
+written as one part of an address, so a name such as `%2e%2e` or `a#b` stays a file of the folder.
 
 The fingerprint is the one Tapdance already uses to tell whether a screen changed: for each element
 its role, label, value, id and states, in the order of the tree, with the Android status bar left
@@ -146,9 +155,26 @@ Agents use the MCP tool `add_finding` with the same arguments (`title`, `detail`
 ([reference](mcp.md#evidence)).
 
 The command adds the finding to `findings.json` (and writes the file when the run had none), then
-writes `proof.html` and `proof-message.txt` again from `report.json` and the findings. It reads the
-run's files from the folder you name, by their names, so it also works in a copy of the folder.
+writes `proof.html` and `proof-message.txt` again from `report.json` and the findings.
 `report.json`, `report.md` and `proof.md` are not touched. It needs no device.
+
+The page is made again from the files, not changed in place, so it has what can still be read. The
+run's own files are read from the folder you name, by their names, so a copy of the folder that has
+them all gives the same page. The baseline's screenshots are read from the baseline's folder, the
+one `report.json` names. When that folder is gone, or over MCP is not inside the project directory,
+the page is written without the baseline's screenshots (the words of the comparison stay); when a
+screenshot, a picture of the changed pixels or a recording of the run is not in the folder, the
+page is written without it. Nothing is lost silently: the command prints a `note:` line for each,
+and the result has them as `notes` (absent when the page has everything).
+
+Everything is checked and made before anything is written, so a refused call leaves the folder as
+it was. Refused with exit code 2 (`USAGE`): a `report.json` the page cannot be made from, a
+`findings.json` that cannot be read, and a `findings.json` that marks a finding as decided by
+Tapdance for a check that did not fail in this run's `report.json`. `findings.json` is written to
+a file beside it and renamed, so no reader sees half a file. Calls in one process are taken one
+after the other. Two processes that add to one folder at the same moment are not: each reads the
+file, adds its finding and writes, and the one that writes last can drop the other's finding. Add
+to one run from one process at a time.
 
 A claim always points at a checkpoint when the run passed one. Not built: adding a claim with no
 checkpoint to such a run, and a command that removes or edits a finding (edit the file; the next

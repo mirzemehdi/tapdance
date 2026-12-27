@@ -330,7 +330,8 @@ function findingRow(f: Finding): string {
       : lines.length
         ? `<p>${esc(lines[0]!)}</p>`
         : "";
-  const link = (file: string, text = file) => `<a href="${esc(file)}">${esc(text)}</a>`;
+  // The name is one part of an address: encoded, "%2e%2e" or "a#b" stays a file of this folder.
+  const link = (file: string, text = file) => `<a href="${esc(encodeURIComponent(file))}">${esc(text)}</a>`;
   const c = f.checkpoint;
   const pointed = c ? [...(c.screenshot ? [link(c.screenshot, "screenshot")] : []), ...(c.tree ? [link(c.tree, "UI tree")] : [])] : [];
   const where = [
