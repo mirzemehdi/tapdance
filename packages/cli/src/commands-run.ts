@@ -112,6 +112,12 @@ size are put back at the end. The scenario should start with a fresh launch of t
 landscape and reduced-motion (Android only: animations off) are light at the default text size with
 that one setting more. When one is named, the other variants run with the orientation and the
 animations the device had, and both are put back at the end.
+right-to-left (the app in Arabic) and long-words (the app in German) are light at the default text
+size in that language, and need a launch_app step with relaunch: true: an app takes a new language
+when it starts. iOS: the device's language is set, and put back at the end; an app with no Arabic
+or German texts keeps its own language and direction. Android 13 or later: the app's own language
+is set, which needs app.id in the scenario, and cleared at the end; an app that supports
+right-to-left mirrors its layout even with no Arabic texts.
 The scenario format: tapdance run --help`,
     )
     .action(async (file: string, o: { keepLease?: boolean; out?: string; variants?: string }) =>
@@ -150,7 +156,7 @@ The scenario format: tapdance run --help`,
             ...(report.error ? [`${red("✗")} stopped at ${report.error.variant}: ${red(report.error.code)} ${report.error.message}${report.error.hint ? `\n     ${bold("fix:")} ${report.error.hint}` : ""}`] : []),
             `${VERDICT[report.status]} ${report.scenario} ${dim(`· ${count("fail")} failed, ${count("unsure")} unsure, ${count("pass")} passed · ${(report.durationMs / 1000).toFixed(1)} s`)}`,
             `${dim("device:")} ${report.device.model} (${report.device.platform} ${report.device.osVersion})`,
-            `${dim("settings put back:")} text size ${put(report.restored.textSize)}, appearance ${put(report.restored.appearance)}${report.restored.orientation ? `, orientation ${put(report.restored.orientation)}` : ""}${report.restored.animations ? `, animations ${put(report.restored.animations)}` : ""}`,
+            `${dim("settings put back:")} text size ${put(report.restored.textSize)}, appearance ${put(report.restored.appearance)}${report.restored.orientation ? `, orientation ${put(report.restored.orientation)}` : ""}${report.restored.animations ? `, animations ${put(report.restored.animations)}` : ""}${report.restored.language ? (report.device.platform === "ios" ? `, language ${put(report.restored.language)}` : `, the app's own language ${report.restored.language.done ? "cleared" : "not cleared: the device refused"}`) : ""}`,
             `${dim("matrix:")} ${report.pagePath}`,
             `${dim("sheet:")} ${report.sheetPath}`,
             ...(keepalive ? [yellow(keepalive)] : []),

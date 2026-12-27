@@ -952,6 +952,25 @@ describe("iOS gaps (#48-#50)", () => {
     }
   });
   // MOCKED: a fake lease exec. No device.
+  it("sets one app's language on Android, and clears it when no locale is given", async () => {
+    const { runDeviceOperation } = await import("./device-operations.js");
+    const android = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "android", deviceId: "emulator-5554" } as never;
+    const sent: unknown[] = [];
+    const ctx = (stdout = "") => ({ client: {} as never, scope: {}, exec: (async (c: unknown) => (sent.push(c), { exitCode: 0, stdout, stderr: "" })) as never, local: true });
+    expect(await runDeviceOperation(ctx(), android, { kind: "app-locale", appId: "com.example.app", locale: "de" })).toMatchObject({ ok: true, message: "com.example.app now runs in de (relaunch it)" });
+    expect(await runDeviceOperation(ctx(), android, { kind: "app-locale", appId: "com.example.app" })).toMatchObject({ ok: true, message: "com.example.app follows the device's language again (relaunch it)" });
+    expect(sent).toEqual([
+      { tool: "adb", args: ["shell", "cmd", "locale", "set-app-locales", "com.example.app", "--locales", "de"] },
+      { tool: "adb", args: ["shell", "cmd", "locale", "set-app-locales", "com.example.app"] },
+    ]);
+    // An Android before 13 has no such command, for a clear as for a set; an app id that is none is refused before anything is sent.
+    await expect(runDeviceOperation(ctx("Unknown command: set-app-locales\n"), android, { kind: "app-locale", appId: "com.example.app" })).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    await expect(runDeviceOperation(ctx(), android, { kind: "app-locale", appId: "com.example.app; reboot" })).rejects.toMatchObject({ code: "USAGE" });
+    expect(sent).toHaveLength(3);
+    const ios = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "ios", deviceId: "U" } as never;
+    await expect(runDeviceOperation(ctx(), ios, { kind: "app-locale", appId: "com.example.app" })).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+  });
+  // MOCKED: a fake lease exec. No device.
   it("device shell says when it cut a long output and how much it kept", async () => {
     const { runDeviceOperation } = await import("./device-operations.js");
     const android = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "android", deviceId: "emulator-5554" } as never;

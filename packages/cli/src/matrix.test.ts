@@ -117,6 +117,20 @@ describe("tapdance matrix (MOCKED provider)", () => {
     await t.close();
   });
 
+  it("--variants with a language variant says the app's own language was cleared (Android), and the help names the two", async () => {
+    const { t, cwd, file } = await setup([{ launch_app: { app_id: "dev.tapdance.demo", relaunch: true } }, { checkpoint: { name: "home" } }]);
+    const r = await matrix(t, false, [file, "--out", join(cwd, "matrix"), "--variants", "right-to-left,long-words"]);
+    expect(r.stdout).toContain("long-words PASS");
+    expect(r.stdout).toContain("appearance light (assumed), the app's own language cleared");
+    const { registerMatrixCommand } = await import("./commands-run.js");
+    const program = new Command();
+    registerMatrixCommand(program, () => ({}));
+    let help = "";
+    program.commands[0]!.configureOutput({ writeOut: (text) => (help += text) }).outputHelp();
+    for (const word of ["right-to-left", "long-words", "Arabic", "German", "relaunch: true", "app.id", "Android 13"]) expect(help, word).toContain(word);
+    await t.close();
+  });
+
   it("a matrix that stops in a later variant prints where and why, and exits 12", async () => {
     const { t, provider, cwd, file } = await setup([{ checkpoint: { name: "home" } }]);
     // The fifth change is the third run's first.

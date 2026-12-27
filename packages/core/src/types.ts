@@ -443,8 +443,8 @@ export type DeviceOperation =
   | { kind: "tap-sequence"; steps: TimedTap[]; orientation?: "portrait" | "landscape-left" | "landscape-right" | "portrait-upside-down" }
   /** Read or write the device clipboard (paste flows, checking what "Copy link" copied). */
   | { kind: "clipboard"; action: "get" } | { kind: "clipboard"; action: "set"; text: string }
-  /** Android 13+: one app's language (`cmd locale set-app-locales`), e.g. "de-DE". */
-  | { kind: "app-locale"; appId: string; locale: string }
+  /** Android 13+: one app's language (`cmd locale set-app-locales`), e.g. "de-DE". With no `locale` it is cleared, and the app follows the device's language again. */
+  | { kind: "app-locale"; appId: string; locale?: string }
   /** End an app the way a user does (to the background, then gone), keeping its alarms and jobs: unlike a force-stop. */
   | { kind: "kill-app"; appId: string }
   | { kind: "setting"; change: DeviceSettingChange }

@@ -41,14 +41,23 @@ class FakeMatrixProvider extends FakeProvider {
   homeDropsLandscape = false;
   /** A read of a setting fails, as when the backend cannot answer. */
   unreadable = false;
+  /** The iOS simulator's language, and on Android the one app's own language (none: it follows the device's). */
+  language = "en-US";
+  appLanguage: string | undefined;
+  /** What the lease says of the OS: on Android the API level. */
+  osVersion = "35";
   /** The setting change with this number fails (1 is the first change of the matrix; each run makes two). */
   refuseAt?: number;
   private changes = 0;
   /** The welcome text grows with the text size unless a test says otherwise. */
   screenFor: (textSize: string, appearance: string) => ScreenInspection = (size) => screenOf(text("Welcome, ada@example.com", size === "large" ? 63 : 85, { identifier: "result" }), { role: "button", label: "Sign in", rect: { x: 40, y: 400, width: 300, height: 126 } });
 
+  async lease(...args: Parameters<FakeProvider["lease"]>) {
+    return { ...(await super.lease(...args)), osVersion: this.osVersion };
+  }
   async device(_handle: LeaseHandle, operation: DeviceOperation): Promise<DeviceOperationResult> {
     this.calls.push({ method: "device", args: [operation] });
+    if (operation.kind === "app-locale") this.appLanguage = operation.locale;
     if (operation.kind === "shell") {
       const stdout = operation.command.includes("animator_duration_scale") ? `${this.animatorScale}\n` : `Night mode: ${this.appearance === "dark" ? "yes" : "no"}\n`;
       return { ok: true, message: "exit 0", data: { exitCode: 0, stdout, stderr: "" } };
@@ -58,6 +67,7 @@ class FakeMatrixProvider extends FakeProvider {
     if (value === undefined) {
       if (this.unreadable) throw new TapdanceError("DEVICE_ERROR", "The setting could not be read");
       if (name === "orientation") return { ok: true, message: `The screen is ${this.orientation}`, data: { orientation: this.orientation } };
+      if (name === "language") return { ok: true, message: `The device language is ${this.language}`, data: { language: this.language } };
       return { ok: true, message: `Text size is ${this.textSize}`, data: { result: { setting: "text-size", category: this.textSize, platformValue: "1.0" } } };
     }
     if (++this.changes === this.refuseAt) throw new TapdanceError("DEVICE_ERROR", `${name} ${value} was refused`);
@@ -71,6 +81,7 @@ class FakeMatrixProvider extends FakeProvider {
     if (name === "text-size") this.textSize = value;
     if (name === "orientation") this.orientation = value;
     if (name === "animations") this.animatorScale = value === "off" ? "0.0" : "1.0";
+    if (name === "language") this.language = value;
     return { ok: true, message: `${name} → ${value}` };
   }
   async launchApp(...args: Parameters<FakeProvider["launchApp"]>) {
@@ -107,11 +118,13 @@ const SCENARIO = validateScenario({
   steps: [{ launch_app: { app_id: "dev.tapdance.demo", relaunch: true } }, { tap: { text: "Sign in" } }, { checkpoint: { name: "signed in" } }],
 });
 
-/** The setting changes and the first step of each run, in the order the provider saw them. */
+/** The setting changes, the changes of the app's own language, and the installs and app starts of each run, in the order the provider saw them. */
 function trace(provider: FakeProvider): string[] {
   return provider.calls.flatMap((c) => {
     if (c.method === "launchApp") return ["launch"];
+    if (c.method === "installApp") return ["install"];
     const op = c.args[0] as DeviceOperation | undefined;
+    if (c.method === "device" && op?.kind === "app-locale") return [`app-language=${op.locale ?? "none"}`];
     if (c.method !== "device" || op?.kind !== "setting") return [];
     return [`${op.change.name}=${op.change.value ?? "?"}`];
   });
@@ -168,7 +181,8 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
       "appearance=dark", `text-size=${LARGEST}`, "launch",
       "text-size=large", "appearance=light",
     ]);
-    // The only thing asked of the emulator's shell is the appearance: orientation and animations are not read.
+    // The only thing asked of the emulator's shell is the appearance: orientation, animations and language are not read,
+    // and the trace above holds every setting and every change of the app's own language: there is none.
     expect(provider.calls.flatMap((c) => ((c.args[0] as DeviceOperation | undefined)?.kind === "shell" ? [(c.args[0] as { command: string }).command] : []))).toEqual(["cmd uimode night"]);
     // Each variant is a normal run folder under the matrix folder, with the matrix's own last screen and full tree.
     for (const v of m.variants) {
@@ -474,7 +488,7 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     for (const variants of [["light-default", "sideways"], ["landscape", "landscape"], []]) {
       await expect(runMatrix(t, SCENARIO, { variants })).rejects.toMatchObject({ code: "USAGE" });
     }
-    await expect(runMatrix(t, SCENARIO, { variants: ["sideways"] })).rejects.toThrow(/light-default, light-largest, dark-default, dark-largest, landscape, reduced-motion/);
+    await expect(runMatrix(t, SCENARIO, { variants: ["sideways"] })).rejects.toThrow(/light-default, light-largest, dark-default, dark-largest, landscape, reduced-motion, right-to-left, long-words$/);
     expect(provider.calls.some((c) => c.method === "lease")).toBe(false);
   });
 
@@ -493,6 +507,138 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     const m = await runMatrix(held.t, ios, { variants: ["landscape"] });
     expect(m.variants.map((v) => v.name)).toEqual(["landscape"]);
     await held.t.release();
+  });
+
+  const IOS = validateScenario({ name: "Sign in", device: { platform: "ios" }, app: { id: "dev.tapdance.demo" }, steps: [{ launch_app: { app_id: "dev.tapdance.demo", relaunch: true } }] });
+
+  it("right-to-left and long-words on iOS: the device's language is read first, set before each run's first step and put back", async () => {
+    const { t, provider, cwd } = await setup();
+    const m = await runMatrix(t, IOS, { artifactsDir: join(cwd, "matrix"), variants: ["light-default", "right-to-left", "long-words"] });
+    expect(m.variants.map((v) => [v.name, v.appearance, v.textSize, v.language])).toEqual([
+      ["light-default", "light", "large", undefined],
+      ["right-to-left", "light", "large", "ar"],
+      ["long-words", "light", "large", "de"],
+    ]);
+    // The variant that names no language runs with the one the device had. The app's own language is an Android thing.
+    expect(trace(provider)).toEqual([
+      "text-size=?", "language=?",
+      "appearance=light", "text-size=large", "language=en-US", "launch",
+      "appearance=light", "text-size=large", "language=ar", "launch",
+      "appearance=light", "text-size=large", "language=de", "launch",
+      "text-size=large", "appearance=light", "language=en-US",
+    ]);
+    expect(m.restored.language).toEqual({ value: "en-US", source: "read", done: true });
+    expect(provider.language).toBe("en-US");
+    expect(m.status).toBe("unsure");
+    const html = readFileSync(m.pagePath, "utf8");
+    expect(html).toContain("Light, default text size, Arabic");
+    expect(html).toContain("Light, default text size, German");
+    expect(html).toContain("Language put back to <code>en-US</code>");
+
+    // A language that cannot be read is assumed to be English, and a run that throws before its first step still gets it put back.
+    const unread = await setup();
+    unread.provider.unreadable = true;
+    unread.provider.language = "fr";
+    const u = await runMatrix(unread.t, IOS, { variants: ["long-words"] });
+    expect(u.restored.language).toEqual({ value: "en", source: "assumed", done: true });
+    expect(unread.provider.language).toBe("en");
+
+    const first = await setup();
+    first.provider.refuseAt = 3;
+    await expect(runMatrix(first.t, IOS, { variants: ["right-to-left", "light-default"] })).rejects.toThrow(/language ar was refused/);
+    expect(trace(first.provider).slice(-3)).toEqual(["text-size=large", "appearance=light", "language=en-US"]);
+  });
+
+  it("right-to-left and long-words on Android: the app's own language is set before each run's first step and cleared at the end", async () => {
+    const { t, provider, cwd } = await setup();
+    const m = await runMatrix(t, SCENARIO, { artifactsDir: join(cwd, "matrix"), variants: ["right-to-left", "light-default", "long-words"] });
+    expect(m.variants.map((v) => [v.name, v.language, v.status])).toEqual([["right-to-left", "ar", "pass"], ["light-default", undefined, "pass"], ["long-words", "de", "pass"]]);
+    // The variant that names no language runs with the app's own language cleared. The device's language is never read or set.
+    expect(trace(provider)).toEqual([
+      "text-size=?",
+      "appearance=light", "text-size=large", "app-language=ar", "launch",
+      "appearance=light", "text-size=large", "app-language=none", "launch",
+      "appearance=light", "text-size=large", "app-language=de", "launch",
+      "text-size=large", "appearance=light", "app-language=none",
+    ]);
+    const changes = provider.calls.flatMap((c) => ((c.args[0] as DeviceOperation | undefined)?.kind === "app-locale" ? [c.args[0]] : []));
+    expect(changes[0]).toEqual({ kind: "app-locale", appId: "dev.tapdance.demo", locale: "ar" });
+    expect(changes.at(-1)).toEqual({ kind: "app-locale", appId: "dev.tapdance.demo" });
+    expect(m.restored.language).toEqual({ value: "system", source: "assumed", done: true });
+    expect(provider.appLanguage).toBeUndefined();
+    expect(readFileSync(m.pagePath, "utf8")).toContain("The app's own language was cleared: the app follows the device's language again.");
+
+    // The device is lost under the second run: nothing is cleared on the one leased in its place.
+    const lost = await setup();
+    loseDeviceAtSecondTap(lost.provider);
+    const l = await runMatrix(lost.t, SCENARIO, { variants: ["right-to-left", "long-words", "light-default"] });
+    expect(l).toMatchObject({ status: "fail", error: { code: "LEASE_LOST", variant: "light-default" } });
+    expect(l.restored.language).toEqual({ value: "system", source: "assumed", done: false });
+    expect(trace(lost.provider).at(-2)).toBe("app-language=de");
+  });
+
+  it("on Android a scenario that installs its app gets the app's language after each install, not before the first step", async () => {
+    const { t, provider } = await setup();
+    await runMatrix(t, { ...SCENARIO, app: { id: "dev.tapdance.demo", path: "demo.apk" } }, { variants: ["long-words", "light-default"] });
+    expect(trace(provider)).toEqual([
+      "text-size=?",
+      "appearance=light", "text-size=large", "install", "app-language=de", "launch",
+      "appearance=light", "text-size=large", "install", "app-language=none", "launch",
+      "text-size=large", "appearance=light", "app-language=none",
+    ]);
+    // An install_app step of the scenario's own counts the same way.
+    const step = await setup();
+    await runMatrix(step.t, { ...SCENARIO, steps: [...validateScenario({ name: "Install", steps: [{ install_app: { path: "demo.apk" } }] }).steps, ...SCENARIO.steps] }, { variants: ["right-to-left"] });
+    expect(trace(step.provider).slice(1, 6)).toEqual(["appearance=light", "text-size=large", "install", "app-language=ar", "launch"]);
+    // On iOS the language is the device's: it is set before the first step, install or not.
+    const ios = await setup();
+    await runMatrix(ios.t, { ...IOS, app: { id: "dev.tapdance.demo", path: "Demo.app" } }, { variants: ["right-to-left"] });
+    expect(trace(ios.provider).slice(2, 7)).toEqual(["appearance=light", "text-size=large", "language=ar", "install", "launch"]);
+  });
+
+  it("refuses a language variant before a device is leased: a scenario that does not start its app again, and on Android one with no app.id", async () => {
+    const { t, provider } = await setup();
+    const noRelaunch = validateScenario({ name: "Sign in", device: { platform: "android" }, app: { id: "dev.tapdance.demo" }, steps: [{ launch_app: { app_id: "dev.tapdance.demo" } }, { tap: { text: "Sign in" } }] });
+    await expect(runMatrix(t, noRelaunch, { variants: ["light-default", "long-words"] })).rejects.toMatchObject({ code: "USAGE", message: expect.stringMatching(/long-words/), hint: expect.stringMatching(/relaunch: true/) });
+    await expect(runMatrix(t, { ...IOS, steps: noRelaunch.steps }, { variants: ["right-to-left"] })).rejects.toMatchObject({ code: "USAGE" });
+    const noId = { name: "Sign in", device: { platform: "android" as const }, steps: SCENARIO.steps };
+    await expect(runMatrix(t, noId, { variants: ["right-to-left"] })).rejects.toMatchObject({ code: "USAGE", message: expect.stringMatching(/right-to-left.*app\.id/) });
+    expect(provider.calls).toEqual([]);
+
+    // On iOS the language is the device's, so the scenario needs no app.id. The same scenario on a held Android device is refused, with nothing changed on it.
+    const ios = await setup();
+    const open = { name: "Sign in", steps: SCENARIO.steps };
+    await ios.t.lease({ platform: "ios" });
+    expect((await runMatrix(ios.t, open, { variants: ["right-to-left"] })).restored.language).toMatchObject({ value: "en-US", done: true });
+    const held = await setup();
+    await held.t.lease({ platform: "android" });
+    await expect(runMatrix(held.t, open, { variants: ["right-to-left"] })).rejects.toMatchObject({ code: "USAGE" });
+    expect(trace(held.provider)).toEqual([]);
+  });
+
+  it("refuses a language variant on Android below 13 (API 33) before a setting is read or changed, and gives back a device it leased", async () => {
+    const fresh = await setup();
+    fresh.provider.osVersion = "32";
+    await expect(runMatrix(fresh.t, SCENARIO, { variants: ["light-default", "right-to-left"] })).rejects.toMatchObject({ code: "NOT_SUPPORTED", message: expect.stringMatching(/right-to-left.*API 32/) });
+    expect(fresh.provider.calls.map((c) => c.method).filter((method) => method !== "status")).toEqual(["lease", "release"]);
+    expect(await fresh.t.current()).toBeUndefined();
+
+    // A device the session held is left as it was, and kept.
+    const held = await setup();
+    held.provider.osVersion = "32";
+    await held.t.lease({ platform: "android" });
+    await expect(runMatrix(held.t, SCENARIO, { variants: ["long-words"] })).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    expect(trace(held.provider)).toEqual([]);
+    expect(await held.t.current()).toBeDefined();
+    // The other variants run there.
+    expect((await runMatrix(held.t, SCENARIO, { variants: ["light-default"] })).status).toBe("pass");
+
+    // API 33 runs, and so does a lease that does not say its version: there the device itself answers.
+    for (const osVersion of ["33", "unknown"]) {
+      const ok = await setup();
+      ok.provider.osVersion = osVersion;
+      expect((await runMatrix(ok.t, SCENARIO, { variants: ["right-to-left"] })).variants.map((v) => v.status)).toEqual(["pass"]);
+    }
   });
 
   it("turns to landscape after the app is started, so a lock that Android drops at the Home Screen does not cost the variant its shape", async () => {
@@ -574,6 +720,8 @@ describe("clipFlags (pure: UI trees in, flags out)", () => {
     expect(clipFlags([{ name: "landscape", appearance: "light", textSize: "large", orientation: "landscape", screen: at(LARGEST) }, largest])).toEqual([]);
     // Nor is a variant that turns the animations off: only variants that set nothing else are compared.
     expect(clipFlags([{ name: "reduced-motion", appearance: "light", textSize: "large", animations: "off", screen: at(LARGEST) }, largest])).toEqual([]);
+    // Nor one in another language: its texts are other texts.
+    expect(clipFlags([{ name: "long-words", appearance: "light", textSize: "large", language: "de", screen: at(LARGEST) }, largest])).toEqual([]);
     // A text that does not grow is still flagged when the largest comes first.
     const fixed = (size: string) => screenOf(text("Welcome", 63, { identifier: "result" }), text("Hint", grows(size)));
     expect(clipFlags([{ ...largest, screen: fixed(LARGEST) }, { ...small, screen: fixed("large") }])).toEqual([{ label: "Welcome", identifier: "result", reason: GROW, variants: ["light-largest"] }]);

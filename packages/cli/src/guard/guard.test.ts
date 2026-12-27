@@ -676,6 +676,8 @@ describe("worker guard: hardening", () => {
       dc.ios.increaseContrast(),
       dc.ios.increaseContrast("enabled"),
       dc.ios.increaseContrast("disabled"),
+      dc.android.appLocale("com.example", "de-DE"),
+      dc.android.appLocale("com.example"),
       dc.android.shade(true),
       dc.android.postNotification("Hi there", "Body with $(stuff)"),
       dc.android.pushShared("/sdcard/Download/song.mid", "TVRoZA=="),
@@ -737,6 +739,12 @@ describe("worker guard: hardening", () => {
       { tool: "simctl", args: ["ui", "increase_contrast", "enabled"], stdin: "x" },
       { tool: "simctl", args: ["ui", "booted", "increase_contrast", "enabled"] },
       { tool: "simctl", args: ["ui", "appearance", "dark"] },
+      // An app's language is set to one locale or cleared: an app id and nothing else, with no stdin.
+      { tool: "adb", args: ["shell", "cmd", "locale", "set-app-locales", "com.example; reboot"] },
+      { tool: "adb", args: ["shell", "cmd", "locale", "set-app-locales", "com.example", "--locales", "de; reboot"] },
+      { tool: "adb", args: ["shell", "cmd", "locale", "set-app-locales", "com.example", "--user", "10"] },
+      { tool: "adb", args: ["shell", "cmd", "locale", "set-app-locales", "com.example"], stdin: "x" },
+      { tool: "adb", args: ["shell", "cmd", "locale", "set-app-locales"] },
       // The settle probe (#79) passes only as the exact fixed string, with no stdin.
       { tool: "adb", args: ["shell", `${dc.GUEST_STATE}; reboot`] },
       { tool: "adb", args: ["shell", `${dc.GUEST_STATE}\nreboot`] },

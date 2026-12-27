@@ -172,8 +172,9 @@ export const android = {
   chromeNotifications(): DeviceCommand {
     return { tool: "adb", args: ["shell", "pm", "grant", "com.android.chrome", "android.permission.POST_NOTIFICATIONS"] };
   },
-  /** Android 13+: one app's language, e.g. de-DE. */
-  appLocale(appId: string, locale: string): DeviceCommand {
+  /** Android 13+: one app's language, e.g. de-DE. With no locale it is cleared: the command sets an empty list, and the app follows the device's language. */
+  appLocale(appId: string, locale?: string): DeviceCommand {
+    if (locale === undefined) return { tool: "adb", args: ["shell", "cmd", "locale", "set-app-locales", app(appId)] };
     if (!LOCALE.test(locale)) throw usage(`"${locale}" is not a locale such as de-DE or pt-BR`);
     return { tool: "adb", args: ["shell", "cmd", "locale", "set-app-locales", app(appId), "--locales", locale] };
   },
