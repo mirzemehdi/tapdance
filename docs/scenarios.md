@@ -575,9 +575,10 @@ one more setting:
 | `landscape` | the orientation `landscape` | Android, iOS |
 | `reduced-motion` | animations `off`: by the code, Android's three animation scales set to 0 | Android |
 
-Both ran on an Android emulator
-([evidence](testing/evidence/2026-12-27-matrix-variants-android.md)); `landscape` has not run on an
-iOS simulator ([STATUS](../STATUS.md) Y-27). They are in no release yet.
+`landscape` and `reduced-motion` are unit-tested with a fake provider, and both ran on an Android
+emulator ([evidence](testing/evidence/2026-12-27-matrix-variants-android.md)). On an iOS simulator
+`landscape` passed once with the turn set before the first step, and has not run there since the
+turn is set after the app starts ([STATUS](../STATUS.md) Y-27). They are in no release yet.
 
 - A name that is no variant, a name given twice, and `reduced-motion` on iOS (the simulator has no
   switch for animations) are refused before a device is leased.

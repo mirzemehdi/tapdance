@@ -25,8 +25,11 @@ file means the code exists, not that it has been tested on every platform.
   now pairs the two variants of an appearance by their text size and never takes `landscape` or
   `reduced-motion`. `landscape` is set after each `launch_app` step that passed, because Android
   takes a turn back once the Home Screen has been in front, and on Android an app locked to portrait
-  gets the note with the status its run had. Both new variants ran on an Android emulator; `landscape` has
-  not run on an iOS simulator ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
+  gets the note with the status its run had. Unit-tested with fake providers. Both new variants ran
+  on an Android emulator ([evidence](docs/testing/evidence/2026-12-27-matrix-variants-android.md)). On an iOS simulator
+  `landscape` passed once with the turn set before the first step
+  ([evidence](docs/testing/evidence/2026-12-27-simlock-0.12-agent-device-0.22.md)) and has not run since
+  ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
 - SDK: `runScenario` option `afterStep`, called after each step that passed, with the step; what it
   throws fails that step.
 
@@ -37,17 +40,69 @@ file means the code exists, not that it has been tested on every platform.
   automatic pongs, fixed in 8.23.0). For an install from source, `pnpm-workspace.yaml` has overrides
   for three transitive dependencies, each inside the range its parents ask for: `cross-spawn` 7.1.2
   (was 7.0.6), `hono` 4.13.28 (was 4.13.16) and `vite` 8.3.8 (was 8.3.5, used by the test runner
-  only). The copies of `ws` 8.22.0 and `@hono/node-server` 2.1.5 that Simlock 0.6.0 pins for itself
-  are unchanged and still have their advisories (GHSA-37g9-w4hg-h9qr, GHSA-jpvv-r467-5p4w,
-  GHSA-qv5m-9pm6-hqp3). Unit-tested only: no device has run on `ws` 8.23.4 yet.
-- Preparation for newer versions of Simlock and agent-device. The pinned versions are unchanged
-  (Simlock 0.6.0, agent-device 0.21.36), and nothing changes on a host that runs them. Three inputs
+  only). The copies of `ws` 8.22.0 and `@hono/node-server` 2.1.5 that Simlock 0.6.0 pinned for itself
+  had their advisories (GHSA-37g9-w4hg-h9qr, GHSA-jpvv-r467-5p4w, GHSA-qv5m-9pm6-hqp3); Simlock
+  0.12.0 (below) pins versions past them. Unit-tested; the Android emulator runs of the Simlock
+  and agent-device entry below were made with `ws` 8.23.4 installed
+  ([evidence](docs/testing/evidence/2026-12-27-simlock-0.12-agent-device-0.22.md)), and the browser
+  viewer was not among their checks.
+- Preparation for newer versions of Simlock and agent-device, made before the pins moved (next
+  entry); nothing changes on a host that still runs Simlock 0.6.0. Three inputs
   are now read as well. A launchd service file whose `ProgramArguments`
   begin with `/usr/bin/env` is read as Node and the daemon main after it, so the worker's login
   service is not called out of date for that. A JSON answer to the file read of a worker guard
   (`GET /v1/leases/{id}/files`) is reported as `NOT_SUPPORTED`, the same as an endpoint without that
   route, where it was returned as the file's content. A lease request that Simlock reports in the
   stage `installing` says "Installing a missing runtime on a worker for this lease". Unit-tested.
+- Simlock is 0.12.0 (was 0.6.0) and agent-device is 0.22.15 (was 0.21.36), exact pins, moved
+  together. Simlock 0.12.0 speaks protocol 130 (0.6.0: 75), so a gateway and its workers move
+  together: update Tapdance on every machine, then `tapdance worker restart` on each host;
+  `tapdance doctor` warns about an endpoint on another Simlock version. Simlock moves its
+  `state.db` forward when it starts and an older Simlock then refuses that file, so going back
+  needs it moved away (read from Simlock's code). A ref's snapshot suffix is now printed as `-s`
+  (`@e7-s4`, was `@e7~s4`), the form agent-device 0.22.15 takes; the old form is still accepted by
+  `tapdance ui tap`, the MCP tools `tap` and `type_text` and scenario steps, and is turned into the
+  new one before it is matched or sent. A host reached over plain http on a private address
+  (a tailnet name, a LAN address) works as before: agent-device 0.22.15 by itself sends a token
+  over plain http to loopback only, so Tapdance allows it for the client of such an endpoint, and
+  a public host stays refused. Patches: `patches/simlock@0.6.0.patch` is gone (0.12.0 confirms a
+  `ready` Android device before it grants it, #94; the log line "Saving the Android boot
+  snapshot", #103, is no longer written). Of the agent-device patch, the landscape-tap part (#56)
+  is gone because 0.22.15 has the fix, and the part for Android recordings longer than 170 s is
+  carried over as `patches/agent-device@0.22.15.patch`. That patch has a new part for iOS:
+  agent-device 0.22.15 refuses a tap on an element while the screen is in landscape
+  (`target_receiver_unconfirmed`), because its check of what the tap would reach asks about the
+  app's point on the portrait screen. The patched iOS runner turns that point with the app (the
+  change of agent-device's pull request 5970, which is in no release yet); a host builds the
+  patched runner at its next `tapdance worker restart`. On an iPhone 16 simulator (iOS 26.5) every
+  element tap in the three landscape orientations was refused without that part and passed with
+  it. The npm package now bundles only the
+  patched agent-device; Simlock is installed from npm at its exact version. Simlock 0.12.0's own
+  `ws` 8.23.0 and `@hono/node-server` 2.1.11 are past the advisories named above; in an install
+  from source the MCP SDK's `@hono/node-server` is still 2.1.5. Simlock's own defaults that a host
+  sees after the update (read from its code): no warm spare is kept unless `tapdance host warm` or
+  `host up --warm` sets a count (the warm pool is off by default and Simlock calls it deprecated;
+  0.6.0 kept one booted spare of each device kind a lease used), and `host up`, `host warm` and
+  their help now say so; an Android emulator starts without a window unless
+  `android.emulator.headless` is false; a worker holds back new devices while the host is short of
+  memory (`memoryPressure`); and on a Mac a worker that serves iOS builds agent-device's iOS runner
+  when it starts, not at the first use. A ref target that SDK code builds by hand in the old form,
+  and `ui tap` with the same ref as argument and as `--ref` in two forms, are taken too. The
+  example of `tapdance worker logs --contains` is now "Discovered driver". A recording's files are
+  now readable by their owner only (mode 0600; they had the default mode, 0644 under the usual
+  umask), the mode agent-device 0.22.15 saves a recording with. An Android emulator on a
+  GitHub-hosted runner ran these versions (Pixel 8, API 34: lease, install, launch, inspect, taps by
+  the new and the old ref form, typing, screenshot, recordings of 28 s, 63 s and 400 s in three
+  parts, logs, appearance, text size, perf, a second lease, a scenario run and a four-variant
+  matrix; [run](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52040869138) at
+  commit c02ea59), and so did an iOS simulator on one Mac whose worker was moved in place from
+  Simlock 0.6.0 (iPhone 16, iOS 26.5: lease, install, launch, typing, a tap by a ref in the old
+  form, screenshot, a recording at its path, logs, appearance, text size, perf, a scenario run, a
+  four-variant matrix and, with the iOS part of the patch, element taps in landscape and
+  `matrix --variants landscape`)
+  ([evidence](docs/testing/evidence/2026-12-27-simlock-0.12-agent-device-0.22.md)). Not run on
+  them: MCP tools on a device, a worker guard, a remote host or gateway, device-only mode over a
+  private http address, a recording over 340 s on iOS, a roll-back to 0.6.0.
 
 ### Fixed
 

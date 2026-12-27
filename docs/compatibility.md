@@ -18,8 +18,8 @@ below.
 | Component | Version | Status with Tapdance 0.2.1 | Notes |
 | --- | --- | --- | --- |
 | Node.js | 22.22.0 | Tested | Minimum 22.13 (Tapdance's and Simlock's `engines`). `doctor` fails below it. |
-| [Simlock](https://github.com/callstackincubator/simlock) | 0.6.0, patched | Tested ([evidence](testing/evidence/2026-11-09-byoc-self-run.md): Android on a Google Cloud N2 host, iOS 27 on a Scaleway Mac mini M2-L; upgrade from 0.5.0 not run) | Bundled, exact pin, with Tapdance's patch (`patches/simlock@0.6.0.patch`: stale Android records after a restart, #94; the guest CPU is logged when an Android boot snapshot is saved, #103). 0.6.0 makes every emulator and simulator a copy of a seed that serves one lease and is deleted at its release, and a worker takes a per-user lock. Runs from 2026-11-09 used 0.6.0 ([evidence](testing/evidence/2026-11-09-byoc-self-run.md)). Runs up to 2026-11-03 used Simlock 0.4.0: the local Mac, the gateway with its worker on one Mac, the first VPS runs and the first Google Cloud N2 runs. Runs from 2026-11-04 used 0.5.0 with the patch: the N2 reruns ([evidence](testing/evidence/2026-11-04-vps-n2-android-rerun.md)), the rented Scaleway Mac ([evidence](testing/evidence/2026-11-06-rented-mac-ios.md)) and the two-host run ([evidence](testing/evidence/2026-11-07-two-hosts-android-ios.md)). Gateway and worker on two machines not tested. |
-| [agent-device](https://github.com/callstack/agent-device) | 0.21.36, patched | Tested ([evidence](testing/evidence/2026-11-09-byoc-self-run.md): the Android and iOS checklists; a snapshot deeper than 64 levels passes; taps on the legacy compatibility screen miss (#164); handling a shown alert not run) | Bundled, exact pin, with Tapdance's patch (`patches/agent-device@0.21.36.patch`: landscape taps on iOS, #56). Simlock runs it through `capabilities.agent-device.command`. Runs before 2026-11-09 used 0.21.35. Simlock 0.6.0 itself pins `@agent-device/proxy` 0.21.35. |
+| [Simlock](https://github.com/callstackincubator/simlock) | 0.12.0 | Run on an Android emulator inside a GitHub-hosted runner and on an iOS simulator of one Mac whose worker was moved in place from 0.6.0 ([evidence](testing/evidence/2026-12-27-simlock-0.12-agent-device-0.22.md)); a gateway, a worker guard, a remote host and a roll-back not run. 0.6.0 was tested ([evidence](testing/evidence/2026-11-09-byoc-self-run.md): Android on a Google Cloud N2 host, iOS 27 on a Scaleway Mac mini M2-L; upgrade from 0.5.0 not run) | Bundled, exact pin, not patched (0.6.0 carried `patches/simlock@0.6.0.patch`: stale Android records after a restart, #94; the guest CPU logged when an Android boot snapshot is saved, #103). 0.6.0 makes every emulator and simulator a copy of a seed that serves one lease and is deleted at its release, and a worker takes a per-user lock. Runs from 2026-11-09 used 0.6.0 ([evidence](testing/evidence/2026-11-09-byoc-self-run.md)). Runs up to 2026-11-03 used Simlock 0.4.0: the local Mac, the gateway with its worker on one Mac, the first VPS runs and the first Google Cloud N2 runs. Runs from 2026-11-04 used 0.5.0 with the patch: the N2 reruns ([evidence](testing/evidence/2026-11-04-vps-n2-android-rerun.md)), the rented Scaleway Mac ([evidence](testing/evidence/2026-11-06-rented-mac-ios.md)) and the two-host run ([evidence](testing/evidence/2026-11-07-two-hosts-android-ios.md)). Gateway and worker on two machines not tested. |
+| [agent-device](https://github.com/callstack/agent-device) | 0.22.15, patched | Run on an Android emulator (Pixel 8, API 34) and on one iOS simulator model (iPhone 16, iOS 26.5), from the command line ([evidence](testing/evidence/2026-12-27-simlock-0.12-agent-device-0.22.md)); MCP tools on a device not run. 0.21.36 was tested ([evidence](testing/evidence/2026-11-09-byoc-self-run.md): the Android and iOS checklists; a snapshot deeper than 64 levels passes; taps on the legacy compatibility screen miss (#164); handling a shown alert not run) | Bundled, exact pin, with Tapdance's patch (`patches/agent-device@0.22.15.patch`: Android recordings of several chunks, and iOS taps on an element in landscape, which 0.22.15 refuses and which passed with the patch on that simulator; the landscape-tap fix that 0.21.36 was patched for, #56, is in 0.22.15 itself). Simlock runs it through `capabilities.agent-device.command`. Runs before 2026-11-09 used 0.21.35. Simlock 0.12.0 itself pins `@agent-device/proxy` 0.22.4. |
 | Xcode | 26.5 (17F42) | Tested | iOS 18.5 runtime used; iOS 26.5 runtime installed but not leased in the recorded run. |
 | [asc](https://github.com/rorkai/App-Store-Connect-CLI) | 5.17.1 (Homebrew) | Tested | `--version` and `apps list` through the CLI and `execute_tool`. |
 | MCP TypeScript SDK | 1.32.2 | Tested (stdio) | Streamable HTTP partly verified: 401 without the token, tools listed, `list_devices` and `get_device_status` worked; a full device loop over HTTP not run. |
@@ -49,17 +49,17 @@ that can talk to each other; a worker on an incompatible version connects but is
 `incompatible` and gets no requests. A CLI and a running daemon of different versions can also refuse
 each other with `PROTOCOL_VERSION_UNSUPPORTED` (restart the daemon after an upgrade).
 
-Practical rule: run **Simlock 0.6.0 on the gateway and on every worker**, which is what this
-Tapdance bundles (with its patch, which does not change the protocol). Simlock 0.5.0 (protocol 69) and
-0.6.0 (protocol 75) cannot talk to each other, so upgrade every machine together. Installing Tapdance from the same commit on every machine and using `tapdance worker …` /
+Practical rule: run **Simlock 0.12.0 on the gateway and on every worker**, which is what this
+Tapdance bundles. Simlock 0.6.0 (protocol 75) and
+0.12.0 (protocol 130) cannot talk to each other, so upgrade every machine together. Installing Tapdance from the same commit on every machine and using `tapdance worker …` /
 `tapdance gateway …` gives you that. `tapdance doctor` warns when the endpoint reports another Simlock
-version ("Tapdance is tested with 0.6.0").
+version ("Tapdance is tested with 0.12.0").
 
 ## agent-device on workers
 
 Tapdance talks to agent-device through Simlock's `/v1/agent-device` proxy, so the agent-device on each
 **worker** matters. `tapdance worker install` and `worker login` point Simlock at the agent-device bundled
-with Tapdance (0.21.36). If you configure a worker by hand, use the same version.
+with Tapdance (0.22.15). If you configure a worker by hand, use the same version.
 
 ## Upgrades
 
@@ -77,5 +77,11 @@ save, about 150 s by Simlock's own estimate, longer on a nested-virtualization h
 copies booted from the seed's snapshot. A second Simlock worker for the same user, under another
 `SIMLOCK_HOME`, now refuses to start while one runs (Simlock's per-user worker lock); a gateway is not
 affected.
+
+From Simlock 0.6.0 to 0.12.0: Simlock moves its `state.db` forward when it starts (seen on one Mac,
+whose worker kept its token:
+[evidence](testing/evidence/2026-12-27-simlock-0.12-agent-device-0.22.md)), and an older Simlock then
+refuses that file ("this Simlock knows up to …"; read from Simlock's code, a roll-back was not run).
+Going back to an earlier Tapdance therefore needs `state.db` moved away first.
 
 When you run a combination not listed as tested, `tapdance report` collects the versions for an issue.
