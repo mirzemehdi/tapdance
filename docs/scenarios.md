@@ -241,8 +241,8 @@ Each run writes an evidence folder in the session's artifacts folder (`artifacts
 | `step-NN-diff.json` | With `--baseline`, at a `checkpoint` step whose UI tree differs from the baseline's: the added, removed and changed elements. |
 | `step-NN-diff.png` | With `--baseline`, at a `checkpoint` step whose UI tree is the same and whose screenshot differs: this run's screenshot in grey with the changed pixels in red. |
 | `recording.mp4` | A `start_recording` step's video. |
-| `checks-crashes.txt` | Android, when the `crashes` check failed: the crash buffer it read. |
-| `checks-fault-logs.txt` | The fault-level log lines the `fault_logs` check read after the last step. |
+| `checks-crashes.txt` | Android, when the `crashes` check failed: the crash buffer it read. A secret-shaped text the `log_secrets` check found in the app's lines is masked in it. |
+| `checks-fault-logs.txt` | The fault-level log lines the `fault_logs` check read after the last step. A secret-shaped text the `log_secrets` check found in the app's lines is masked in it. |
 | `checks-frames.json` | Android: the frame data of the `frames` check. |
 
 Every file is also recorded in the session's artifact manifest, so `tapdance artifacts` (MCP:
@@ -301,7 +301,9 @@ Typed text is never written into step names. Secrets Tapdance recognises are red
 
 ## Checks every run makes
 
-After the last step, and before a device the run leased is released, every run makes four checks. A
+After the last step, and before a device the run leased is released, every run makes four checks
+(and after them three that report without judging:
+[Security checks with no model](#security-checks-with-no-model)). A
 scenario cannot switch them off, and `continue_on_failure` does not apply to them: a failed check
 makes the run FAIL even when every step passed. Run on an Android emulator
 ([evidence](testing/evidence/2026-12-13-proof-broken-builds.md)) and an iOS simulator
@@ -344,6 +346,38 @@ end of `tapdance run`:
 
 `details` holds at most 30 lines; `files` has the full data. The two reads before the first step and
 the reads after the last add device calls to every run; on iOS each log read can take seconds.
+
+## Security checks with no model
+
+After the four checks every run makes three more, which Tapdance decides by itself from what the run
+has already captured. They read nothing more from the device. Each one is `info`: it reports and is
+never part of the verdict, so a run that passed before these checks existed still passes, and no
+option makes them fail a run. **A run with no finding is not proof of a secure app:** these checks
+read a few things a run happens to hold, and each one says so in its summary. Unit-tested with fake
+providers; not run on a device.
+
+| Check | What it reports | What it reads | OWASP MASVS group |
+| --- | --- | --- | --- |
+| `log_secrets` | Secret-shaped text in the app's log lines: a private-key header, a bearer token, a JSON Web Token, an AWS access key id, a GitHub token, a Stripe live secret key. | Only the lines the `crashes` and `fault_logs` checks read and count as the app's own and new in the run: its fault-level lines on iOS and Android, and on Android the crash lines of its process. A secret logged at a lower level is not seen. | MASVS-STORAGE |
+| `password_fields` | A text field whose label or hint ends in "password" or "passcode" while the UI tree says the field does not hide its text. | The UI tree of each `checkpoint` step, on iOS and Android. A field counts only when the tree says whether it hides its text (`secure` on the element: Android's own flag of the field, and on iOS whether the element is a secure text field); a field it says nothing about is counted as not judged. English words only. A field that shows its text on purpose, after a "show password" switch, is reported too. | MASVS-PLATFORM |
+| `build_declarations` | What the build declares about itself. Android: debuggable (as a debug build is), cleartext traffic allowed, backup allowed (also when `android:allowBackup` is not declared, since Android's default is to allow it). iOS: App Transport Security switched off for every connection (`NSAllowsArbitraryLoads`). | The file the scenario installed (`app.path` or an `install_app` step), on the machine that runs the scenario: an `.apk`'s manifest, or a simulator `.app`'s `Info.plist` (a binary one on macOS only, through `plutil`). Not read: an `.aab`, an archive, a network security configuration the manifest names, a value that names a resource, a build the scenario did not install. | MASVS-RESILIENCE (debuggable), MASVS-NETWORK (cleartext traffic, App Transport Security), MASVS-STORAGE (backup) |
+
+A finding is a line in the check's `details`, and the check's `summary` counts them:
+
+```json
+{ "id": "log_secrets", "status": "info", "summary": "1 secret-shaped text in the 3 fault-level or crash log lines of dev.tapdance.demo this run read (bearer token), shown masked. Reported, not part of the verdict.", "details": ["checks-fault-logs.txt line 4: bearer token, Bearer [masked, 27 characters]"], "files": ["…/checks-fault-logs.txt"] }
+```
+
+`log_secrets` never repeats what it found. A finding names the kind, the line of the kept log file
+and a masked form: the part every secret of that kind starts with, at most, and its length. The
+value is also taken out of the lines the `crashes` and `fault_logs` checks list and out of
+`checks-fault-logs.txt` and `checks-crashes.txt` in the run's folder, where `[masked]` stands in its
+place. The log the session saved outside the run's folder, as `tapdance logs` does, is left as it is.
+
+The three results are in the `checks` list of `report.json`, in the tables of `report.md`, `proof.md`
+and the pull request comment, on the proof page with their detail lines, and one line each at the end
+of `tapdance run`. When `log_secrets` or `password_fields` found something, `proof-message.txt` has
+one more line, `Security, not judged:` and the names of those checks.
 
 ## Compare with a baseline run
 
@@ -478,7 +512,7 @@ outside the run's folder, so the folder can be zipped, moved or attached as it i
 - **Steps:** every step with its result and duration, a failed step with its error and the screen at
   the failure. When the scenario recorded a video (`start_recording`), the page plays `recording.mp4`
   from the file beside it, and a click on a step moves the video to where that step started.
-- **Checks:** the four checks with their summaries and detail lines.
+- **Checks:** the four checks and the three security checks with their summaries and detail lines.
 
 A step's place in the video is `recordingOffsetMs` in `report.json`: the time from when Tapdance
 started the recording to when the step started. It is this machine's clock, not the video's, so it can
@@ -521,7 +555,9 @@ open runs/summary/summary.html      # macOS; any browser opens the file
 `proof-message.txt` is the same verdict as a few lines of plain text, made to paste or post into a
 chat on a phone. Its first line is the verdict word. Then come the scenario's name, the device, how
 many criteria failed, are unsure and passed, the first three failed or undecided criteria with their
-reasons, and the git commit when the run was inside a repository:
+reasons, a line `Security, not judged:` with the names of `log_secrets` and `password_fields` when
+they found something ([Security checks with no model](#security-checks-with-no-model)), and the git
+commit when the run was inside a repository:
 
 ```text
 FAIL

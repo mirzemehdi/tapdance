@@ -94,6 +94,20 @@ file means the code exists, not that it has been tested on every platform.
   variant, and the variant it stopped at (SDK `parseProofMatrix`; `renderProofComment` takes
   matrices among the reports). Unit-tested, and run once on real matrix folders that had finished
   (the same record); a matrix that stopped early was not seen there.
+- Security checks with no model: every scenario run makes three more checks after the four, from
+  what the run has already captured, and reads nothing more from the device. `log_secrets`:
+  secret-shaped text (a private-key header, a bearer token, a JSON Web Token, an AWS access key id,
+  a GitHub token, a Stripe live secret key) in the app's fault-level log lines and, on Android, the
+  crash lines of its process; a finding names the kind, the line and a masked form, and the value is
+  taken out of the run's folder. `password_fields`: a text field at a checkpoint whose label or hint
+  ends in "password" or "passcode" while the UI tree says it does not hide its text.
+  `build_declarations`: what the build file the scenario installed declares (an `.apk`: debuggable,
+  cleartext traffic allowed, backup allowed; a simulator `.app`: App Transport Security off for every
+  connection). Each is always `info` and never part of the verdict, so a run that passed before
+  still passes; a run with no finding is not proof of a secure app. Each maps to an OWASP MASVS
+  control group ([scenarios.md](docs/scenarios.md#security-checks-with-no-model)). An element of a
+  UI tree has `secure` where the device says whether a text field hides its text (SDK `UiElement`,
+  MCP `inspect_screen`). Unit-tested with fake providers; not run on a device.
 
 ### Changed
 
