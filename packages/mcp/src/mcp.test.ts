@@ -322,6 +322,8 @@ describe("MCP agent flow", () => {
     expect(tool.input.safeParse({ scenario, variants: ["light-default", "landscape", "reduced-motion"] }).success).toBe(true);
     for (const word of ["matrix.png", "matrix.html", "matrix.json", "flags", "restored", "keep_lease", "error names the variant", "can keep its old text size", "variants", "landscape", "reduced-motion", "right-to-left", "long-words", "app.id", "Android 13"]) expect(tool.description, word).toContain(word);
     expect(tool.input.safeParse({ scenario, variants: ["right-to-left", "long-words"] }).success).toBe(true);
+    for (const word of ["high-contrast", "high contrast text", "Increase Contrast", "restored.highContrast"]) expect(tool.description, word).toContain(word);
+    expect(tool.input.safeParse({ scenario, variants: ["high-contrast"] }).success).toBe(true);
     expect(tool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, openWorldHint: false });
   });
 

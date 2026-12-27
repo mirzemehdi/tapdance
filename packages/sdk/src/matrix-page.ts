@@ -18,7 +18,7 @@ const GRID_STYLE = `
 `;
 
 const title = (v: MatrixVariant) =>
-  `${v.appearance === "dark" ? "Dark" : "Light"}, ${v.name.endsWith("-largest") ? "largest" : "default"} text size${v.orientation ? ", landscape" : ""}${v.animations ? ", animations off" : ""}${v.language ? `, ${v.language === "ar" ? "Arabic" : "German"}` : ""}`;
+  `${v.appearance === "dark" ? "Dark" : "Light"}, ${v.name.endsWith("-largest") ? "largest" : "default"} text size${v.orientation ? ", landscape" : ""}${v.animations ? ", animations off" : ""}${v.highContrast ? ", high contrast" : ""}${v.language ? `, ${v.language === "ar" ? "Arabic" : "German"}` : ""}`;
 
 /**
  * A variant's last screen for the page: scaled down and inlined, linked to the full-size file in the
@@ -84,7 +84,7 @@ ${flags || "<p>No text was flagged.</p>"}
 <p class="meta note">A note to look at, not a failure, read from the UI trees: a text whose height did not grow at the largest text size (it may be cut off, or it does not follow the text size), or that reaches outside its parent. It can be wrong for a text whose box keeps its height with room to spare: a minimum height, a row that fills its parent, a tab or toolbar label. A one-line text that ends in an ellipsis grows with the font and is not flagged.</p>
 </section>
 <section id="settings"><h2>Settings put back</h2>
-<p>${putBack("Text size", report.restored.textSize)} ${putBack("Appearance", report.restored.appearance)}${report.restored.orientation ? ` ${putBack("Orientation", report.restored.orientation)}` : ""}${report.restored.animations ? ` ${putBack("Animations", report.restored.animations)}` : ""}${report.restored.language ? ` ${report.device.platform === "ios" ? putBack("Language", report.restored.language) : `The app's own language ${report.restored.language.done ? "was cleared: the app follows the device's language again" : "could not be cleared"}.`}` : ""}</p>
+<p>${putBack("Text size", report.restored.textSize)} ${putBack("Appearance", report.restored.appearance)}${report.restored.orientation ? ` ${putBack("Orientation", report.restored.orientation)}` : ""}${report.restored.animations ? ` ${putBack("Animations", report.restored.animations)}` : ""}${report.restored.highContrast ? ` ${putBack("High contrast", report.restored.highContrast)}` : ""}${report.restored.language ? ` ${report.device.platform === "ios" ? putBack("Language", report.restored.language) : `The app's own language ${report.restored.language.done ? "was cleared: the app follows the device's language again" : "could not be cleared"}.`}` : ""}</p>
 </section>
 <footer>
 <p>Run by Tapdance from a scenario file, once per variant. A replay repeats the steps; it does not restore app data, accounts, network, location or time.</p>

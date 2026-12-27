@@ -80,6 +80,16 @@ file means the code exists, not that it has been tested on every platform.
   texts, Android 13 (API 33), the refusal below API 33, a scenario that does not install its app,
   the MCP tool with these variants, and a worker guard in front of the worker
   ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
+- Screen matrix: one more variant by name, `high-contrast`, light at the default text size with the
+  device's `high-contrast` setting `on`: high contrast text on Android, Increase Contrast on the iOS
+  simulator (`tapdance matrix --variants`, SDK `variants`, MCP `variants`). The setting is touched
+  only when the variant is named: it is read before the first change, set before each run's first
+  step (the other variants run with what the device had) and put back at the end. `matrix.json` has
+  `highContrast` on the variant and `restored.highContrast`. A device that has no such setting is
+  refused (`NOT_SUPPORTED`) before a setting is changed. The setting changes what the system and
+  the apps that honour it draw: an app that ignores it shows the same screen. The "may be clipped"
+  rule that compares two text sizes never takes this variant. Unit-tested with fake providers; not
+  run on a device ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
 - SDK: the `app-locale` device operation with no `locale` clears an app's own language on Android,
   so the app follows the device's language again. Through a worker guard that is one more exact
   command (`adb shell cmd locale set-app-locales <package>`). Unit-tested; the clear ran on an

@@ -639,7 +639,7 @@ name, each once, in your order:
 tapdance matrix examples/android-demo/signin.scenario.yaml --variants light-default,landscape,reduced-motion
 ```
 
-The names are the four above and four more. Each of the four is light at the default text size with
+The names are the four above and five more. Each of the five is light at the default text size with
 one more setting:
 
 | Variant | The one more setting | Devices |
@@ -648,6 +648,7 @@ one more setting:
 | `reduced-motion` | animations `off`: by the code, Android's three animation scales set to 0 | Android |
 | `right-to-left` | the app in Arabic (`ar`) | Android 13 or later, iOS |
 | `long-words` | the app in German (`de`) | Android 13 or later, iOS |
+| `high-contrast` | the device's `high-contrast` setting `on`: high contrast text on Android, Increase Contrast on the iOS simulator | Android, iOS |
 
 `landscape` and `reduced-motion` are unit-tested with a fake provider, and both ran on an Android
 emulator ([evidence](testing/evidence/2026-12-27-matrix-variants-android.md)). `landscape` also ran
@@ -661,7 +662,10 @@ or German texts, so no translated screen has been seen: on Android the app's tit
 mirrored under `right-to-left` (the app built with `android:supportsRtl="true"` for the run), and
 on iOS the three screens looked the same. Not run on a device: an app with Arabic or German texts,
 Android 13 (API 33), the refusal below API 33, a scenario that does not install its app, the MCP
-tool with these variants, and a worker guard in front of the worker.
+tool with these variants, and a worker guard in front of the worker. `high-contrast` is
+unit-tested with a fake provider only: the variant has not run on a device. The device setting it
+switches ran on an Android emulator and an iOS simulator
+([evidence](testing/evidence/2026-12-27-high-contrast-setting.md)).
 
 - A name that is no variant, a name given twice, and `reduced-motion` on iOS (the simulator has no
   switch for animations) are refused before a device is leased.
@@ -726,6 +730,22 @@ The two language codes are fixed.
   keeps its own language and direction, so the variant shows nothing new. On Android an app that
   supports right-to-left mirrors its layout even with no Arabic texts.
 
+**The high-contrast variant.** `high-contrast` runs with the device's `high-contrast` setting `on`,
+the one `tapdance device setting high-contrast` changes: high contrast text on Android, Increase
+Contrast on the iOS simulator.
+
+- The setting is touched only when `high-contrast` is among the variants. It is read before the
+  first change, set before each run's first step (`on` for this variant, what was read for the
+  others) and put back at the end (`restored.highContrast`; `off` is assumed when the device does
+  not answer). Through a worker guard the read is inspection and the change needs `allow.settings`.
+- A device that has no such setting (a simulator with no Increase Contrast) is refused
+  (`NOT_SUPPORTED`) in the first run, before a setting is changed: nothing is put back, and a
+  device the run leased is released. Any other refusal of the switch is an error as for every
+  setting: of the command in the first run, and it stops the matrix in a later one.
+- What the screens show depends on the app. The setting changes what the system and the apps that
+  honour it draw. An app that ignores it shows the same screen as `light-default`, and the matrix
+  does not compare the two.
+
 The device is leased once (or the one the session holds is used) and kept between the runs.
 Appearance and text size are set before each run's first step. Each run is a normal run folder
 inside the matrix folder (`<matrix>/light-default/` and so on, with its own `report.json` and
@@ -741,7 +761,7 @@ checkpoint for the matrix. The matrix folder is the one `--out` names, else
   and a link to its `proof.html`, the texts that may be clipped, and what the settings were put back
   to. The screenshots are inside the file and it loads nothing from a network.
 - `matrix.json`: the scenario's name, the device, `status`, `variants` (name, appearance, text size,
-  `orientation`, `animations` or `language` on the variant that sets one, the run's status and verdict, its
+  `orientation`, `animations`, `highContrast` or `language` on the variant that sets one, the run's status and verdict, its
   folder, the screenshot and the tree, a `note` when there is one), `flags`, `restored` and the paths
   of the three files.
 
@@ -765,7 +785,7 @@ is read from the full UI trees, by two rules:
 
 - a text whose rectangle is no higher at the largest text size than at the default one, in the same
   appearance. It needs both variants of that appearance among the ones that ran; `landscape`,
-  `reduced-motion`, `right-to-left` and `long-words` are never one of the two. The two are matched by their id, else by a label that only one text has on both
+  `reduced-motion`, `right-to-left`, `long-words` and `high-contrast` are never one of the two. The two are matched by their id, else by a label that only one text has on both
   screens. The reason reads "Its height did not grow at the largest text size: it may be cut off, or
   it does not follow the text size." The note covers both cases: a text with a fixed font size is
   flagged on purpose;
