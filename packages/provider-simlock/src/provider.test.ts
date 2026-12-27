@@ -109,6 +109,12 @@ describe("targets and elements", () => {
     expect(el).toEqual({ ref: "@e3", role: "search", label: "Search", editable: true, rect: { x: 16, y: 151, width: 361, height: 36 }, depth: 2 });
   });
 
+  it("keeps whether a text field hides its text, only where the snapshot says so", () => {
+    expect(toUiElement({ ref: "e4", type: "SecureTextField", kind: "text-field", label: "Password", password: true }).secure).toBe(true);
+    expect(toUiElement({ ref: "e5", type: "TextField", kind: "text-field", label: "Password", password: false }).secure).toBe(false);
+    expect(toUiElement({ ref: "e6", type: "TextField", kind: "text-field", label: "Password" })).not.toHaveProperty("secure");
+  });
+
   it("summarizes settle diffs with additions first and a cap", () => {
     const diff = [{ kind: "removed", text: "@e1 [cell] \"A\"" }, { kind: "added", text: "@e2 [text-field] \"Email\"" }];
     expect(summarizeDiff(diff)).toEqual(['+ @e2 [text-field] "Email"', '- @e1 [cell] "A"']);

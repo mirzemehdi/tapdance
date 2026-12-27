@@ -1,7 +1,8 @@
 import { copyFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { redactObject, toTapdanceError, type Platform } from "@tapdance/core";
+import { redactObject, toTapdanceError, type Platform, type UiElement } from "@tapdance/core";
 import type { AuditReport } from "./audit.js";
+import { buildDeclarations, logSecrets, maskSecrets, passwordFields, type ReadLog, type SecretFinding, type SecurityResult } from "./security.js";
 import type { Tapdance } from "./tapdance.js";
 
 /**
@@ -11,7 +12,7 @@ import type { Tapdance } from "./tapdance.js";
  * device already held before the first step is read then and left out: only what the run added counts.
  */
 
-export type CheckId = "crashes" | "fault_logs" | "accessibility" | "frames";
+export type CheckId = "crashes" | "fault_logs" | "accessibility" | "frames" | "log_secrets" | "password_fields" | "build_declarations";
 /** `unsure`: the check could not decide (no app named, a read that failed). `info`: reported, not judged. */
 export type CheckStatus = "pass" | "fail" | "unsure" | "info";
 
@@ -37,6 +38,8 @@ export interface CheckpointAudit {
   checkpoint: string;
   report: AuditReport;
   file: string;
+  /** The checkpoint's UI tree, for the password_fields check. */
+  elements?: UiElement[];
 }
 
 interface CrashReport {
@@ -91,7 +94,8 @@ async function keep(file: string | undefined, dir: string, name: string): Promis
   return { files: [await copyFile(file, kept).then(() => kept, () => file)] };
 }
 
-async function crashes(t: Tapdance, platform: Platform, appId: string, before: ChecksBefore, dir: string, waitMs = 0): Promise<Omit<CheckResult, "id">> {
+/** `read` gets the log lines that are the app's own and new in the run, with their place in the kept file (its first line names the source). */
+async function crashes(t: Tapdance, platform: Platform, appId: string, before: ChecksBefore, dir: string, read: ReadLog[], waitMs = 0): Promise<Omit<CheckResult, "id">> {
   if (!before.crashes) return { status: "unsure", summary: "The crashes on the device could not be read before the first step, so the run's own cannot be told apart" };
   if (platform === "ios") {
     const list = async () => (await crashReports(t, appId)).filter((r) => !before.crashes!.has(r.name));
@@ -115,7 +119,10 @@ async function crashes(t: Tapdance, platform: Platform, appId: string, before: C
   const fresh = now.lines.filter((l) => !before.crashes!.has(l));
   // The crash buffer holds every process: a crash is this app's when its lines name the package.
   if (!fresh.some((l) => l.includes(appId))) return { status: "pass", summary: `No crash of ${appId} during the run` };
-  return { status: "fail", summary: `${appId} crashed during the run`, details: fresh.slice(0, MAX_DETAILS), ...(await keep(now.file, dir, "checks-crashes.txt")) };
+  const kept = await keep(now.file, dir, "checks-crashes.txt");
+  const pids = crashedPids(fresh, appId);
+  read.push({ ...(kept.files ? { file: kept.files[0]! } : {}), lines: now.lines.flatMap((text, i) => (fresh.includes(text) && pids.includes(logcatPid(text) ?? "") ? [{ at: i + 2, text }] : [])) });
+  return { status: "fail", summary: `${appId} crashed during the run`, details: fresh.slice(0, MAX_DETAILS), ...kept };
 }
 
 /** The process ids in Android's crash lines of the app ("Process: <app>, PID: 4242"). */
@@ -123,7 +130,7 @@ const crashedPids = (lines: string[], appId: string) => lines.flatMap((l) => (l.
 /** The process id of a logcat line ("12-13 22:29:54.035  8637  8637 E Tag: text"). */
 const logcatPid = (line: string) => /^\d\d-\d\d [\d:.]+\s+(\d+)\s/.exec(line)?.[1];
 
-async function faultLogs(t: Tapdance, appId: string, before: ChecksBefore, dir: string, crashed: string[]): Promise<Omit<CheckResult, "id">> {
+async function faultLogs(t: Tapdance, appId: string, before: ChecksBefore, dir: string, crashed: string[], read: ReadLog[]): Promise<Omit<CheckResult, "id">> {
   if (!before.faults) {
     return { status: "unsure", summary: `The log of ${appId} was not read before the first step, so the run's own lines cannot be told apart; name the app in the scenario (app: { id: ${appId} })` };
   }
@@ -131,20 +138,24 @@ async function faultLogs(t: Tapdance, appId: string, before: ChecksBefore, dir: 
   const added = r.lines.filter((l) => !NOTE.test(l) && !before.faults!.has(l));
   const fresh = added.filter((l) => !SYSTEM_LINES.some((s) => s.test(l)));
   const leftOut = added.length > fresh.length ? ` (${plural(added.length - fresh.length, "line")} of the system's keyboard left out)` : "";
+  const numbered = (own: string[], files: { files?: string[] }): ReadLog => ({ ...(files.files ? { file: files.files[0]! } : {}), lines: r.lines.flatMap((text, i) => (own.includes(text) ? [{ at: i + 2, text }] : [])) });
   // Android filters by the running app's process; with the app gone the lines are every process's.
   if (/all processes/.test(r.source)) {
     // After a crash the crash lines name the app's process, so its lines can still be told apart.
     const pids = crashedPids(crashed, appId);
     const own = fresh.filter((l) => pids.includes(logcatPid(l) ?? ""));
     if (own.length === 0) return { status: "unsure", summary: `${appId} was not running after the last step, so its log lines could not be told apart` };
+    const kept = await keep(r.artifact?.path, dir, "checks-fault-logs.txt");
+    read.push(numbered(own, kept));
     return {
       status: "fail",
       summary: `${plural(own.length, "fault-level log line")} of ${appId} during the run (of the process that crashed)`,
       details: own.slice(0, MAX_DETAILS),
-      ...(await keep(r.artifact?.path, dir, "checks-fault-logs.txt")),
+      ...kept,
     };
   }
   const files = await keep(r.artifact?.path, dir, "checks-fault-logs.txt");
+  read.push(numbered(added, files));
   if (fresh.length === 0) return { status: "pass", summary: `No fault-level log line of ${appId} during the run${leftOut}`, ...files };
   return { status: "fail", summary: `${plural(fresh.length, "fault-level log line")} of ${appId} during the run${leftOut}`, details: fresh.slice(0, MAX_DETAILS), ...files };
 }
@@ -168,10 +179,15 @@ async function frames(t: Tapdance, platform: Platform, appId: string, dir: strin
   return { status: "info", summary: "Frame data of the app collected; reported, not judged (an emulator's numbers are not a phone's)", files: [file] };
 }
 
-/** Runs the four checks, in a fixed order. A check that cannot run is unsure, with the reason; it never throws. */
+/**
+ * Runs the four checks, in a fixed order, and after them the security checks, which read what the run
+ * already has (the log lines read here, the checkpoints' UI trees, `build`: the file the scenario
+ * installed) and report as `info`, so they are never part of the verdict. A check that cannot run is
+ * unsure, with the reason; it never throws.
+ */
 export async function runChecks(
   t: Tapdance,
-  input: { platform: Platform; appId?: string; before: ChecksBefore; audits: CheckpointAudit[]; dir: string; notInstalled?: boolean },
+  input: { platform: Platform; appId?: string; before: ChecksBefore; audits: CheckpointAudit[]; dir: string; notInstalled?: boolean; build?: string },
 ): Promise<CheckResult[]> {
   const { platform, appId, before, audits, dir } = input;
   const noApp = { status: "unsure" as const, summary: "The scenario names no app, so this cannot be matched to it; add app: { id } to the scenario" };
@@ -184,19 +200,39 @@ export async function runChecks(
       return { id, status: "unsure", summary: `The check could not run: ${toTapdanceError(error).message}`, durationMs: Date.now() - started };
     }
   };
-  let crashed = await run("crashes", () => (!appId ? noApp : input.notInstalled ? notRun : crashes(t, platform, appId, before, dir)));
-  const faults = await run("fault_logs", () => (!appId ? noApp : input.notInstalled ? notRun : faultLogs(t, appId, before, dir, crashed.status === "fail" ? (crashed.details ?? []) : [])));
+  const read: ReadLog[] = [];
+  let crashed = await run("crashes", () => (!appId ? noApp : input.notInstalled ? notRun : crashes(t, platform, appId, before, dir, read)));
+  const faults = await run("fault_logs", () => (!appId ? noApp : input.notInstalled ? notRun : faultLogs(t, appId, before, dir, crashed.status === "fail" ? (crashed.details ?? []) : [], read)));
   // An iOS simulator writes a crash report some seconds after the crash: fault lines with no report yet may be one.
   if (platform === "ios" && appId && crashed.status === "pass" && faults.status === "fail") {
     const first = crashed.durationMs ?? 0;
-    crashed = await run("crashes", () => crashes(t, platform, appId, before, dir, REPORT_WAIT_MS));
+    crashed = await run("crashes", () => crashes(t, platform, appId, before, dir, read, REPORT_WAIT_MS));
     // The time of the check is that of both reads.
     crashed.durationMs = first + (crashed.durationMs ?? 0);
   }
+  // A security check that cannot run says so and is still `info`: it must not change a verdict.
+  const report = async (id: CheckId, check: () => Promise<SecurityResult> | SecurityResult): Promise<CheckResult> => {
+    const started = Date.now();
+    const result = await Promise.resolve()
+      .then(check)
+      .catch((error): SecurityResult => ({ summary: `The check could not run: ${toTapdanceError(error).message}` }));
+    return { id, status: "info", ...result, durationMs: Date.now() - started };
+  };
+  let found: SecretFinding[] = [];
+  const secrets = await report("log_secrets", async () => {
+    const { found: values, ...result } = await logSecrets(read, appId, dir);
+    found = values;
+    return result;
+  });
+  // A line with a secret in it is also among the lines of the check that read it.
+  const hide = (c: CheckResult): CheckResult => (found.length && c.details ? { ...c, details: c.details.map((d) => maskSecrets(d, found)) } : c);
   return [
-    crashed,
-    faults,
+    hide(crashed),
+    hide(faults),
     await run("accessibility", () => accessibility(audits)),
     await run("frames", () => (appId ? frames(t, platform, appId, dir) : noApp)),
+    secrets,
+    await report("password_fields", () => passwordFields(audits.flatMap((a) => (a.elements ? [{ checkpoint: a.checkpoint, elements: a.elements }] : [])))),
+    await report("build_declarations", () => buildDeclarations(input.build)),
   ];
 }

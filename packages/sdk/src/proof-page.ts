@@ -222,6 +222,8 @@ export function renderProofMessage(report: ScenarioReport): string {
   const git = gitLine(report);
   const notPassed = report.verdict.criteria.filter((c) => c.status === "fail").concat(report.verdict.criteria.filter((c) => c.status === "unsure"));
   const shown = notPassed.slice(0, 3);
+  // The security checks that read the run and found something: they are not criteria, so they have a line of their own.
+  const security = report.checks.filter((c) => (c.id === "log_secrets" || c.id === "password_fields") && c.details?.length).map((c) => c.id);
   const lines = [
     WORD[report.verdict.status],
     plain(80, report.scenario),
@@ -229,6 +231,7 @@ export function renderProofMessage(report: ScenarioReport): string {
     `${n.failed} failed, ${n.unsure} unsure, ${n.passed} passed`,
     ...shown.map((c) => plain(130, `${c.status === "fail" ? "Failed" : "Not decided"}: ${criterionTitle(c)}`, `: ${c.reason}`)),
     ...(notPassed.length > shown.length ? [`and ${notPassed.length - shown.length} more failed or not decided`] : []),
+    ...(security.length ? [`Security, not judged: ${security.join(", ")}`] : []),
     ...(git ? [plain(60, git)] : []),
   ];
   return `${lines.join("\n")}\n`;

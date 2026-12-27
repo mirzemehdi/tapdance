@@ -463,7 +463,7 @@ describe("scenario files (FakeProvider)", () => {
     const md = await readFile(report.summaryPath, "utf8");
     expect(md).toContain("# Crash: FAIL");
     expect(md).toMatch(/## Checks[\s\S]*\| crashes \| FAIL \|/);
-    expect(JSON.parse(readFileSync(report.reportPath, "utf8"))).toMatchObject({ status: "fail", checks: [{ id: "crashes", status: "fail" }, { id: "fault_logs" }, { id: "accessibility" }, { id: "frames" }] });
+    expect(JSON.parse(readFileSync(report.reportPath, "utf8"))).toMatchObject({ status: "fail", checks: [{ id: "crashes", status: "fail" }, { id: "fault_logs" }, { id: "accessibility" }, { id: "frames" }, { id: "log_secrets" }, { id: "password_fields" }, { id: "build_declarations" }] });
 
     // The crash of another app is not this app's.
     provider.afterTap = () => provider.crashLines.push("12-12 10:05:00.000  5000  5000 E AndroidRuntime: Process: com.other.app, PID: 5000");
@@ -481,7 +481,7 @@ describe("scenario files (FakeProvider)", () => {
     const scenario = validateScenario({ name: "Clean", app: { id: "dev.tapdance.demo" }, steps: [{ tap: { text: "Sign in" } }, { checkpoint: { name: "home" } }] });
     const clean = await runScenario(t, scenario);
     expect(clean.status).toBe("pass");
-    expect(clean.checks.map((c) => [c.id, c.status])).toEqual([["crashes", "pass"], ["fault_logs", "pass"], ["accessibility", "pass"], ["frames", "info"]]);
+    expect(clean.checks.slice(0, 4).map((c) => [c.id, c.status])).toEqual([["crashes", "pass"], ["fault_logs", "pass"], ["accessibility", "pass"], ["frames", "info"]]);
     const frames = clean.checks.find((c) => c.id === "frames")!;
     expect(JSON.parse(readFileSync(frames.files![0]!, "utf8"))).toEqual({ frames: { janky: 3, total: 120 } });
 
@@ -517,7 +517,7 @@ describe("scenario files (FakeProvider)", () => {
     expect(first.leased).toBe(true);
     expect(first.leaseMs).toBeGreaterThanOrEqual(35);
     expect(first.leaseMs).toBeLessThanOrEqual(first.durationMs);
-    expect(first.checks.map((c) => typeof c.durationMs)).toEqual(["number", "number", "number", "number"]);
+    expect(first.checks.slice(0, 4).map((c) => typeof c.durationMs)).toEqual(["number", "number", "number", "number"]);
     expect(first.checks.find((c) => c.id === "fault_logs")!.durationMs).toBeGreaterThanOrEqual(35);
     const saved = JSON.parse(readFileSync(first.reportPath, "utf8")) as { leaseMs: number; checks: Array<{ durationMs: number }> };
     expect(saved.leaseMs).toBe(first.leaseMs);
@@ -533,7 +533,7 @@ describe("scenario files (FakeProvider)", () => {
     await t.lease({ platform: "android" });
     const report = await runScenario(t, validateScenario({ name: "Bare", steps: [{ press_key: { key: "home" } }] }));
     expect(report.status).toBe("pass");
-    expect(report.checks.map((c) => [c.id, c.status])).toEqual([["crashes", "unsure"], ["fault_logs", "unsure"], ["accessibility", "unsure"], ["frames", "unsure"]]);
+    expect(report.checks.slice(0, 4).map((c) => [c.id, c.status])).toEqual([["crashes", "unsure"], ["fault_logs", "unsure"], ["accessibility", "unsure"], ["frames", "unsure"]]);
     expect(report.checks[0]!.summary).toMatch(/names no app/);
     expect(report.checks[2]!.summary).toMatch(/No checkpoint/);
   });
@@ -1103,6 +1103,9 @@ describe("scenario files (FakeProvider)", () => {
       const text = renderProofMessage(many);
       const lines = text.trimEnd().split("\n");
       expect(text.length).toBeLessThan(700);
+      // With the line of the security checks that found something, too.
+      const found = (id: "log_secrets" | "password_fields") => ({ id, status: "info" as const, summary: "found", details: ["one"] });
+      expect(renderProofMessage({ ...many, checks: [...many.checks, found("log_secrets"), found("password_fields")] }).length).toBeLessThan(700);
       expect(lines[0]).toBe("FAIL");
       expect(text).not.toMatch(/[#*`|~]|\]\(/);
       expect(text).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);

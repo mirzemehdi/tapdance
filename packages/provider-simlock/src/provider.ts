@@ -2100,6 +2100,8 @@ export function toUiElement(node: Record<string, unknown>): UiElement {
   if (placeholder && placeholder !== value) el.placeholder = placeholder;
   if (node["enabled"] === false) el.enabled = false;
   if (node["editable"] === true) el.editable = true;
+  // agent-device's `password`: Android's own flag of the field, and on iOS whether the element is a SecureTextField.
+  if (typeof node["password"] === "boolean") el.secure = node["password"];
   const rn = (node["iosValueSemantics"] ?? {}) as { checked?: unknown; expanded?: unknown };
   const checked = typeof node["checked"] === "boolean" ? node["checked"] : rn.checked;
   const states = [
