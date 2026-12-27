@@ -107,6 +107,12 @@ describe("scenario files (FakeProvider)", () => {
     expect(s.steps[0]).toEqual({ action: "press_key", args: { key: "back" }, continue_on_failure: true });
   });
 
+  it("takes a ref with its snapshot suffix written as ~s or as -s", () => {
+    const steps = [{ tap: { ref: "@e4~s9" } }, { tap: { ref: "@e4-s9" } }, { type_text: { text: "a", into_ref: "e4-s9" } }];
+    expect(validateScenario({ name: "x", steps }).steps.map((s) => s.args)).toEqual(steps.map((s) => Object.values(s)[0]));
+    expect(() => validateScenario({ name: "x", steps: [{ tap: { ref: "@e4-9" } }] })).toThrow(/a ref such as @e7/);
+  });
+
   it("rejects unknown step types, unknown arguments and ambiguous targets", () => {
     const bad = (steps: unknown[]) => {
       try {

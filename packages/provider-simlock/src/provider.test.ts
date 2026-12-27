@@ -381,6 +381,15 @@ describe("Simlock HTTP client", () => {
     await expect(http.workers("t")).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
+  it("reads a JSON answer on the file route as an endpoint that carries no files (mocked transport)", async () => {
+    const http = new SimlockHttp("http://x", "t", fake({
+      "/v1/leases/l1/files": () => new Response(JSON.stringify({ files: [] }), { status: 200, headers: { "content-type": "application/json" } }),
+      "/v1/leases/l2/files": () => new Response("abc", { status: 200, headers: { "content-type": "application/octet-stream" } }),
+    }));
+    await expect(http.getFile("l1", { app: "x" })).rejects.toMatchObject({ code: "NOT_SUPPORTED", message: "This endpoint cannot carry files to an iOS simulator" });
+    expect((await http.getFile("l2", { app: "x" })).toString()).toBe("abc");
+  });
+
   it("gives an offline worker and a refused pass-through actionable hints", async () => {
     const http = new SimlockHttp("http://x", "t", fake({
       "/v1/leases/l1": () => new Response(JSON.stringify({ error: { code: "WORKER_UNREACHABLE", message: "worker offline" } }), { status: 503 }),
@@ -1326,6 +1335,7 @@ describe("leases on a slow or just-started host (#79, #92, #94, #101, #102; MOCK
     expect(describeWaiting({ stage: "queued", queuePosition: 2, reason: "full" })).toBe("Queued for a device (position 2, every slot is busy)");
     expect(describeWaiting(undefined)).toBeUndefined();
     expect(describeWaiting({ stage: "reclaiming" })).toMatch(/released device of this kind to be removed, then a fresh copy starts/);
+    expect(describeWaiting({ stage: "installing" })).toBe("Installing a missing runtime on a worker for this lease");
   });
 
   it("says a released device is replaced by a fresh copy instead of warning about minutes (#117, Simlock 0.6; fake status)", async () => {
@@ -1539,8 +1549,9 @@ describe("leases on a slow or just-started host (#79, #92, #94, #101, #102; MOCK
     expect(await p.tap(androidHandle, { kind: "ref", ref: "e3" })).toMatchObject({ ok: true, message: "Tapped @e3", warning: said });
     expect((await p.tap(androidHandle, { kind: "ref", ref: "@e3" })).warning).toBe(said);
     expect((await p.tap(androidHandle, { kind: "ref", ref: "e3~s4" })).warning).toBeUndefined();
+    expect((await p.tap(androidHandle, { kind: "ref", ref: "e3-s4" })).warning).toBeUndefined();
     expect((await p.tap(androidHandle, { kind: "text", text: "Next" })).warning).toBeUndefined();
-    expect(pressed.map((c) => c["ref"])).toEqual(["@e3", "@e3", "@e3~s4", undefined]);
+    expect(pressed.map((c) => c["ref"])).toEqual(["@e3", "@e3", "@e3~s4", "@e3-s4", undefined]);
   });
 });
 

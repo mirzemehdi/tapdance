@@ -1079,7 +1079,7 @@ export class Tapdance {
     // before the tap would make the ref stale. For such a ref the first read comes right after the tap,
     // and the tap's own change list says what the tap itself did. Only a settled, uninjected tap has that
     // list; every other tap is read before, as the only way to see a tap that navigates at once.
-    const byRef = target.kind === "ref" && target.ref.includes("~s") && !options.inject && options.settle !== false;
+    const byRef = target.kind === "ref" && /[~-]s/.test(target.ref) && !options.inject && options.settle !== false;
     const beforeElements = byRef ? [] : (await this.inspect({ interactiveOnly: false })).elements;
     const result = await this.onDevice((handle, provider) => provider.tap(handle, target, tapOptions));
     const before = fingerprintOf(byRef ? (await this.inspect({ interactiveOnly: false })).elements : beforeElements);

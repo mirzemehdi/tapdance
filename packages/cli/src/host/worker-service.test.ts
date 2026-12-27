@@ -91,6 +91,13 @@ describe("worker login service after an update (#110; MOCKED service files)", ()
     expect(describeSimlockPath("/opt/simlock/dist/daemon/main.js")).toBe("/opt/simlock/dist/daemon/main.js");
   });
 
+  it("reads a plist that starts Node through /usr/bin/env as Node and the daemon main", async () => {
+    const throughEnv = (main: string) => plist(main).replace("<array>", "<array>\n    <string>/usr/bin/env</string>");
+    expect(installedServicePaths(throughEnv(NEW), "launchd")).toEqual({ node: NODE, main: NEW });
+    expect((await checkWorkerService(mac, fakeFs({ [PLIST]: throughEnv(NEW) }))).state).toBe("current");
+    expect((await checkWorkerService(mac, fakeFs({ [PLIST]: throughEnv(OLD) }))).state).toBe("stale");
+  });
+
   it("calls a unit pointing at the old patch folder stale, and the new one current", async () => {
     const stale = await checkWorkerService(linux, fakeFs({ [UNIT]: unit(OLD) }));
     expect(stale).toMatchObject({ state: "stale", path: UNIT, manager: "systemd", installed: { node: NODE, main: OLD } });

@@ -52,6 +52,8 @@ export function installedServicePaths(text: string, manager: ServiceManagerKind)
   } else {
     const args = /<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/.exec(text)?.[1] ?? "";
     parts = [...args.matchAll(/<string>([\s\S]*?)<\/string>/g)].map((m) => unescapeXml(m[1]!));
+    // A plist may start Node through /usr/bin/env: Node and the daemon main follow it.
+    if (parts[0] === "/usr/bin/env") parts.shift();
   }
   return { ...(parts[0] ? { node: parts[0] } : {}), ...(parts[1] ? { main: parts[1] } : {}) };
 }

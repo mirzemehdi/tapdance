@@ -88,7 +88,7 @@ export function createSessionRecorder(tapdance: Tapdance): SessionRecorder {
       known = new Set(elements.map((e) => bare(e.ref)));
     } else {
       // A ref in another reply (its changes) belongs to the screen after that call, whatever it named before.
-      for (const match of reply.matchAll(/@(e\d+(?:~s\d+)?)/g)) known.delete(match[1]!);
+      for (const match of reply.matchAll(/@(e\d+(?:[~-]s\d+)?)/g)) known.delete(match[1]!);
     }
     let built: ReturnType<typeof scenarioFromToolCalls>;
     try {
