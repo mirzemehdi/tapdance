@@ -23,11 +23,17 @@ file means the code exists, not that it has been tested on every platform.
   With no `--variants` the matrix runs its four variants as before. `matrix.png` and `matrix.html`
   hold any number of variants, two to a row. The "may be clipped" rule that compares two text sizes
   now pairs the two variants of an appearance by their text size and never takes `landscape` or
-  `reduced-motion`. Unit-tested with fake providers. On an Android emulator the two new variants
-  passed once with the app in front, `landscape` with the note that the app did not turn, and on
-  an iOS simulator `landscape` passed once
-  ([evidence](docs/testing/evidence/2026-12-27-simlock-0.12-agent-device-0.22.md);
-  [a screen matrix](docs/scenarios.md#a-screen-matrix)).
+  `reduced-motion`. `landscape` is set after each `launch_app` step that passed, because Android
+  takes a turn back once the Home Screen has been in front, and on Android an app locked to portrait
+  gets the note with the status its run had. agent-device 0.22.15's own refusal of a turn ("did not
+  take effect") is read as the earlier ones: the Home Screen in front is no error, and an app that
+  keeps its orientation is told apart. Unit-tested with fake providers. Both new variants ran
+  on an Android emulator ([evidence](docs/testing/evidence/2026-12-27-matrix-variants-android.md)). On an iOS simulator
+  `landscape` passed once with the turn set before the first step
+  ([evidence](docs/testing/evidence/2026-12-27-simlock-0.12-agent-device-0.22.md)) and has not run since
+  ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
+- SDK: `runScenario` option `afterStep`, called after each step that passed, with the step; what it
+  throws fails that step.
 
 ### Changed
 

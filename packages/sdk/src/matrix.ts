@@ -227,6 +227,12 @@ async function readExtra(tapdance: Tapdance, name: Extra): Promise<string | unde
 
 const setSetting = (tapdance: Tapdance, name: "appearance" | "text-size" | Extra, value: string) => tapdance.device({ kind: "setting", change: { name, value } });
 
+/** Turns to landscape. An app that keeps its own orientation refuses the turn: the run goes on, and the variant's note says its last screen is portrait. */
+const turnToLandscape = (tapdance: Tapdance) =>
+  setSetting(tapdance, "orientation", "landscape").catch((e: unknown) => {
+    if (!(e instanceof TapdanceError) || e.details?.["reason"] !== "app-keeps-orientation") throw e;
+  });
+
 /** The last screen of a variant's run, taken while the device is still held: the screenshot and the full UI tree. Each part is best effort. */
 async function captureLast(tapdance: Tapdance, dir: string, name: string): Promise<{ screenshot?: string; tree?: string; screen?: ScreenInspection }> {
   const last: { screenshot?: string; tree?: string; screen?: ScreenInspection } = {};
@@ -254,7 +260,8 @@ async function captureLast(tapdance: Tapdance, dir: string, name: string): Promi
  * per variant, `matrix.png`, `matrix.html` and `matrix.json`. `variants` names the variants; a name
  * that is none, a name given twice, an empty list, and `reduced-motion` on iOS are refused before a
  * device is leased. Appearance and text size are set before each run's first step and put back at
- * the end, also when a run throws; so are orientation and animations when a variant changes them,
+ * the end, also when a run throws; so are orientation and animations when a variant changes them
+ * (landscape after each `launch_app` step that passed, when the scenario has one),
  * and the other variants then run with what the device had before the first change. Then a device
  * the first run leased is released unless `keepLease`. A failed variant is a result. The first run throwing before
  * its first step (no device, a setting the device refuses) throws here too, after the settings are
@@ -270,6 +277,9 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
   }
   const variantsToRun = chosen as VariantSettings[];
   const extras = (Object.keys(EXTRA) as Extra[]).filter((name) => variantsToRun.some((v) => v[name]));
+  // Android drops a landscape lock when the Home Screen shows, as it does while an app is installed or started again:
+  // a scenario that starts its app is turned to landscape after each launch_app, another one before its first step.
+  const launches = scenario.steps.some((step) => step.action === "launch_app");
   if (extras.includes("animations") && ((await tapdance.current())?.handle.platform ?? scenario.device?.platform) === "ios") {
     throw new TapdanceError("NOT_SUPPORTED", "The variant reduced-motion needs an Android emulator: the iOS simulator has no switch for animations", { hint: "Leave reduced-motion out of the variants on iOS." });
   }
@@ -320,7 +330,15 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
             }
             await setSetting(tapdance, "appearance", v.appearance);
             await setSetting(tapdance, "text-size", v.textSize);
-            for (const name of extras) await setSetting(tapdance, name, v[name] ?? state.before[name] ?? EXTRA[name]);
+            for (const name of extras) {
+              const value = v[name] ?? state.before[name] ?? EXTRA[name];
+              if (name === "orientation" && value === "landscape") {
+                if (!launches) await turnToLandscape(tapdance);
+              } else await setSetting(tapdance, name, value);
+            }
+          },
+          afterStep: async (step) => {
+            if (step.action === "launch_app" && extras.includes("orientation") && (v.orientation ?? state.before?.orientation ?? EXTRA.orientation) === "landscape") await turnToLandscape(tapdance);
           },
         });
       } catch (e) {

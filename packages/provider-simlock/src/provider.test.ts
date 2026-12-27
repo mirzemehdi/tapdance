@@ -1202,7 +1202,15 @@ describe("iOS gaps (#48-#50)", () => {
     const focused = (pkg: string) => (async () => ({ exitCode: 0, stdout: `  mCurrentFocus=Window{abc u0 ${pkg}/${pkg}.Main}\n`, stderr: "" })) as never;
     const home = await runDeviceOperation({ client: portraitScreen as never, scope: {}, exec: focused("com.google.android.apps.nexuslauncher"), local: true }, handle, { kind: "setting", change: { name: "orientation", value: "landscape" } });
     expect(home.message).toMatch(/Home Screen \(com.google.android.apps.nexuslauncher\) does not rotate/);
-    await expect(runDeviceOperation({ client: portraitScreen as never, scope: {}, exec: focused("com.example.portraitonly"), local: true }, handle, { kind: "setting", change: { name: "orientation", value: "landscape" } })).rejects.toThrow(/com.example.portraitonly stays portrait/);
+    await expect(runDeviceOperation({ client: portraitScreen as never, scope: {}, exec: focused("com.example.portraitonly"), local: true }, handle, { kind: "setting", change: { name: "orientation", value: "landscape" } })).rejects.toMatchObject({ message: expect.stringMatching(/com.example.portraitonly stays portrait/), details: { reason: "app-keeps-orientation" } });
+    // agent-device 0.22.15 waits for the turn itself and says so in other words: one try, then the same two answers.
+    let tries = 0;
+    const unturned = { command: { orientation: async () => { tries += 1; throw { code: "COMMAND_FAILED", message: "orientation landscape-left did not take effect: the display still reports rotation 0 after 15000ms" }; } }, capture: { snapshot: async () => ({ viewport: { width: 1080, height: 2400 } }) } };
+    const homeNow = await runDeviceOperation({ client: unturned as never, scope: {}, exec: focused("com.google.android.apps.nexuslauncher"), local: true }, handle, { kind: "setting", change: { name: "orientation", value: "landscape" } });
+    expect(homeNow.message).toMatch(/Home Screen \(com.google.android.apps.nexuslauncher\) does not rotate/);
+    tries = 0;
+    await expect(runDeviceOperation({ client: unturned as never, scope: {}, exec: focused("com.example.portraitonly"), local: true }, handle, { kind: "setting", change: { name: "orientation", value: "landscape" } })).rejects.toMatchObject({ code: "DEVICE_ERROR", message: expect.stringMatching(/com.example.portraitonly stays portrait/), details: { reason: "app-keeps-orientation" } });
+    expect(tries).toBe(1);
   }, 40_000);
   it("filters iOS logs by the app's executable, without case (#59)", () => {
     const plist = `{\n    "com.measify.pianolune" =     {\n        ApplicationType = User;\n        CFBundleDisplayName = Pianolune;\n        CFBundleExecutable = Pianolune;\n    };\n}`;
