@@ -1,7 +1,7 @@
 // Pure functions on text: no device, no provider, no network. The reports are written here by hand, in the shape `tapdance run` writes.
 import { describe, expect, it } from "vitest";
 import { TapdanceError } from "@tapdance/core";
-import { parseProofReport, PROOF_COMMENT_MARKER, PROOF_MEDIA_MARKER, renderProofComment, renderProofMedia } from "./proof-comment.js";
+import { parseProofMatrix, parseProofReport, PROOF_COMMENT_MARKER, PROOF_MEDIA_MARKER, renderProofComment, renderProofMedia } from "./proof-comment.js";
 
 type Json = Record<string, unknown>;
 
@@ -39,6 +39,37 @@ const failed = (reason: string, extra: Json = {}): Json =>
   });
 
 const parse = (r: Json) => parseProofReport(JSON.stringify(r), "runs/x/report.json");
+
+/** A report whose run ended at step 2 with this error code: step 3 was skipped. */
+const endedAt = (code: string): Json =>
+  report({
+    scenario: `ended ${code}`,
+    steps: [
+      { index: 1, name: "launch_app", status: "pass", durationMs: 900 },
+      { index: 2, name: "tap Pay", status: "fail", durationMs: 400, error: { code, message: "It did not work" } },
+      { index: 3, name: "checkpoint paid", status: "skipped", durationMs: 0 },
+    ],
+    verdict: { status: "fail", criteria: [{ kind: "step", name: "2 tap Pay", status: "fail", reason: "It did not work" }] },
+  });
+
+/** A matrix.json as a screen matrix writes it; `over` replaces top-level fields. */
+function matrix(over: Json = {}): Json {
+  return {
+    scenario: "home",
+    status: "pass",
+    durationMs: 40000,
+    device: { platform: "ios", model: "iPhone 16", osVersion: "18.2", leaseId: "l1", location: "local" },
+    variants: [
+      { name: "light-default", appearance: "light", textSize: "large", status: "pass", verdictStatus: "pass", runDir: "/runs/home-matrix/light-default" },
+      { name: "dark-default", appearance: "dark", textSize: "large", status: "pass", verdictStatus: "pass", runDir: "/runs/home-matrix/dark-default" },
+    ],
+    flags: [],
+    matrixDir: "/runs/home-matrix",
+    ...over,
+  };
+}
+
+const parseMatrix = (m: Json) => parseProofMatrix(JSON.stringify(m), "runs/m/matrix.json");
 
 function usageError(fn: () => unknown): TapdanceError {
   try {
@@ -183,6 +214,84 @@ describe("renderProofComment", () => {
     expect(none.body).not.toContain("| Scenario |");
   });
 
+  it("says in the table how each run ended, from what its report holds", () => {
+    const c = renderProofComment([parse(report()), parse(endedAt("ASSERTION_FAILED")), parse(endedAt("TIMEOUT")), parse(endedAt("LEASE_LOST"))], { noResult: ["05"] });
+    expect(c.body).toContain("| Scenario | Verdict | Device | Time | How it ended |\n| --- | --- | --- | --- | --- |");
+    expect(c.body).toContain("| `login` | PASS | `Pixel 8 (Android API 34)` | 12.3 s | finished |");
+    expect(c.body).toContain("| `ended ASSERTION_FAILED` | FAIL | `Pixel 8 (Android API 34)` | 12.3 s | stopped at step 2 |");
+    expect(c.body).toContain("| `ended TIMEOUT` | FAIL | `Pixel 8 (Android API 34)` | 12.3 s | timed out at step 2 |");
+    expect(c.body).toContain("| `ended LEASE_LOST` | FAIL | `Pixel 8 (Android API 34)` | 12.3 s | no device at step 2 |");
+    expect(c.body).toContain("| `05` | NO RESULT | | | no report |");
+    // A failed step that the run went on after is no early end; a report of an earlier version names no error code.
+    const steps = [
+      { index: 1, name: "tap Pay", status: "fail", durationMs: 400, error: { code: "TIMEOUT", message: "Late" } },
+      { index: 2, name: "checkpoint paid", status: "pass", durationMs: 100 },
+    ];
+    const old = [
+      { index: 1, name: "tap Pay", status: "fail", durationMs: 400 },
+      { index: 2, name: "checkpoint paid", status: "skipped", durationMs: 0 },
+    ];
+    const more = renderProofComment([parse(report({ scenario: "went on", steps })), parse(report({ scenario: "old", steps: old }))]);
+    expect(more.body).toContain("| `went on` | PASS | `Pixel 8 (Android API 34)` | 12.3 s | finished |");
+    expect(more.body).toContain("| `old` | PASS | `Pixel 8 (Android API 34)` | 12.3 s | stopped at step 1 |");
+  });
+
+  it("reads how a run ended from a report of any shape: a device lost at the last step, a first step skipped, no steps, an error with no code", () => {
+    const fail = (error: unknown) => [
+      { index: 1, name: "tap Pay", status: "fail", durationMs: 400, error },
+      { index: 2, name: "checkpoint paid", status: "skipped", durationMs: 0 },
+    ];
+    const lostLast = [
+      { index: 1, name: "launch_app", status: "pass", durationMs: 900 },
+      { index: 2, name: "tap Pay", status: "fail", durationMs: 400, error: { code: "LEASE_LOST", message: "The device is gone" } },
+    ];
+    const c = renderProofComment([
+      // No step was skipped, and the run still ended without a device.
+      parse(report({ scenario: "lost last", steps: lostLast })),
+      parse(report({ scenario: "first skipped", steps: [{ index: 1, name: "launch_app", status: "skipped", durationMs: 0 }] })),
+      parse(report({ scenario: "no steps", steps: [] })),
+      // Not what Tapdance writes, and taken before this column was there: such a report is still read.
+      parse(report({ scenario: "no code", steps: fail({ message: "It did not work" }) })),
+      parse(report({ scenario: "text error", steps: fail("boom") })),
+    ]);
+    const ended = (name: string) => c.body.split("\n").find((l) => l.startsWith(`| \`${name}\` |`))!.split(" | ").at(-1);
+    expect(["lost last", "first skipped", "no steps", "no code", "text error"].map(ended)).toEqual(["no device at step 2 |", "stopped |", "finished |", "stopped at step 1 |", "stopped at step 1 |"]);
+  });
+
+  it("keeps a screen matrix's row, with how it ended, in a comment cut down to its table", () => {
+    const steps = Array.from({ length: 400 }, (_, i) => ({ index: i + 1, name: `tap ${"x".repeat(200)}`, action: "tap", status: "pass", durationMs: 10 }));
+    const stopped = parseMatrix(matrix({ scenario: "cart", status: "fail", error: { code: "TIMEOUT", message: "Late", variant: "dark-default" }, variants: [{ name: "light-default", verdictStatus: "pass" }] }));
+    const c = renderProofComment([...Array.from({ length: 400 }, (_, i) => parse(report({ scenario: `scenario ${i} ${"n".repeat(250)}`, steps }))), stopped]);
+    expect(c.cut).toBe(true);
+    expect(c.body.length).toBeLessThanOrEqual(60000);
+    // The failed matrix leads the table; its section, like every run's, is gone.
+    expect(c.body.split("\n")[7]).toBe("| `cart` | FAIL | `iPhone 16 (iOS 18.2)` | 40.0 s | timed out at variant `dark-default` |");
+    expect(c.body).not.toContain("| Variant | Verdict |");
+  });
+
+  it("takes a screen matrix as one run: a row, its variants, and where it stopped", () => {
+    const one = renderProofComment([parseMatrix(matrix())]);
+    expect([one.verdict, one.scenarios]).toEqual(["pass", 1]);
+    expect(one.body).toContain("### `home`: PASS");
+    expect(one.body).toContain("`iPhone 16 (iOS 18.2)` · 40.0 s · screen matrix, 2 variants: 0 failed · 0 unsure · 2 passed");
+    expect(one.body).toContain("| Variant | Verdict |\n| --- | --- |\n| `light-default` | PASS |\n| `dark-default` | PASS |");
+    const stopped = matrix({
+      scenario: "cart",
+      status: "fail",
+      error: { code: "LEASE_LOST", message: "The device was lost @someone", variant: "dark | default" },
+      variants: [{ name: "light-default", verdictStatus: "unsure" }],
+    });
+    const c = renderProofComment([parse(report()), parseMatrix(matrix()), parseMatrix(stopped)]);
+    expect(c.verdict).toBe("fail");
+    expect(c.body).toContain("3 scenarios: 1 failed · 0 unsure · 2 passed");
+    expect(c.body).toContain("| `home` | PASS | `iPhone 16 (iOS 18.2)` | 40.0 s | finished |");
+    // The variant's name is text from the file: code, with its pipe escaped.
+    expect(c.body).toContain("| `cart` | FAIL | `iPhone 16 (iOS 18.2)` | 40.0 s | no device at variant `dark \\| default` |");
+    expect(c.body).toContain("**Stopped at variant `dark | default`**: `LEASE_LOST` `The device was lost @someone`");
+    // A matrix that is unsure makes the comment unsure, as a run does.
+    expect(renderProofComment([parse(report()), parseMatrix(matrix({ status: "unsure" }))]).verdict).toBe("unsure");
+  });
+
   it("refuses a URL that is not https, a commit that is not a hash, and no run at all", () => {
     const r = [parse(report())];
     expect(usageError(() => renderProofComment(r, { filesUrl: "javascript:alert(1)" })).message).toContain("--files-url");
@@ -209,6 +318,20 @@ describe("parseProofReport", () => {
 
   it("reads a report with fields this version does not know", () => {
     expect(parse(report({ somethingNew: { a: 1 } })).scenario).toBe("login");
+  });
+});
+
+describe("parseProofMatrix", () => {
+  it("reads a matrix.json, and refuses what is not one with the file and the field", () => {
+    expect(parseMatrix(matrix()).variants.map((v) => v.name)).toEqual(["light-default", "dark-default"]);
+    expect(usageError(() => parseProofMatrix("{ not json", "runs/m/matrix.json")).message).toContain("runs/m/matrix.json");
+    const word = usageError(() => parseMatrix(matrix({ status: "approved" })));
+    expect(word.message).toContain("runs/m/matrix.json");
+    expect(word.message).toContain("status");
+    expect(word.hint).toContain("tapdance matrix");
+    expect(usageError(() => parseMatrix(matrix({ variants: [{ name: "light-default", verdictStatus: "green" }] }))).message).toContain("variants.0.verdictStatus");
+    // A run's report is not a matrix.
+    expect(usageError(() => parseMatrix(report())).message).toContain("variants");
   });
 });
 

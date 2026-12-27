@@ -133,6 +133,11 @@ result):
   with every text from a report kept inactive; the action files, the two workflows and the guide
   read as text and as YAML, with the command action's script run against a fake `gh`; and
   `proof-message.txt` from a `FakeProvider` run. Nothing in these tests runs on GitHub.
+- **One result for several runs** (`sdk/src/proof-summary.test.ts`, `sdk/src/proof-comment.test.ts`,
+  `cli/src/cli.test.ts`): from reports the tests write, in the shape of a run's `report.json` and
+  a screen matrix's `matrix.json`: runs with mixed verdicts, a matrix folder, a folder with no
+  report, the order of the rows, the one verdict, how a run ended, and the page, the JSON file and
+  the message. No device in these tests.
 - **Worker guard** (`guard.test.ts`): physical devices refused by default, concurrent allocates against
   the session limit, status filtered per client, an allocate answered with an error leaves no
   ownership, and the guard's exec allowlist accepts exactly what the provider sends.
