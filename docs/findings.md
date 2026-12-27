@@ -134,7 +134,9 @@ A finding's title is the check's summary, or "The check `<name>` failed" for a c
 none; its detail is the check's lines, left out when there are none. When the file cannot be
 written, the run still writes its proof page and its message, without findings.
 
-A check that passed, is unsure or is only reported (`frames`) gives no finding, and neither does a
+A check that passed, is unsure or is only reported gives no finding: `frames`, and the three
+security checks (`log_secrets`, `password_fields`, `build_declarations`), which report as `info`
+and write no finding into `findings.json` whatever they find. Neither does a
 failed step or a checkpoint that differs from a baseline: those are in the verdict. A run with no
 such finding writes no `findings.json`, and its `proof.html` and `proof-message.txt` are what they
 are without findings. A run written into a folder that holds an earlier run's `findings.json`

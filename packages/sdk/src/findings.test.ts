@@ -147,7 +147,7 @@ describe("the findings of a run (MOCKED: FakeProvider)", () => {
     provider.crashOnTap = true;
     const report = await runScenario(t, twoCheckpoints);
     // What the checks decided, as before.
-    expect(report.checks.map((c) => [c.id, c.status])).toEqual([["crashes", "fail"], ["fault_logs", "pass"], ["accessibility", "fail"], ["frames", "info"]]);
+    expect(report.checks.map((c) => [c.id, c.status])).toEqual([["crashes", "fail"], ["fault_logs", "pass"], ["accessibility", "fail"], ["frames", "info"], ["log_secrets", "info"], ["password_fields", "info"], ["build_declarations", "info"]]);
     expect(report.verdict.status).toBe("fail");
     expect(report.verdict.criteria.map((c) => c.kind)).not.toContain("finding");
 
@@ -231,6 +231,18 @@ describe("the findings of a run (MOCKED: FakeProvider)", () => {
     expect(passed.verdict.status).toBe("pass");
     expect(existsSync(passed.proofPath)).toBe(true);
     expect(readFileSync(passed.proofMessagePath, "utf8")).toMatch(/^PASS\n/);
+  });
+
+  it("a security check that reports something writes no finding: it is info, not a failed check, and the file takes no finding in its name", async () => {
+    const { t, provider } = await setup();
+    provider.screen = screen([{ ref: "@e1", role: "text-field", label: "Password", secure: false }, { ref: "@e2", role: "button", label: "Sign in" }]);
+    const report = await runScenario(t, twoCheckpoints);
+    expect(report.checks.find((c) => c.id === "password_fields")).toMatchObject({ status: "info", details: [expect.stringContaining("not marked as a password field"), expect.any(String)] });
+    expect(report.verdict.status).toBe("pass");
+    expect(existsSync(join(report.evidenceDir, FINDINGS_FILE))).toBe(false);
+    expect(readFileSync(report.proofPath, "utf8")).not.toContain('<section id="findings">');
+    expect(readFileSync(report.proofMessagePath, "utf8")).not.toContain("Findings:");
+    expect(() => parseFindings(file([{ title: "A password field is not marked", source: "tapdance", check: "password_fields", evidence: "audit" }]))).toThrow(/check/);
   });
 
   it("a run written into a folder again takes the earlier run's findings file away", async () => {
