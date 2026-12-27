@@ -101,7 +101,7 @@ export function registerMatrixCommand(program: Command, globals: () => GlobalOpt
     .description("Run a scenario file once per variant (by default light and dark, each at the default and the largest text size) on one device and put the last screens side by side")
     .option("--keep-lease", "keep a device the scenario leased instead of releasing it at the end")
     .option("--out <folder>", "write the matrix to this folder instead of the session's artifacts")
-    .option("--variants <names>", `the variants to run, separated by commas, in the order given; the names: ${MATRIX_VARIANT_NAMES.join(", ")} (default: the first ${MATRIX_VARIANTS.length})`)
+    .option("--variants <names>", `the variants to run, separated by commas, in the order given (small-screen, tablet and oldest-os run last); the names: ${MATRIX_VARIANT_NAMES.join(", ")} (default: the first ${MATRIX_VARIANTS.length})`)
     .addHelpText(
       "after",
       `
@@ -122,6 +122,15 @@ high-contrast is light at the default text size with the device's high-contrast 
 high contrast text on Android, Increase Contrast on the iOS simulator. When it is named, the
 other variants run with the setting the device had, and it is put back at the end. It changes
 what the system and the apps that honour it draw: an app that ignores it shows the same screen.
+small-screen, tablet and oldest-os each run on a device of their own, light at the default text
+size: a small phone, a tablet, and the scenario's model on the oldest OS version the host offers
+that the app runs on (read from the .apk or simulator .app the scenario installs, when it can be).
+The device is chosen by name from the models and OS versions the host lists (tapdance devices); a
+host with no such model is refused before a device is leased, and so are --keep-lease, a device
+the session already holds, a scenario with no device block and a list with no variant on the
+scenario's device. They run after the other variants, each on one more lease, one after another;
+one whose device cannot be leased is a failed variant. Screens of different devices are shown
+side by side and are not compared.
 The scenario format: tapdance run --help`,
     )
     .action(async (file: string, o: { keepLease?: boolean; out?: string; variants?: string }) =>
@@ -129,7 +138,11 @@ The scenario format: tapdance run --help`,
         const scenario = await loadScenario(file);
         const variants = o.variants?.split(",").map((name) => name.trim());
         out.progress(`Running "${scenario.name}" as a screen matrix (${(variants ?? MATRIX_VARIANTS).length} variants)`);
-        const variantLine = (v: MatrixVariant) => `${CHECK_MARK[v.verdictStatus]} ${v.name} ${v.verdictStatus.toUpperCase()} ${dim(join(v.runDir, "proof.html"))}${v.note ? ` ${v.note}` : ""}`;
+        // A variant that ran on a device of its own names it; one with no run says why instead of naming a proof page.
+        const ownDevice = (v: MatrixVariant) =>
+          v.device ? ` on ${v.device.model ?? "the host's own choice of model"}${v.device.osVersion ? ` (${scenario.device?.platform ?? ""} ${v.device.osVersion})` : ""}${v.device.leased && !v.device.released ? ", not released" : ""}${v.restored && !(v.restored.textSize.done && v.restored.appearance.done) ? ", its settings not put back" : ""}` : "";
+        const variantLine = (v: MatrixVariant) =>
+          `${CHECK_MARK[v.verdictStatus]} ${v.name} ${v.verdictStatus.toUpperCase()}${ownDevice(v)} ${v.error ? `${red(v.error.code)} ${v.error.message}${v.error.hint ? ` ${v.error.hint}` : ""}` : dim(join(v.runDir, "proof.html"))}${v.note ? ` ${v.note}` : ""}`;
         const report = await runMatrix(t, scenario, {
           file,
           ...(o.keepLease ? { keepLease: true } : {}),
@@ -157,7 +170,7 @@ The scenario format: tapdance run --help`,
             "",
             ...report.flags.map((f) => `${CHECK_MARK.info} may be clipped: "${f.label}"${f.identifier ? ` (id ${f.identifier})` : ""}: ${f.reason} ${dim(`Seen in ${f.variants.join(", ")}.`)}`),
             ...(report.flags.length ? [""] : []),
-            ...(report.error ? [`${red("✗")} stopped at ${report.error.variant}: ${red(report.error.code)} ${report.error.message}${report.error.hint ? `\n     ${bold("fix:")} ${report.error.hint}` : ""}`] : []),
+            ...(report.error ? [`${red("✗")} stopped at ${report.error.variant}: ${red(report.error.code)} ${report.error.message}${report.error.hint ? `\n     ${bold("fix:")} ${report.error.hint}` : ""}${report.notRun?.length ? `\n     not run: ${report.notRun.join(", ")}` : ""}`] : []),
             `${VERDICT[report.status]} ${report.scenario} ${dim(`· ${count("fail")} failed, ${count("unsure")} unsure, ${count("pass")} passed · ${(report.durationMs / 1000).toFixed(1)} s`)}`,
             `${dim("device:")} ${report.device.model} (${report.device.platform} ${report.device.osVersion})`,
             `${dim("settings put back:")} text size ${put(report.restored.textSize)}, appearance ${put(report.restored.appearance)}${report.restored.orientation ? `, orientation ${put(report.restored.orientation)}` : ""}${report.restored.animations ? `, animations ${put(report.restored.animations)}` : ""}${report.restored.highContrast ? `, high contrast ${put(report.restored.highContrast)}` : ""}${report.restored.language ? (report.device.platform === "ios" ? `, language ${put(report.restored.language)}` : `, the app's own language ${report.restored.language.done ? "cleared" : "not cleared: the device refused"}`) : ""}`,

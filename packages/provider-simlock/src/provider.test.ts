@@ -16,7 +16,7 @@ import {
 } from "./index.js";
 import { BACKEND_SYNTAX, CODE_MAP, readerHint } from "./agent-device-errors.js";
 import { WORKER_OFFLINE_HINT } from "./http.js";
-import { RAW_INPUT_APPS, SimlockProvider, actionResult, appInFront, bundleIdOf, describeBadHealth, editableFocus, focusedPackage, frontApp, iosAppPredicate, matchesTarget, parseSimctlApps, summarizeDiff, switchKnobPoint, toLogResult, triesNote, withoutFillTargetDoubt } from "./provider.js";
+import { RAW_INPUT_APPS, SimlockProvider, actionResult, appInFront, bundleIdOf, minimumOsVersionOf, describeBadHealth, editableFocus, focusedPackage, frontApp, iosAppPredicate, matchesTarget, parseSimctlApps, summarizeDiff, switchKnobPoint, toLogResult, triesNote, withoutFillTargetDoubt } from "./provider.js";
 
 describe("exec stream", () => {
   it("collects stdout, stderr and the exit code", () => {
@@ -205,6 +205,22 @@ describe("installed app ids", () => {
     );
     expect(await bundleIdOf(app)).toBe("com.example.Demo");
     expect(await bundleIdOf(join(dir, "Missing.app"))).toBeUndefined();
+  });
+
+  it("reads the lowest iOS version a simulator app runs on from its XML Info.plist", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "td-plist-"));
+    const app = join(dir, "Demo.app");
+    await mkdir(app);
+    const plist = (more: string) => `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>\n<key>CFBundleIdentifier</key><string>com.example.Demo</string>\n${more}</dict></plist>\n`;
+    await writeFile(join(app, "Info.plist"), plist("<key>MinimumOSVersion</key>\n\t<string>17.0</string>\n"));
+    expect(await minimumOsVersionOf(app)).toBe("17.0");
+    expect(await bundleIdOf(app)).toBe("com.example.Demo");
+    // No such key, a value that is no version, no app: not known.
+    await writeFile(join(app, "Info.plist"), plist(""));
+    expect(await minimumOsVersionOf(app)).toBeUndefined();
+    await writeFile(join(app, "Info.plist"), plist("<key>MinimumOSVersion</key><string>latest</string>"));
+    expect(await minimumOsVersionOf(app)).toBeUndefined();
+    expect(await minimumOsVersionOf(join(dir, "Missing.app"))).toBeUndefined();
   });
 
   it("falls back to the plist when the backend returns no id (MOCKED agent-device client)", async () => {
@@ -461,6 +477,8 @@ describe("Simlock HTTP client", () => {
     );
     const inventory = await provider.inventory();
     expect(inventory.catalog[0]).toMatchObject({ platform: "android", models: ["Pixel 8"], osVersions: ["31", "34"], defaultOsVersion: "34" });
+    // The OS versions each kept model can boot, as the host said them.
+    expect(inventory.catalog[0]!.modelOsVersions).toEqual({ "Pixel 8": ["34"] });
   });
 
   it("reports an unreachable endpoint with a fix", async () => {

@@ -300,6 +300,18 @@ describe("MCP agent flow", () => {
     expect(less).toMatchObject({ count: 2, notes: [expect.stringContaining("the page is written without the baseline's screenshots")] });
   });
 
+  // MOCKED (FakeProvider): what a host says each model can start is for the screen matrix, and is left out of the tool's answer.
+  it("list_devices leaves out the OS versions of each model, for one host and for several", async () => {
+    const provider = new FakeProvider();
+    const entry = { platform: "android" as const, models: ["Pixel 8"], osVersions: ["34", "35"], modelOsVersions: { "Pixel 8": ["35"] } };
+    const one = { catalog: [entry], capacity: [], devices: [], queueDepth: 0, notes: [] };
+    provider.inventory = async () => ({ ...one, hosts: [{ target: "a", endpoint: "http://a.test", reachable: true, inventory: one }, { target: "b", endpoint: "http://b.test", reachable: false, error: "no answer" }] });
+    const { call } = await connect(provider);
+    const r = (await call("list_devices")).json as { catalog: unknown[]; hosts: Array<{ inventory?: { catalog: unknown[] } }> };
+    expect(r.catalog).toEqual([{ platform: "android", models: ["Pixel 8"], osVersions: ["34", "35"], modelsTruncated: false }]);
+    expect(r.hosts.map((h) => h.inventory?.catalog)).toEqual([[{ platform: "android", models: ["Pixel 8"], osVersions: ["34", "35"] }], undefined]);
+  });
+
   // MOCKED (FakeProvider, which has no device settings): the tool's arguments and the project-directory rule, not a matrix on a device.
   it("run_screen_matrix: path or scenario, out inside the project, and a device that takes no settings is an error, not a matrix", async () => {
     const { call } = await connect();
@@ -324,6 +336,11 @@ describe("MCP agent flow", () => {
     expect(tool.input.safeParse({ scenario, variants: ["right-to-left", "long-words"] }).success).toBe(true);
     for (const word of ["high-contrast", "high contrast text", "Increase Contrast", "restored.highContrast"]) expect(tool.description, word).toContain(word);
     expect(tool.input.safeParse({ scenario, variants: ["high-contrast"] }).success).toBe(true);
+    // A variant on a device of its own reaches the matrix, which refuses it while the session holds a device: that device stays.
+    expect(tool.input.safeParse({ scenario, variants: ["light-default", "small-screen", "tablet", "oldest-os"] }).success).toBe(true);
+    expect((await call("run_screen_matrix", { scenario, variants: ["light-default", "tablet"] })).json).toMatchObject({ error: { code: "LEASE_ALREADY_HELD", message: expect.stringContaining("tablet") } });
+    expect((await call("get_device_status")).json).toMatchObject({ device: { platform: "android" } });
+    for (const word of ["small-screen", "tablet", "oldest-os", "list_devices", "variants[].device", "variants[].error", "not compared"]) expect(tool.description, word).toContain(word);
     expect(tool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, openWorldHint: false });
   });
 

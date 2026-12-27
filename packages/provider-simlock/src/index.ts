@@ -1,5 +1,5 @@
 export { AxeBackend, flattenAxe, type AxeNode } from "./axe.js";
-export { SimlockProvider, STALE_RECORD_REASON, describeBadHealth, iosAppPredicate, parseSimctlApps, switchKnobPoint, PROVIDER_NAME, TESTED_SIMLOCK_VERSION, type SimlockProviderOptions, toAgentDeviceTarget, toUiElement, validateAppPath, checkAppId } from "./provider.js";
+export { SimlockProvider, STALE_RECORD_REASON, describeBadHealth, iosAppPredicate, minimumOsVersionOf, parseSimctlApps, switchKnobPoint, PROVIDER_NAME, TESTED_SIMLOCK_VERSION, type SimlockProviderOptions, toAgentDeviceTarget, toUiElement, validateAppPath, checkAppId } from "./provider.js";
 export { SimlockHttp, parseExecStream, type SimlockStatus, type SimlockLease, type SimlockWorker } from "./http.js";
 export {
   readLocalProfile,
