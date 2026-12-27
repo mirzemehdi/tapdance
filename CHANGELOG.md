@@ -25,7 +25,9 @@ file means the code exists, not that it has been tested on every platform.
   now pairs the two variants of an appearance by their text size and never takes `landscape` or
   `reduced-motion`. `landscape` is set after each `launch_app` step that passed, because Android
   takes a turn back once the Home Screen has been in front, and on Android an app locked to portrait
-  gets the note with the status its run had. Unit-tested with fake providers. Both new variants ran
+  gets the note with the status its run had. agent-device 0.22.15's own refusal of a turn ("did not
+  take effect") is read as the earlier ones: the Home Screen in front is no error, and an app that
+  keeps its orientation is told apart. Unit-tested with fake providers. Both new variants ran
   on an Android emulator ([evidence](docs/testing/evidence/2026-12-27-matrix-variants-android.md)). On an iOS simulator
   `landscape` passed once with the turn set before the first step
   ([evidence](docs/testing/evidence/2026-12-27-simlock-0.12-agent-device-0.22.md)) and has not run since

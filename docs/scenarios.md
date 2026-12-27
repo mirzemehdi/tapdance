@@ -596,8 +596,8 @@ turn is set after the app starts ([STATUS](../STATUS.md) Y-27). They are in no r
   the Home Screen in the middle of its run loses the turn again.
 - A `landscape` variant whose last screen is still higher than wide has a `note`: "The last screen
   is portrait: the app did not turn." A note never changes `status`. On Android an app locked to
-  portrait gets this note and the status its run had, and the refused turn takes about a minute;
-  such an app has not run on iOS.
+  portrait gets this note and the status its run had, and the refused turn takes about 15 s; such
+  an app has not run on iOS.
 - Any other refusal of the turn is an error (`DEVICE_ERROR`): before the first step it is an error
   of the command in the first run and stops the matrix in a later one; after a `launch_app` step it
   fails that step, and the matrix goes on with the next variant.

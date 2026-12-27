@@ -7,12 +7,16 @@ failure, and the device is left as it was.
 
 The first runs, with Tapdance built from `main`, showed that the `landscape` run was in portrait
 most of the time, and that an app locked to portrait stopped the matrix. Both are fixed on the
-branch `fix/landscape-after-launch`, and the last two runs are of that branch.
+branch `fix/landscape-after-launch`. Two runs are of that branch on Simlock 0.6.0 and agent-device
+0.21.36, and a last one is of the branch with `main` merged in, on Simlock 0.12.0 and agent-device
+0.22.15.
 
 **What these runs are not.** One device model and one Android version, on the emulator inside a
 GitHub-hosted runner, plus one emulator on a Mac for the cause. The command line only: MCP
-`run_screen_matrix` with `variants` was not run on a device. Nothing here is iOS: `landscape` has
-not run on a simulator, and the new order (below) applies there too. That the animations are off
+`run_screen_matrix` with `variants` was not run on a device. Nothing here is iOS: on a simulator
+`landscape` passed once with the old order
+([record](2026-12-27-simlock-0.12-agent-device-0.22.md)), and the new order (below) applies there
+too and has not run. That the animations are off
 during the `reduced-motion` run was not observed, only that the run passes and what the device
 answers after it. It is not in a release.
 
@@ -22,10 +26,10 @@ answers after it. It is not in a release.
 | --- | --- |
 | Where | A workflow started by hand in the public test repository of the [earlier records](2026-12-26-screen-matrix-android.md). It checks out this repository at a ref, builds it (`pnpm install --frozen-lockfile`, `pnpm build`) and runs `node packages/cli/dist/main.js matrix` |
 | Runner | GitHub-hosted `ubuntu-latest` of a public repository (image `ubuntu-26.04`, version 20261214.36.1) |
-| Device | The emulator and the worker of `actions/android-emulator@v0.13.0`: Pixel 8 profile, system image `android-34;google_apis;x86_64` (Android 14), screen 1080×2400. Only the command under test came from the ref |
+| Device | Pixel 8 profile, system image `android-34;google_apis;x86_64` (Android 14), screen 1080×2400. In all runs but the last, the emulator and the worker of `actions/android-emulator@v0.13.0` (Simlock 0.6.0, agent-device 0.21.36), and only the command under test from the ref. In the last run the worker was the branch's own too (`tapdance worker install`; `doctor` named Simlock 0.12.0) |
 | App | `examples/android-demo`, built on the runner with `build.sh`, with `signin.scenario.yaml` as it is in the repository; the same app with `android:screenOrientation="portrait"` added to its activity for the locked case; and the system's Settings app with a scenario of two steps (launch, wait) |
 | Runs of `main` | [52028267349](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52028267349), then four shorter ones that looked for the cause: [52038533201](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52038533201), [52039396213](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52039396213), [52040248603](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52040248603), [52041468538](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52041468538). One more run was cancelled at its time limit, in a diagnostic step of the workflow, and left no log |
-| Runs of the fix | [52046312211](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52046312211) and [52047179059](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52047179059), both of the branch at commit `9f5ffe1`, 8 minutes each |
+| Runs of the fix | [52046312211](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52046312211) and [52047179059](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52047179059), both of the branch at commit `9f5ffe1`, 8 minutes each; then [52052398180](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52052398180) at commit `35a05da`, with `main` merged in, 7 minutes |
 
 ## What `main` did
 
@@ -102,14 +106,37 @@ On the Mac's emulator the fixed matrix passed two runs of two with the demo app 
 (2400×1080) at the checkpoint and at the last screen. Earlier runs there are not counted: the
 emulator was under load from the hand checks before them and had system dialogs in front.
 
+## With `main` merged in: Simlock 0.12.0 and agent-device 0.22.15
+
+`main` moved to these versions while the fix was open. agent-device 0.22.15 waits 15 s for the
+display to turn and then answers `orientation landscape-left did not take effect: the display still
+reports rotation 0 after 15000ms`. The provider passed that on as it was: with the Home Screen in
+front the turn was an error ([record](2026-12-27-simlock-0.12-agent-device-0.22.md)), and an app
+that keeps its orientation would not have been told apart. Commit `35a05da` reads that answer as
+the earlier ones: after one try, the screen's shape and the app in front decide.
+
+Run [52052398180](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52052398180), the same four matrices:
+
+| Matrix | Variants | The `landscape` screen | Status | Took |
+| --- | --- | --- | --- | --- |
+| The demo app, `light-default,landscape,reduced-motion` | 3 passed | 2400×1080, at the checkpoint too | PASS | 214.4 s, with the first lease |
+| The demo app locked to portrait, `light-default,landscape` | 2 passed | 1080×2400, with the note | PASS | 48.3 s |
+| The Settings app, `light-default,landscape,reduced-motion` | 3 unsure | 2400×1080 | UNSURE | 20.2 s |
+| The Settings app after `tapdance device setting animations off`, `light-default,landscape` | 2 unsure | 2400×1080 | UNSURE | 11.2 s |
+
+The put-back lines, the orientation read after each matrix and the animation scale (`1`, `1`, then
+`0` before and `0` after) were the same as in the runs before. The locked app's `landscape` run
+took 30 s where it took about 65 s on the earlier versions: one refused try of 15 s, not three.
+`doctor` had the one warning the record of these versions names (the proxy's agent-device 0.22.4).
+
 ## Not seen
 
-- `landscape` on an iOS simulator, with the old order or the new one.
+- `landscape` on an iOS simulator with the new order.
 - A scenario that goes to the Home Screen in the middle of its run. By the cause above it loses the
   turn again, and the matrix sets it only after a `launch_app` step.
 - A refused turn that is not an app keeping its orientation, and a turn asked while the Home Screen
   is still in front right after a `launch_app` step: the device then answers without turning. All
-  six `landscape` runs of an app that can turn were in landscape.
+  nine `landscape` runs of an app that can turn were in landscape.
 - An app locked to landscape under a variant that is not `landscape`: by the code that refusal
   still stops the matrix.
 - The animations during the `reduced-motion` run. The demo app has no animation to tell by.
