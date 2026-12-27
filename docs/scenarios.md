@@ -633,7 +633,7 @@ With no `--variants`, four runs in this order:
 | `dark-largest` | dark | `extra-extra-extra-large` |
 
 **Variants by name.** `--variants <names>` (SDK `variants`, MCP `variants`) runs the variants you
-name, each once, in your order:
+name, each once, in your order (the three that run on another device run last):
 
 ```bash
 tapdance matrix examples/android-demo/signin.scenario.yaml --variants light-default,landscape,reduced-motion
@@ -763,7 +763,9 @@ yet.
 - **What was seen.** Android: `small-screen` on Small Phone and `tablet` on Pixel Tablet passed
   beside Pixel 8, and `oldest-os` passed on Pixel 6 with API 31 beside API 34. iOS: `small-screen`
   on iPhone SE (3rd generation) and `oldest-os` on iPhone 16 with iOS 18.5 passed beside iPhone 16
-  with iOS 26.5.
+  with iOS 26.5. In a second set of runs on Android, `tablet` passed in one matrix with
+  `high-contrast` (high contrast was put back on Pixel 8 and not touched on the tablet), and
+  `oldest-os` passed for a scenario that writes its model `pixel 6`.
 - **`tablet` failed on the iPad.** The iOS demo app is built for iPhone only, and iPadOS shows
   such an app in a window. Its install, launch and first `expect_visible` passed; the `type_text`
   step failed with `ELEMENT_NOT_FOUND` ("No focused text input was available for typing"), and
@@ -771,12 +773,14 @@ yet.
   known. Expect the same from an iPhone-only app until that is.
 - **Each lease of another device took about 60 to 100 s more** on that host than a variant on the
   kept device: 274.6 s for three variants on three Android devices, 391.0 s for four on four iOS
-  devices.
+  devices. That was the first lease of each kind of device. With the devices already made on the
+  host, three variants on two Android devices took 76.7 s.
 - **Not seen on a device:** the MCP tool with these variants, a host with no model that fits, a
   device that cannot be leased, `oldest-os` held back by an iOS app's `MinimumOSVersion`, Tapdance
-  Cloud, and the rules that came after these runs: a model passed over for the scenario's OS
-  version, a model that starts one version only, a model name in another letter case, the note of a
-  host that lists nothing, and the list of variants not run after an early stop.
+  Cloud, and rules that were not met in these runs: a model passed over for the scenario's OS
+  version or put behind one that starts the host's default, the own-device check for a model that
+  starts one version only or for a major version alone, the note of a host that lists nothing, and
+  the list of variants not run after an early stop.
 
 | Variant | Its device |
 | --- | --- |
@@ -807,7 +811,8 @@ tapdance matrix examples/android-demo/signin.scenario.yaml --variants light-defa
   it does not know a screen's size. Device profiles of this machine are not looked at. When the
   scenario names an `os_version`, a model the host says cannot start that version is passed over
   (`modelOsVersions` in `tapdance devices --json`; a major version alone, such as `18`, fits
-  `18.5`).
+  `18.5`). With no `os_version`, a model that starts the host's default version goes first; when
+  none does, the name alone decides.
 - **`oldest-os`** takes the lowest OS version the host offers for the scenario's model (what the
   host says that model can start, else the host's whole list) that is not below the lowest
   version the app runs on. That one is read from the build file the scenario installs (`app.path`,
@@ -826,7 +831,8 @@ tapdance matrix examples/android-demo/signin.scenario.yaml --variants light-defa
 - **Refused before a device is leased or a setting is changed:** a host that offers no model the
   rule accepts, or no OS version the app runs on (`NOT_SUPPORTED`; the error names the models or
   versions the host does offer); a choice that is the scenario's own device (`USAGE`): the same
-  model, or for `oldest-os` the version the scenario's device gets, which is the one it names, else
+  model, or for `oldest-os` the version the scenario's device gets, which is the one it names (for
+  a major version alone, the one version it fits), else
   the only one its model starts, else the host's default when the model starts it;
   `--keep-lease`, a scenario with no `device` block, and a list with no variant on the scenario's
   device (`USAGE`); and a session that already holds a device (`LEASE_ALREADY_HELD`: the matrix

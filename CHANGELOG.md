@@ -115,7 +115,8 @@ file means the code exists, not that it has been tested on every platform.
   session already holds, a scenario with no `device` block, and a list with no variant on the
   scenario's device. A variant whose device cannot be leased is a failed variant with `error`, and
   the next one still runs; a matrix that stopped early runs none of them. A model the host says
-  cannot start the scenario's `os_version` is passed over, the scenario's model is found whatever
+  cannot start the scenario's `os_version` is passed over (with none named, one that starts the
+  host's default goes first), the scenario's model is found whatever
   its letter case, and the refusal of a host that lists nothing carries what the host says of
   itself. `matrix.json` has
   `ownDevice`, `device` (`model`, `osVersion`, `leased`, `released`) and `restored` on these
@@ -131,11 +132,12 @@ file means the code exists, not that it has been tested on every platform.
   on Pixel 6 with API 31 beside API 34; on iOS `small-screen` passed on iPhone SE (3rd generation)
   and `oldest-os` on iPhone 16 with iOS 18.5 beside iOS 26.5, and `tablet` failed on an iPad, where
   the iPhone-only demo app runs in a window and its `type_text` step found no focused text input.
-  Each lease of another device took about 60 to 100 s more than a variant on the kept device. Not
-  run on a device: the MCP tool with these variants, a host with no fitting model, a device that
-  cannot be leased, Tapdance Cloud, and what came after these runs: a model passed over for the
-  scenario's `os_version`, a model name in another letter case and the note of a host that lists
-  nothing
+  The first lease of each kind of device took about 60 to 100 s more than a variant on the kept
+  device, later ones far less. In a second set of runs on Android, `tablet` passed in one matrix
+  with `high-contrast`, and `oldest-os` for a scenario that writes its model `pixel 6`. Not run on
+  a device: the MCP tool with these variants, a host with no fitting model, a device that cannot
+  be leased, Tapdance Cloud, a model passed over for the scenario's `os_version` or put behind one
+  that starts the host's default, and the note of a host that lists nothing
   ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
 - Screen matrix: a matrix that stopped early names the variants it did not run, in `notRun` of
   `matrix.json`, on the command line ("not run: …") and on the page. Unit-tested.

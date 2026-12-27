@@ -303,7 +303,7 @@ and each checkpoint's screenshot. Notes for the agent:
   and `oldest-os` run the flow on another device each (a small phone, a tablet, the oldest OS
   version the host offers that the app runs on), chosen by name from the host's list of models and OS versions:
   release the session's device first, name at least one other variant, and expect one more lease
-  per variant (about 60 to 100 s each on one Mac's worker); a host with no such model refuses
+  per variant (about 60 to 100 s for the first lease of a kind of device on one Mac's worker, far less after); a host with no such model refuses
   them. Their screens stand beside the others and are not compared. They ran from the command line
   on Android emulators and iOS simulators with the demo apps, not through the MCP tool
   ([evidence](testing/evidence/2026-12-27-matrix-variants-other-device.md)); `tablet` failed on the

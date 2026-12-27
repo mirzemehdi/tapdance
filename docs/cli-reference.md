@@ -668,7 +668,8 @@ tapdance matrix <file> [--keep-lease] [--out <folder>] [--variants <names>]
 
 Runs a scenario file once per variant on one device: light and dark, each at the default text size
 (`large`) and the largest of the standard range (`extra-extra-extra-large`), four runs in that order.
-`--variants <names>` runs the variants named, separated by commas, each once and in that order:
+`--variants <names>` runs the variants named, separated by commas, each once and in that order
+(`small-screen`, `tablet` and `oldest-os` run last, each on a device of its own):
 `light-default`, `light-largest`, `dark-default`, `dark-largest`, `landscape` and `reduced-motion`
 (Android only: animations off). The last two are light at the default text size with that one
 setting more; both ran on an Android emulator, and `landscape` on an iOS simulator too. When one of
@@ -708,8 +709,8 @@ chosen by name from the models and OS versions the host lists (`tapdance devices
 ([a screen matrix](scenarios.md#a-screen-matrix) has them), so a host with no such model refuses
 the matrix before a device is leased. So do `--keep-lease`, a device the session already holds, a
 scenario with no `device` block and a list with no variant on the scenario's device. These variants
-run after the others, each on one more lease, one after another (about 60 to 100 s more per
-device on that Mac), and a device that cannot be leased is a failed variant with the reason on its
+run after the others, each on one more lease, one after another (about 60 to 100 s more for the
+first lease of a kind of device on that Mac, far less after), and a device that cannot be leased is a failed variant with the reason on its
 line. A matrix that stopped early names the variants it did not run. Screens of different devices are shown side
 by side and are not compared.
 It prints one line per variant (its verdict and the path of its `proof.html`), the texts that may be
@@ -2641,10 +2642,11 @@ Options:
   --out <folder>      write the matrix to this folder instead of the session's
                       artifacts
   --variants <names>  the variants to run, separated by commas, in the order
-                      given; the names: light-default, light-largest,
-                      dark-default, dark-largest, landscape, reduced-motion,
-                      right-to-left, long-words, high-contrast, small-screen,
-                      tablet, oldest-os (default: the first 4)
+                      given (small-screen, tablet and oldest-os run last); the
+                      names: light-default, light-largest, dark-default,
+                      dark-largest, landscape, reduced-motion, right-to-left,
+                      long-words, high-contrast, small-screen, tablet, oldest-os
+                      (default: the first 4)
   -h, --help          display help for command
 
 Writes matrix.png (the last screens), matrix.html (the same as a page, with each run's verdict

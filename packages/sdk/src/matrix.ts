@@ -119,6 +119,8 @@ export function chooseOwnDevice(rule: NonNullable<VariantSettings["ownDevice"]>,
   const offered = (list: string[]) => (list.length ? `${list.slice(0, 25).join(", ")}${list.length > 25 ? ` and ${list.length - 25} more` : ""}` : "none");
   const [os, version] = device.platform === "ios" ? ["iOS", "iOS"] : ["Android", "Android API"];
   const hint = `Leave ${rule} out of the variants. \`tapdance devices\` lists what a host offers.`;
+  // A major version alone fits its minor versions.
+  const fits = (v: string, asked: string) => v === asked || v.startsWith(`${asked}.`);
   if (rule === "oldest-os") {
     const model = entries.flatMap((e) => e.models).find(same) ?? device.device;
     const listing = entries.filter((e) => model !== undefined && e.models.includes(model));
@@ -130,9 +132,11 @@ export function chooseOwnDevice(rule: NonNullable<VariantSettings["ownDevice"]>,
       const forModel = model ? ` for ${model}` : "";
       throw new TapdanceError("NOT_SUPPORTED", versions.length ? `${needs} the app runs on (${minOsVersion} or later)${forModel}, and the host offers only ${offered(versions)}` : `${needs} of the host${forModel}, and the host lists none${told}`, { hint });
     }
-    // What the scenario's device gets: the version it names, else the only one its model starts, else the host's default when the model starts it.
+    // What the scenario's device gets: the version it names (the one version a major alone fits), else the only one its model starts, else the host's default when the model starts it.
     const usual = from.find((e) => e.defaultOsVersion)?.defaultOsVersion;
-    const own = device.os_version ?? (versions.length === 1 ? versions[0] : usual !== undefined && isVersion(usual) && versions.some((v) => byVersion(v, usual) === 0) ? usual : undefined);
+    const named = device.os_version;
+    const got = named !== undefined ? versions.filter((v) => fits(v, named)) : [];
+    const own = (got.length === 1 ? got[0] : named) ?? (versions.length === 1 ? versions[0] : usual !== undefined && isVersion(usual) && versions.some((v) => byVersion(v, usual) === 0) ? usual : undefined);
     if (own !== undefined && isVersion(own) && byVersion(own, lowest) === 0) {
       throw new TapdanceError("USAGE", `The variant ${rule} would run on the scenario's own device: ${version} ${lowest} is the oldest the host offers${model ? ` for ${model}` : ""}${minOsVersion !== undefined ? `, and the app runs on ${minOsVersion} or later` : ""}`, { hint: `Leave ${rule} out of the variants.` });
     }
@@ -140,10 +144,11 @@ export function chooseOwnDevice(rule: NonNullable<VariantSettings["ownDevice"]>,
   }
   const models = [...new Set(entries.flatMap((e) => e.models))];
   const pick = (among: string[]) => MODEL_RULES[rule][device.platform].map((r) => among.filter((m) => (typeof r === "string" ? m === r : r.test(m))).sort((a, b) => a.localeCompare(b, "en", { numeric: true })).at(-1)).find((m) => m !== undefined);
-  // A model the host says cannot start the version the scenario names is passed over; a major version alone fits its minor versions.
+  // A model the host says cannot start the version the scenario names is passed over. With no version named, a model that starts the host's default goes first.
   const pinned = device.os_version !== undefined && isVersion(device.os_version) ? device.os_version : undefined;
-  const starts = (m: string) => pinned === undefined || entries.some((e) => e.models.includes(m) && (e.modelOsVersions?.[m]?.some((v) => v === pinned || v.startsWith(`${pinned}.`)) ?? true));
-  const fit = pick(models.filter(starts));
+  const usual = device.os_version === undefined ? entries.find((e) => e.defaultOsVersion)?.defaultOsVersion : undefined;
+  const starts = (asked: string) => (m: string) => entries.some((e) => e.models.includes(m) && (e.modelOsVersions?.[m]?.some((v) => fits(v, asked)) ?? true));
+  const fit = pinned !== undefined ? pick(models.filter(starts(pinned))) : ((usual !== undefined ? pick(models.filter(starts(usual))) : undefined) ?? pick(models));
   if (fit === undefined) {
     const needs = `The variant ${rule} needs ${rule === "tablet" ? "a tablet" : "a small phone"}${pinned !== undefined && pick(models) !== undefined ? ` that starts ${version} ${pinned}` : ""}`;
     throw new TapdanceError("NOT_SUPPORTED", models.length ? `${needs}, and the host offers none: its ${os} models are ${offered(models)}` : `${needs}, and the host lists no ${os} model${told}`, { hint });
@@ -591,6 +596,7 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
     const asked = ownDevices.get(v.name)!;
     const runDir = join(dir, v.name);
     const mine: { leased: boolean; device?: OwnDevice; before?: { textSize?: string; appearance?: MatrixAppearance } } = { leased: false };
+    const heldBefore = await held().catch(() => undefined);
     let variant: MatrixVariant;
     let screen: ScreenInspection | undefined;
     try {
@@ -622,6 +628,8 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
       const t = toTapdanceError(e);
       variant = { ...v, status: "fail", verdictStatus: "fail", runDir, error: { code: t.code, message: t.message, ...(t.hint ? { hint: t.hint } : {}) } };
     }
+    // A run that threw between its lease and its first step never said it leased: a lease the session did not hold before is this run's.
+    if (!mine.leased) mine.leased = ![undefined, heldBefore].includes(await held().catch(() => undefined));
     // Best effort, as for the scenario's device: a device that is gone, or that refuses, leaves `done` false.
     if (mine.before) {
       const put = (name: "appearance" | "text-size", value: string) => setSetting(tapdance, name, value).then(() => true, () => false);

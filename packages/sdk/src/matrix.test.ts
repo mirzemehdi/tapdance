@@ -952,8 +952,14 @@ describe("chooseOwnDevice (pure: what the host offers in, the device to lease ou
     expect(chooseOwnDevice("tablet", { ...iphone, os_version: "17.5" }, host)).toEqual({ model: "iPad Pro 13-inch (M4)", osVersion: "17.5" });
     // A major version alone fits its minor versions.
     expect(chooseOwnDevice("tablet", { ...iphone, os_version: "17" }, host)).toEqual({ model: "iPad Pro 13-inch (M4)", osVersion: "17" });
-    // With no version named, or a range, the name alone decides.
+    // With no version named, a model that starts the host's default goes first: here 26.5, which the M5 starts.
     expect(chooseOwnDevice("tablet", iphone, host)).toEqual({ model: "iPad Pro 13-inch (M5)" });
+    const older = host.map((e) => ({ ...e, defaultOsVersion: "17.5" }));
+    expect(chooseOwnDevice("tablet", iphone, older)).toEqual({ model: "iPad Pro 13-inch (M4)" });
+    // No fitting model starts the default: the name alone decides, and nothing is refused.
+    expect(chooseOwnDevice("tablet", iphone, host.map((e) => ({ ...e, defaultOsVersion: "16.0" })))).toEqual({ model: "iPad Pro 13-inch (M5)" });
+    // A range is no version to compare with: the name alone decides.
+    expect(chooseOwnDevice("tablet", { ...iphone, os_version: ">=17" }, older)).toEqual({ model: "iPad Pro 13-inch (M5)", osVersion: ">=17" });
     expect(chooseOwnDevice("tablet", { ...iphone, os_version: ">=17" }, host)).toEqual({ model: "iPad Pro 13-inch (M5)", osVersion: ">=17" });
     // A model the host says nothing of can start any version of its list.
     expect(chooseOwnDevice("tablet", { ...iphone, os_version: "17.5" }, ios(["iPhone 16", "iPad (A16)", "iPad Air 13-inch (M3)"], { modelOsVersions: { "iPad Air 13-inch (M3)": ["26.5"] } }))).toEqual({ model: "iPad (A16)", osVersion: "17.5" });
@@ -970,6 +976,11 @@ describe("chooseOwnDevice (pure: what the host offers in, the device to lease ou
     expect(() => chooseOwnDevice("oldest-os", eight, ios(["iPhone 8", "iPhone 16"], { osVersions: ["16.4", "18.5"], defaultOsVersion: "18.5", modelOsVersions: { "iPhone 8": ["16.4"] } }))).toThrow(
       expect.objectContaining({ code: "USAGE", message: expect.stringMatching(/oldest-os.*scenario's own device: iOS 16\.4 is the oldest the host offers for iPhone 8/) }),
     );
+    // A major version alone that only the oldest version fits names it.
+    expect(() => chooseOwnDevice("oldest-os", { ...iphone, os_version: "18" }, ios(IOS_MODELS, { modelOsVersions: { "iPhone 16": ["18.5", "26.5"] } }))).toThrow(expect.objectContaining({ code: "USAGE", message: expect.stringMatching(/scenario's own device: iOS 18\.5/) }));
+    expect(chooseOwnDevice("oldest-os", { ...iphone, os_version: "26" }, ios(IOS_MODELS))).toEqual({ model: "iPhone 16", osVersion: "18.5" });
+    // Two versions fit the major: which one the scenario's device gets is not known, and the variant runs.
+    expect(chooseOwnDevice("oldest-os", { ...iphone, os_version: "18" }, ios(IOS_MODELS, { osVersions: ["18.2", "18.5", "26.5"] }))).toEqual({ model: "iPhone 16", osVersion: "18.2" });
     // The same with one version and no default.
     expect(() => chooseOwnDevice("oldest-os", eight, [{ platform: "ios", models: ["iPhone 8"], osVersions: ["16.4"] }])).toThrow(expect.objectContaining({ code: "USAGE" }));
     expect(() => chooseOwnDevice("oldest-os", { platform: "android" }, [{ platform: "android", models: ["Pixel 8"], osVersions: ["34"] }])).toThrow(expect.objectContaining({ code: "USAGE" }));
@@ -1234,6 +1245,30 @@ describe("runMatrix with variants on a device of their own (FakeProvider subclas
       ["small-screen", "pass", { model: "Small Phone", osVersion: "34", leased: true, released: true }],
     ]);
     expect(m.status).toBe("pass");
+    expect(await t.current()).toBeUndefined();
+  });
+
+  it("a run that throws between its lease and its first step still gives the other device back", async () => {
+    const { t, provider } = await host();
+    // The run reads the session's record once it holds its device: that read fails, before the matrix is told of the lease.
+    const lease = provider.lease.bind(provider);
+    let reads: number | undefined;
+    provider.lease = async (...args) => {
+      if (args[1].device === "Medium Tablet") reads = 0;
+      return lease(...args);
+    };
+    const current = t.current.bind(t);
+    t.current = async () => {
+      if (reads !== undefined && ++reads === 1) throw new TapdanceError("INTERNAL", "The session record could not be read");
+      return current();
+    };
+    const m = await runMatrix(t, SCENARIO, { variants: ["light-default", "tablet", "small-screen"] });
+    expect(m.variants.slice(1).map((v) => [v.name, v.status, v.device])).toEqual([
+      ["tablet", "fail", { model: "Medium Tablet", leased: true, released: true }],
+      ["small-screen", "pass", { model: "Small Phone", osVersion: "34", leased: true, released: true }],
+    ]);
+    expect(m.variants[1]!.error).toMatchObject({ message: "The session record could not be read" });
+    expect(provider.active.size).toBe(0);
     expect(await t.current()).toBeUndefined();
   });
 

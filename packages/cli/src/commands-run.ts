@@ -101,7 +101,7 @@ export function registerMatrixCommand(program: Command, globals: () => GlobalOpt
     .description("Run a scenario file once per variant (by default light and dark, each at the default and the largest text size) on one device and put the last screens side by side")
     .option("--keep-lease", "keep a device the scenario leased instead of releasing it at the end")
     .option("--out <folder>", "write the matrix to this folder instead of the session's artifacts")
-    .option("--variants <names>", `the variants to run, separated by commas, in the order given; the names: ${MATRIX_VARIANT_NAMES.join(", ")} (default: the first ${MATRIX_VARIANTS.length})`)
+    .option("--variants <names>", `the variants to run, separated by commas, in the order given (small-screen, tablet and oldest-os run last); the names: ${MATRIX_VARIANT_NAMES.join(", ")} (default: the first ${MATRIX_VARIANTS.length})`)
     .addHelpText(
       "after",
       `
