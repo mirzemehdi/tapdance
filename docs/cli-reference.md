@@ -733,7 +733,8 @@ With `--json` stdout is `{ finding, findingsPath, count, proofPath, proofMessage
 `report.json` or one the page cannot be made from, a session with no run when `--run` is not
 given, a checkpoint the run does not have, a title or detail that is too long, a `findings.json`
 that cannot be read, and one that marks a finding as decided by Tapdance for a check that did not
-fail in the run; a refused call writes nothing. Two processes adding to one folder at the same
+fail in the run; a refused call writes nothing. `findings.json` is written last: a write that
+fails leaves it as it was, and the call can be made again. Two processes adding to one folder at the same
 moment can lose one of the two findings: add to one run from one process at a time. The file's
 format, the findings a run writes itself and the SDK's merge are in [Findings](findings.md).
 Unit-tested; run on folders that runs on an Android emulator and an iOS simulator wrote

@@ -1,6 +1,6 @@
 // Every test here runs against FakeProvider (an in-memory stand-in, not a device), or reads files a test wrote.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -22,6 +22,7 @@ import {
   type LeaseHandle,
   type ScreenInspection,
 } from "./index.js";
+import { findingsOfChecks, writeFindings } from "./findings.js";
 import { proofData, renderProofHtml, renderProofMessage } from "./proof-page.js";
 import { FakeProvider } from "./testing.js";
 
@@ -200,6 +201,38 @@ describe("the findings of a run (MOCKED: FakeProvider)", () => {
     await expect(addFinding(report.evidenceDir, { title: "Seen too" })).resolves.toMatchObject({ count: 2 });
   });
 
+  it("a failed check with no summary and blank lines still gives a finding the file can hold: a title from the check, and no detail", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "td-find-blank-"));
+    const decided = await findingsOfChecks(dir, [], [{ id: "crashes", status: "fail", summary: " ", details: ["", "  "] }, { id: "fault_logs", status: "fail", summary: "" }], []);
+    expect(await writeFindings(dir, decided)).toEqual([
+      { title: "The check crashes failed", source: "tapdance", check: "crashes", evidence: "crash" },
+      { title: "The check fault_logs failed", source: "tapdance", check: "fault_logs", evidence: "log" },
+    ]);
+    expect(await readFindings(dir)).toHaveLength(2);
+  });
+
+  it("a findings file that cannot be written or taken away does not stop the run: its proof page and its message are written", async () => {
+    const { t, provider, cwd } = await setup();
+    // A folder where the file would be: nothing can be written over it, and it is not a file to remove.
+    const bad = join(cwd, "bad");
+    await mkdir(join(bad, FINDINGS_FILE), { recursive: true });
+    provider.screen = UNLABELLED;
+    const failed = await runScenario(t, twoCheckpoints, { artifactsDir: bad });
+    expect(failed.checks.find((c) => c.id === "accessibility")!.status).toBe("fail");
+    expect(readFileSync(failed.proofPath, "utf8")).toContain("<h2>Checks</h2>");
+    expect(readFileSync(failed.proofPath, "utf8")).not.toContain('<section id="findings">');
+    expect(readFileSync(failed.proofMessagePath, "utf8")).toMatch(/^FAIL\n/);
+    expect(readdirSync(bad).filter((f) => f.includes(".tmp"))).toEqual([]);
+
+    const good = join(cwd, "good");
+    await mkdir(join(good, FINDINGS_FILE), { recursive: true });
+    provider.screen = HOME;
+    const passed = await runScenario(t, twoCheckpoints, { artifactsDir: good });
+    expect(passed.verdict.status).toBe("pass");
+    expect(existsSync(passed.proofPath)).toBe(true);
+    expect(readFileSync(passed.proofMessagePath, "utf8")).toMatch(/^PASS\n/);
+  });
+
   it("a run written into a folder again takes the earlier run's findings file away", async () => {
     const { t, provider, cwd } = await setup();
     const out = join(cwd, "proof");
@@ -314,6 +347,44 @@ describe("addFinding: a finding the agent claims (MOCKED: FakeProvider)", () => 
     await expect(addFinding(dir, { title: "The next one" })).resolves.toMatchObject({ count: 2 });
   });
 
+  it("cuts on a whole character: a title cut inside an emoji leaves no half of it", async () => {
+    const { dir } = await cleanRun();
+    // The word that replaces the secret is three characters longer, which puts the cut inside the emoji.
+    const title = `password: hunter2 ${"a".repeat(177)}😀z`;
+    expect(title.length).toBe(198);
+    const { finding } = await addFinding(dir, { title });
+    expect(finding.title).toBe(`password: [REDACTED] ${"a".repeat(177)}…`);
+    expect(readFileSync(join(dir, FINDINGS_FILE), "utf8")).not.toMatch(/\\ud83d/i);
+    expect(readFileSync(join(dir, "proof.html"), "utf8")).not.toContain("\uFFFD");
+  });
+
+  it("a checkpoint whose name is over the limit once its secret is taken out can still be pointed at", async () => {
+    const { t, provider, cwd } = await setup();
+    provider.screen = HOME;
+    const name = `password: hunter2 ${"n".repeat(80)}`;
+    expect(name.length).toBe(98);
+    const report = await runScenario(t, validateScenario({ name: "Shop", app: { id: "dev.tapdance.demo" }, steps: [{ checkpoint: { name } }] }), { artifactsDir: join(cwd, "proof") });
+    const stored = (JSON.parse(readFileSync(report.reportPath, "utf8")) as { steps: Array<{ checkpoint: { name: string } }> }).steps[0]!.checkpoint.name;
+    const added = await addFinding(report.evidenceDir, { title: "Seen there" });
+    expect(added.finding.checkpoint).toMatchObject({ step: 1, screenshot: "step-01-checkpoint.png" });
+    expect(added.finding.checkpoint!.name.length).toBeLessThanOrEqual(100);
+    expect(JSON.stringify(added.finding)).not.toContain("hunter2");
+    expect(await addFinding(report.evidenceDir, { title: "And again", checkpoint: stored })).toMatchObject({ count: 2 });
+  });
+
+  it("a write that fails leaves the findings file as it was: the finding is not kept for a page that was not written, and is added once when the call is made again", async () => {
+    const { report, dir } = await cleanRun();
+    const page = readFileSync(report.proofPath, "utf8");
+    // The page cannot be written: a folder is where it goes.
+    await rm(report.proofPath);
+    await mkdir(report.proofPath);
+    await expect(addFinding(dir, { title: "x" })).rejects.toBeDefined();
+    expect(existsSync(join(dir, FINDINGS_FILE))).toBe(false);
+    await rm(report.proofPath, { recursive: true });
+    await writeFile(report.proofPath, page);
+    await expect(addFinding(dir, { title: "x" })).resolves.toMatchObject({ count: 1 });
+  });
+
   it("a report it cannot make the page from is refused, and nothing is written: no finding is kept for a page that was not written", async () => {
     const { report, dir } = await cleanRun();
     const page = readFileSync(report.proofPath, "utf8");
@@ -339,7 +410,7 @@ describe("addFinding: a finding the agent claims (MOCKED: FakeProvider)", () => 
     const forged = file([{ title: "The app crashed", source: "tapdance", check: "crashes", evidence: "crash" }]);
     await writeFile(join(dir, FINDINGS_FILE), forged);
     const page = readFileSync(report.proofPath, "utf8");
-    await expect(addFinding(dir, { title: "x" })).rejects.toMatchObject({ code: "USAGE", message: expect.stringContaining("crashes") });
+    await expect(addFinding(dir, { title: "x" })).rejects.toMatchObject({ code: "USAGE", message: expect.stringContaining("crashes"), hint: expect.stringMatching(/source: agent.*no check.*evidence: none/) });
     expect(readFileSync(join(dir, FINDINGS_FILE), "utf8")).toBe(forged);
     expect(readFileSync(report.proofPath, "utf8")).toBe(page);
   });
@@ -367,11 +438,17 @@ describe("addFinding: a finding the agent claims (MOCKED: FakeProvider)", () => 
     expect(await addFinding(after.evidenceDir, { title: "Third" })).not.toHaveProperty("notes");
     expect(pictures(readFileSync(after.proofPath, "utf8"))).toBe(4);
 
+    // The baseline's folder is there and one screenshot in it is not.
+    await rm(join(before.evidenceDir, "step-03-checkpoint.png"));
+    const one = await addFinding(after.evidenceDir, { title: "Between" });
+    expect(one.notes).toEqual([expect.stringMatching(/baseline's screenshot step-03-checkpoint\.png is not in the baseline's folder/)]);
+    expect(pictures(readFileSync(after.proofPath, "utf8"))).toBe(3);
+
     // The baseline's folder is gone, and so is one screenshot of this run.
     await rm(before.evidenceDir, { recursive: true });
     await rm(join(after.evidenceDir, "step-01-checkpoint.png"));
     const lost = await addFinding(after.evidenceDir, { title: "Fourth", checkpoint: "cart" });
-    expect(lost.count).toBe(4);
+    expect(lost.count).toBe(5);
     expect(lost.notes).toEqual([expect.stringContaining("baseline"), expect.stringMatching(/step-01-checkpoint\.png is not in the folder/)]);
     expect(pictures(readFileSync(after.proofPath, "utf8"))).toBe(1);
   });

@@ -809,9 +809,14 @@ export async function runScenario(tapdance: Tapdance, scenario: Scenario, option
   await writeFile(report.reportPath, `${JSON.stringify(report, null, 2)}\n`);
   await writeFile(report.summaryPath, renderScenarioMarkdown(report));
   // What the checks decided, as findings; a run with none has no findings file, also not an earlier run's.
-  const decided = await findingsOfChecks(dir, reports, checks, ctx.audits);
-  const findings = decided.length ? await writeFindings(dir, decided) : [];
-  if (!decided.length) await rm(join(dir, FINDINGS_FILE), { force: true });
+  // The file is an extra: when it cannot be written or taken away, the run still gets its page and its message, without findings.
+  const findings = await findingsOfChecks(dir, reports, checks, ctx.audits)
+    .then(async (decided) => {
+      if (decided.length) return writeFindings(dir, decided);
+      await rm(join(dir, FINDINGS_FILE), { force: true });
+      return [];
+    })
+    .catch(() => []);
   await writeFile(report.proofPath, renderProofHtml(await proofData(report, baseline, findings)));
   await writeFile(report.proofMarkdownPath, renderProofMarkdown(report));
   await writeFile(report.proofMessagePath, renderProofMessage(report, findings));

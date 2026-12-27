@@ -130,6 +130,10 @@ into findings, with `source: tapdance`:
 - a failed `accessibility` check: one finding per checkpoint whose audit has errors,
   `evidence: audit`, pointing at that checkpoint.
 
+A finding's title is the check's summary, or "The check `<name>` failed" for a check that gave
+none; its detail is the check's lines, left out when there are none. When the file cannot be
+written, the run still writes its proof page and its message, without findings.
+
 A check that passed, is unsure or is only reported (`frames`) gives no finding, and neither does a
 failed step or a checkpoint that differs from a baseline: those are in the verdict. A run with no
 such finding writes no `findings.json`, and its `proof.html` and `proof-message.txt` are what they
@@ -163,15 +167,20 @@ run's own files are read from the folder you name, by their names, so a copy of 
 them all gives the same page. The baseline's screenshots are read from the baseline's folder, the
 one `report.json` names. When that folder is gone, or over MCP is not inside the project directory,
 the page is written without the baseline's screenshots (the words of the comparison stay); when a
-screenshot, a picture of the changed pixels or a recording of the run is not in the folder, the
-page is written without it. Nothing is lost silently: the command prints a `note:` line for each,
-and the result has them as `notes` (absent when the page has everything).
+screenshot of the baseline is not in that folder, or a screenshot, a picture of the changed pixels
+or a recording of the run is not in the run's folder, the page is written without it. For each of
+these the command prints a `note:` line, and the result has them as `notes` (absent when none of
+them is missing).
 
 Everything is checked and made before anything is written, so a refused call leaves the folder as
 it was. Refused with exit code 2 (`USAGE`): a `report.json` the page cannot be made from, a
 `findings.json` that cannot be read, and a `findings.json` that marks a finding as decided by
-Tapdance for a check that did not fail in this run's `report.json`. `findings.json` is written to
-a file beside it and renamed, so no reader sees half a file. Calls in one process are taken one
+Tapdance for a check that did not fail in this run's `report.json`. The three files are written in
+this order: `proof.html`, `proof-message.txt`, then `findings.json`, which is written to a file
+beside it and renamed, so no reader sees half a file. A write that fails (a full disk, a file that
+may not be written) ends the call with an error and leaves `findings.json` as it was, so making
+the call again adds the finding once; the page or the message may by then list the finding, and
+the next call that succeeds writes both again from the file. Calls in one process are taken one
 after the other. Two processes that add to one folder at the same moment are not: each reads the
 file, adds its finding and writes, and the one that writes last can drop the other's finding. Add
 to one run from one process at a time.

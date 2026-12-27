@@ -17,13 +17,17 @@ baseline's folder or a file of the run cannot be read; it makes everything befor
 anything, and refuses a `report.json` the page cannot be made from and a finding marked as decided
 by Tapdance for a check that did not fail in the run; `findings.json` is written to a file beside
 it and renamed; `check` takes only `crashes`, `fault_logs` and `accessibility`, each with its own
-evidence label; and a file's name is encoded in its link on the proof page.
+evidence label; and a file's name is encoded in its link on the proof page. Also after these runs:
+a failed check with no summary gets a title from the check's name, a findings file that cannot be
+written no longer stops a run from writing its proof page, a baseline screenshot that is gone gets
+a note, `findings.json` is written after the page and the message, and a cut never leaves half of
+an emoji.
 
 ## Environment
 
 | | |
 | --- | --- |
-| Tapdance | Built from the branch `feat/findings-file` at `4316d49`. That commit is `6eedf20` since the branch was rebased onto main: the same change, run here before the rebase and before the fixes below |
+| Tapdance | Built from the branch `feat/findings-file` before it was rebased onto `main` and before the review fixes, which did not run on a device |
 | Machine | A Mac with Apple silicon, its local worker on Simlock 0.12.0 with agent-device 0.22.15 |
 | Android device | Android emulator: Pixel 8, API 34 |
 | Android app | `examples/android-demo` with `signin.scenario.yaml`; for the crash run, the app with `breaks/crash-after-sign-in.patch` applied |

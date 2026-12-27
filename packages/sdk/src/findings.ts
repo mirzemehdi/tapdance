@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { z } from "zod";
 import { TapdanceError, redactObject } from "@tapdance/core";
@@ -120,7 +120,8 @@ export async function readFindings(dir: string): Promise<Finding[] | undefined> 
   return parseFindings(text, path).findings;
 }
 
-const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+// A cut inside an emoji leaves no half of it.
+const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…` : text);
 
 /**
  * The findings as the file holds them: secrets taken out first, then each text cut to its limit
@@ -143,7 +144,12 @@ export async function saveFindings(dir: string, fitted: Finding[]): Promise<void
   const path = join(dir, FINDINGS_FILE);
   const tmp = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   await writeFile(tmp, `${JSON.stringify({ version: FINDINGS_VERSION, findings: fitted }, null, 2)}\n`);
-  await rename(tmp, path);
+  try {
+    await rename(tmp, path);
+  } catch (error) {
+    await rm(tmp, { force: true });
+    throw error;
+  }
 }
 
 /** Writes the run's findings file, with secrets taken out, and returns the findings as written. */
@@ -169,7 +175,8 @@ export async function checkpointRef(dir: string, step: StepReport): Promise<Find
       // A tree that cannot be read gives no fingerprint; the finding still points at the checkpoint.
     }
   }
-  return { name: step.checkpoint.name, step: step.index, ...(screenshot ? { screenshot } : {}), ...(tree ? { tree } : {}), ...(fingerprint ? { fingerprint } : {}) };
+  // The report's name has its secrets taken out, which can leave it over the limit.
+  return { name: cut(step.checkpoint.name, NAME_MAX), step: step.index, ...(screenshot ? { screenshot } : {}), ...(tree ? { tree } : {}), ...(fingerprint ? { fingerprint } : {}) };
 }
 
 /**
@@ -180,7 +187,9 @@ export async function checkpointRef(dir: string, step: StepReport): Promise<Find
 export async function findingsOfChecks(dir: string, steps: StepReport[], checks: CheckResult[], audits: CheckpointAudit[]): Promise<Finding[]> {
   const findings: Finding[] = [];
   // No text is cut here: writeFindings takes the secrets out first and cuts after.
-  const text = (lines: string[] | undefined) => (lines?.length ? { detail: lines.join("\n") } : {});
+  const text = (lines: string[] | undefined) => (lines?.some((l) => l.trim()) ? { detail: lines.join("\n") } : {});
+  // A check that failed and says nothing still gives a finding the file can hold.
+  const title = (c: CheckResult) => c.summary.trim() || `The check ${c.id} failed`;
   const files = (paths: string[] | undefined) => {
     const names = (paths ?? []).flatMap((p) => named(dir, p) ?? []);
     return names.length ? { files: names } : {};
@@ -188,7 +197,7 @@ export async function findingsOfChecks(dir: string, steps: StepReport[], checks:
   for (const c of checks) {
     if (c.status !== "fail") continue;
     if (c.id === "crashes" || c.id === "fault_logs") {
-      findings.push({ title: c.summary, ...text(c.details), source: "tapdance", check: c.id, evidence: CHECK_EVIDENCE[c.id], ...files(c.files) });
+      findings.push({ title: title(c), ...text(c.details), source: "tapdance", check: c.id, evidence: CHECK_EVIDENCE[c.id], ...files(c.files) });
     }
     if (c.id === "accessibility") {
       for (const a of audits) {

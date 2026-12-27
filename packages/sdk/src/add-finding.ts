@@ -117,7 +117,7 @@ async function add(dir: string, input: AddFindingInput, options: AddFindingOptio
   const unbacked = existing.find((f) => f.source === "tapdance" && !report.checks.some((c) => c.id === f.check && c.status === "fail"));
   if (unbacked) {
     throw new TapdanceError("USAGE", `${join(dir, FINDINGS_FILE)} holds a finding decided by Tapdance for the check ${unbacked.check}, and that check did not fail in this run's report.json`, {
-      hint: "A run writes the findings Tapdance decides; take that finding out of the file, or mark it as the agent's (source: agent, no check).",
+      hint: "A run writes the findings Tapdance decides; take that finding out of the file, or mark it as the agent's (source: agent, no check, and evidence: none or, with its checkpoint's screenshot, screenshot).",
     });
   }
   const findings = fitFindings([...existing, finding]);
@@ -130,6 +130,11 @@ async function add(dir: string, input: AddFindingInput, options: AddFindingOptio
     } catch {
       notes.push(`The baseline's folder ${basename(report.baseline)} cannot be read: the page is written without the baseline's screenshots.`);
     }
+  }
+  // A baseline that named a screenshot had it on the run's own page.
+  const compared = new Set([...report.steps.flatMap((s) => (s.checkpoint ? [s.checkpoint.name] : [])), ...report.verdict.criteria.flatMap((c) => (c.kind === "checkpoint" ? [c.name] : []))]);
+  for (const [name, saved] of baseline?.checkpoints ?? []) {
+    if (compared.has(name) && saved.screenshot && !existsSync(saved.screenshot)) notes.push(`The baseline's screenshot ${basename(saved.screenshot)} is not in the baseline's folder: the page is written without it.`);
   }
   for (const path of pageFiles(report)) {
     if (!existsSync(path)) notes.push(`${basename(path)} is not in the folder: the page is written without it.`);
@@ -144,9 +149,10 @@ async function add(dir: string, input: AddFindingInput, options: AddFindingOptio
   } catch (error) {
     throw unfit(join(dir, "report.json"), (error as Error).message);
   }
-  await saveFindings(dir, findings);
+  // The findings file last: a page or message that cannot be written leaves the file as it was, so the call can be made again.
   await writeFile(report.proofPath, html);
   await writeFile(report.proofMessagePath, message);
+  await saveFindings(dir, findings);
   return { finding: findings.at(-1)!, findingsPath: join(dir, FINDINGS_FILE), count: findings.length, proofPath: report.proofPath, proofMessagePath: report.proofMessagePath, ...(notes.length ? { notes } : {}) };
 }
 
