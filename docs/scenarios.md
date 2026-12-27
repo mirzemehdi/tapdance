@@ -620,7 +620,7 @@ was not run on a device. It also ran on an iOS simulator (iPhone 16, iOS 26.5, t
 is and with `breaks/fixed-text-size.patch`:
 [evidence](testing/evidence/2026-12-26-screen-matrix-ios.md)); there the first variant on a simulator
 that had just booted failed its fault-log check once, through a time-out line of the system's
-keyboard; in releases after 0.13.0 that line is left out
+keyboard; in release 0.14.0 and later that line is left out
 ([the checks](#checks-every-run-makes)). The matrix is in release 0.13.0 and later.
 
 With no `--variants`, four runs in this order:
@@ -655,7 +655,7 @@ the default text size with one more setting:
 emulator ([evidence](testing/evidence/2026-12-27-matrix-variants-android.md)). `landscape` also ran
 on an iOS simulator, from the command line and through the MCP tool
 ([evidence](testing/evidence/2026-12-27-matrix-variants-ios-and-locked-apps.md); [STATUS](../STATUS.md)
-Y-27). They are in no release yet. `right-to-left` and `long-words` are unit-tested with a fake
+Y-27). They are in release 0.14.0 and later. `right-to-left` and `long-words` are unit-tested with a fake
 provider, and both ran from the command line on an Android emulator (API 34) and on an iOS
 simulator, with the demo apps
 ([evidence](testing/evidence/2026-12-27-matrix-variants-language.md)). The demo apps have no Arabic
@@ -757,8 +757,8 @@ Contrast on the iOS simulator.
 on a device of their own, in light at the default text size. They are unit-tested with a fake
 provider, and all three ran from the command line on one Mac's local worker, on Android emulators
 and iOS simulators with the demo apps
-([evidence](testing/evidence/2026-12-27-matrix-variants-other-device.md)). They are in no release
-yet.
+([evidence](testing/evidence/2026-12-27-matrix-variants-other-device.md)). They are in release
+0.14.0 and later.
 
 - **What was seen.** Android: `small-screen` on Small Phone and `tablet` on Pixel Tablet passed
   beside Pixel 8, and `oldest-os` passed on Pixel 6 with API 31 beside API 34. iOS: `small-screen`
