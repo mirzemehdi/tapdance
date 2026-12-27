@@ -99,15 +99,22 @@ file means the code exists, not that it has been tested on every platform.
   secret-shaped text (a private-key header, a bearer token, a JSON Web Token, an AWS access key id,
   a GitHub token, a Stripe live secret key) in the app's fault-level log lines and, on Android, the
   crash lines of its process; a finding names the kind, the line and a masked form, and the value is
-  taken out of the run's folder. `password_fields`: a text field at a checkpoint whose label or hint
-  ends in "password" or "passcode" while the UI tree says it does not hide its text.
+  taken out of the run's folder. On Android a line the app writes at the error level (`Log.e`) is
+  not among those lines. `password_fields`: a text field at a checkpoint whose label or hint ends in
+  "password" or "passcode" and that is not marked as a password field in the UI tree.
   `build_declarations`: what the build file the scenario installed declares (an `.apk`: debuggable,
-  cleartext traffic allowed, backup allowed; a simulator `.app`: App Transport Security off for every
-  connection). Each is always `info` and never part of the verdict, so a run that passed before
-  still passes; a run with no finding is not proof of a secure app. Each maps to an OWASP MASVS
-  control group ([scenarios.md](docs/scenarios.md#security-checks-with-no-model)). An element of a
-  UI tree has `secure` where the device says whether a text field hides its text (SDK `UiElement`,
-  MCP `inspect_screen`). Unit-tested with fake providers; not run on a device.
+  cleartext traffic allowed, backup allowed; a simulator `.app`: `NSAllowsArbitraryLoads`, which
+  switches App Transport Security off). Each is always `info` and never part of the verdict, so a
+  run that passed before still passes; a run with no finding is not proof of a secure app. Each maps
+  to an OWASP MASVS control group ([scenarios.md](docs/scenarios.md#security-checks-with-no-model)).
+  A text field of a UI tree has `secure` where the device says whether it is a password field (SDK
+  `UiElement`, MCP `inspect_screen`). An earlier build ran on an Android emulator and an iOS
+  simulator ([evidence](docs/testing/evidence/2026-12-27-security-checks.md)): the three checks were `info` on both
+  and no verdict changed; on Android a password field that was not marked was reported, and a
+  made-up bearer token in a crash's text was named and masked, in no file of the run's folder. Not
+  seen on a device: any finding on iOS, the other secret shapes, a build with debuggable, cleartext
+  traffic or backup declared, an iOS app with App Transport Security off, and the changes made after
+  those runs, which are unit-tested with fake providers.
 
 ### Changed
 

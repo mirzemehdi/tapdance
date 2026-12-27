@@ -353,14 +353,22 @@ After the four checks every run makes three more, which Tapdance decides by itse
 has already captured. They read nothing more from the device. Each one is `info`: it reports and is
 never part of the verdict, so a run that passed before these checks existed still passes, and no
 option makes them fail a run. **A run with no finding is not proof of a secure app:** these checks
-read a few things a run happens to hold, and each one says so in its summary. Unit-tested with fake
-providers; not run on a device.
+read a few things a run happens to hold, and a check that looked and found nothing says so in its
+summary.
+
+Run on an Android emulator and an iOS simulator, in the build before the last changes to these
+checks ([evidence](testing/evidence/2026-12-27-security-checks.md)): the three checks reported
+`info` on both and the verdicts stayed as they were; on Android a password field that was not marked
+was reported, and a made-up bearer token in a crash's text was named, masked, and in no file of the
+run's folder. Not seen on a device: any finding on iOS, the other secret shapes, a build with
+debuggable, cleartext traffic or backup declared, and an iOS app with App Transport Security off.
+Those, and the changes made after the runs, are unit-tested with fake providers.
 
 | Check | What it reports | What it reads | OWASP MASVS group |
 | --- | --- | --- | --- |
-| `log_secrets` | Secret-shaped text in the app's log lines: a private-key header, a bearer token, a JSON Web Token, an AWS access key id, a GitHub token, a Stripe live secret key. | Only the lines the `crashes` and `fault_logs` checks read and count as the app's own and new in the run: its fault-level lines on iOS and Android, and on Android the crash lines of its process. A secret logged at a lower level is not seen. | MASVS-STORAGE |
-| `password_fields` | A text field whose label or hint ends in "password" or "passcode" while the UI tree says the field does not hide its text. | The UI tree of each `checkpoint` step, on iOS and Android. A field counts only when the tree says whether it hides its text (`secure` on the element: Android's own flag of the field, and on iOS whether the element is a secure text field); a field it says nothing about is counted as not judged. English words only. A field that shows its text on purpose, after a "show password" switch, is reported too. | MASVS-PLATFORM |
-| `build_declarations` | What the build declares about itself. Android: debuggable (as a debug build is), cleartext traffic allowed, backup allowed (also when `android:allowBackup` is not declared, since Android's default is to allow it). iOS: App Transport Security switched off for every connection (`NSAllowsArbitraryLoads`). | The file the scenario installed (`app.path` or an `install_app` step), on the machine that runs the scenario: an `.apk`'s manifest, or a simulator `.app`'s `Info.plist` (a binary one on macOS only, through `plutil`). Not read: an `.aab`, an archive, a network security configuration the manifest names, a value that names a resource, a build the scenario did not install. | MASVS-RESILIENCE (debuggable), MASVS-NETWORK (cleartext traffic, App Transport Security), MASVS-STORAGE (backup) |
+| `log_secrets` | Secret-shaped text in the app's log lines: a private-key header, a bearer token, a JSON Web Token, an AWS access key id, a GitHub token, a Stripe live secret key. | Only the lines the `crashes` and `fault_logs` checks read and count as the app's own and new in the run: its fault-level lines on iOS and Android, and on Android the crash lines of its process. A secret logged at a lower level is not seen. On Android the fault-level lines are the app's logcat lines of level `F`, and its `E` lines that say fatal or crash: a line the app writes at the error level (`Log.e`) is not read, as a run on an emulator showed, where only the text of a crash was. | MASVS-STORAGE |
+| `password_fields` | A text field whose label or hint ends in "password" or "passcode" and that is not marked as a password field in the UI tree. The mark is what is read, not the screen. | The UI tree of each `checkpoint` step, on iOS and Android. A field counts only when the tree says whether it is one (`secure` on the element: Android's own flag of the field, and on iOS whether the element is a secure text field; an element that is no text field has the key only when it is true); a field it says nothing about is counted as not judged. English words only. A field that shows its text on purpose, after a "show password" switch, is reported too. | MASVS-PLATFORM |
+| `build_declarations` | What the build declares about itself. Android: debuggable (as a debug build is), cleartext traffic allowed, backup allowed (also when `android:allowBackup` is not declared, since Android's default is to allow it). When `android:usesCleartextTraffic` is not declared the summary says so and nothing is reported: Android then allows cleartext traffic for a build that targets API 27 or lower, and the target is not read. When the build names a network security configuration the result says that it decides in place of the attribute from Android 7 (API 24) on. iOS: `NSAllowsArbitraryLoads` set, which switches App Transport Security off except for a domain the file gives its own settings; when the file also has `NSAllowsArbitraryLoadsInWebContent`, `NSAllowsArbitraryLoadsForMedia` or `NSAllowsLocalNetworking`, iOS does not apply the key, and the result says that instead. The other App Transport Security keys are not judged. | The file the scenario installed (`app.path` or an `install_app` step), on the machine that runs the scenario: an `.apk`'s manifest, or a simulator `.app`'s `Info.plist` (a binary one on macOS only, through `plutil`; a file that is not a property list with a dictionary is reported as not read). Not read: an `.aab`, an archive, a network security configuration the manifest names, a value that names a resource, a build the scenario did not install. | MASVS-RESILIENCE (debuggable), MASVS-NETWORK (cleartext traffic, App Transport Security), MASVS-STORAGE (backup) |
 
 A finding is a line in the check's `details`, and the check's `summary` counts them:
 
@@ -373,6 +381,9 @@ and a masked form: the part every secret of that kind starts with, at most, and 
 value is also taken out of the lines the `crashes` and `fault_logs` checks list and out of
 `checks-fault-logs.txt` and `checks-crashes.txt` in the run's folder, where `[masked]` stands in its
 place. The log the session saved outside the run's folder, as `tapdance logs` does, is left as it is.
+When a log could not be copied into the run's folder, or its copy could not be rewritten, the first
+detail line names the file that still holds what was found, and the summary reads "shown masked here
+and still in" with the file's name.
 
 The three results are in the `checks` list of `report.json`, in the tables of `report.md`, `proof.md`
 and the pull request comment, on the proof page with their detail lines, and one line each at the end
