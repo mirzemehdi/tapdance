@@ -549,6 +549,43 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     expect(trace(first.provider).slice(-3)).toEqual(["text-size=large", "appearance=light", "language=en-US"]);
   });
 
+  it("puts the device's language back on iOS when a later variant cannot start, and when one fails", async () => {
+    // Each run makes three changes: the sixth is the second run's language, refused with the device left in Arabic.
+    const later = await setup();
+    later.provider.refuseAt = 6;
+    const m = await runMatrix(later.t, IOS, { variants: ["right-to-left", "long-words", "light-default"] });
+    expect(m).toMatchObject({ status: "fail", error: { code: "DEVICE_ERROR", message: "language de was refused", variant: "long-words" } });
+    expect(m.variants.map((v) => v.name)).toEqual(["right-to-left"]);
+    expect(m.restored.language).toEqual({ value: "en-US", source: "read", done: true });
+    expect(later.provider.language).toBe("en-US");
+
+    // The second run's tap fails: that variant is a FAIL, the third still runs in its language, and the language is put back.
+    const failed = await setup();
+    let taps = 0;
+    const tap = failed.provider.tap.bind(failed.provider);
+    failed.provider.tap = async (...args) => {
+      if (++taps === 2) throw new TapdanceError("ELEMENT_NOT_FOUND", 'No element matches text "Sign in"');
+      return tap(...args);
+    };
+    const f = await runMatrix(failed.t, { ...IOS, steps: SCENARIO.steps }, { variants: ["light-default", "right-to-left", "long-words"] });
+    expect(f.variants.map((v) => [v.name, v.status])).toEqual([["light-default", "pass"], ["right-to-left", "fail"], ["long-words", "pass"]]);
+    expect(trace(failed.provider).filter((c) => c.startsWith("language="))).toEqual(["language=?", "language=en-US", "language=ar", "language=de", "language=en-US"]);
+    expect(f.restored.language).toEqual({ value: "en-US", source: "read", done: true });
+  });
+
+  it("landscape beside a language variant: on Android the app's language follows each install and the turn follows each app start", async () => {
+    const { t, provider } = await setup();
+    const m = await runMatrix(t, { ...SCENARIO, app: { id: "dev.tapdance.demo", path: "demo.apk" } }, { variants: ["landscape", "right-to-left"] });
+    expect(trace(provider)).toEqual([
+      "text-size=?", "orientation=?",
+      "appearance=light", "text-size=large", "install", "app-language=none", "launch", "orientation=landscape",
+      "appearance=light", "text-size=large", "orientation=portrait", "install", "app-language=ar", "launch",
+      "text-size=large", "appearance=light", "orientation=portrait", "app-language=none",
+    ]);
+    expect(m.variants.map((v) => [v.name, v.orientation, v.language, v.status, v.note])).toEqual([["landscape", "landscape", undefined, "pass", undefined], ["right-to-left", undefined, "ar", "pass", undefined]]);
+    expect(m.restored).toMatchObject({ orientation: { value: "portrait", done: true }, language: { value: "system", done: true } });
+  });
+
   it("right-to-left and long-words on Android: the app's own language is set before each run's first step and cleared at the end", async () => {
     const { t, provider, cwd } = await setup();
     const m = await runMatrix(t, SCENARIO, { artifactsDir: join(cwd, "matrix"), variants: ["right-to-left", "light-default", "long-words"] });
@@ -603,7 +640,13 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     await expect(runMatrix(t, { ...IOS, steps: noRelaunch.steps }, { variants: ["right-to-left"] })).rejects.toMatchObject({ code: "USAGE" });
     const noId = { name: "Sign in", device: { platform: "android" as const }, steps: SCENARIO.steps };
     await expect(runMatrix(t, noId, { variants: ["right-to-left"] })).rejects.toMatchObject({ code: "USAGE", message: expect.stringMatching(/right-to-left.*app\.id/) });
+    // On Android the language goes to app.id: a scenario whose fresh app start is of another app is refused too.
+    const other = validateScenario({ name: "Sign in", device: { platform: "android" }, app: { id: "dev.tapdance.demo" }, steps: [{ launch_app: { app_id: "dev.tapdance.other", relaunch: true } }] });
+    await expect(runMatrix(t, other, { variants: ["right-to-left"] })).rejects.toMatchObject({ code: "USAGE", message: expect.stringMatching(/right-to-left.*dev\.tapdance\.demo/) });
     expect(provider.calls).toEqual([]);
+    // On iOS that scenario runs: the language is the device's.
+    const otherIos = await setup();
+    expect((await runMatrix(otherIos.t, { ...other, device: { platform: "ios" } }, { variants: ["right-to-left"] })).variants.map((v) => v.status)).toEqual(["pass"]);
 
     // On iOS the language is the device's, so the scenario needs no app.id. The same scenario on a held Android device is refused, with nothing changed on it.
     const ios = await setup();

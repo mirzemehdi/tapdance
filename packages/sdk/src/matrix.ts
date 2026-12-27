@@ -275,8 +275,8 @@ async function captureLast(tapdance: Tapdance, dir: string, name: string): Promi
  * (landscape after each `launch_app` step that passed, when the scenario has one),
  * and the other variants then run with what the device had before the first change. A variant that
  * sets a language (`right-to-left`, `long-words`) is refused before a device is leased when the
- * scenario has no `launch_app` step with `relaunch`, or on Android no `app.id`, and on an Android
- * below 13 before a setting is read or changed. On iOS the language is the device's: read first, set
+ * scenario has no `launch_app` step with `relaunch`, or on Android no `app.id` or no such step that
+ * starts `app.id`, and on an Android below 13 before a setting is read or changed. On iOS the language is the device's: read first, set
  * before each run's first step, put back at the end. On Android it is the app's own: set before each
  * run's first step, or after each `install_app` step when the scenario installs its app, cleared for
  * the variants that name none and at the end. Then a device
@@ -309,6 +309,9 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
   }
   if (language && platform === "android" && !appId) {
     throw new TapdanceError("USAGE", `The variant ${language} needs app.id in the scenario on Android: the language is set for that one app`, { hint: "Add app: { id: <the app's package name> } to the scenario." });
+  }
+  if (language && platform === "android" && !scenario.steps.some((step) => step.action === "launch_app" && step.args.relaunch && step.args.app_id === appId)) {
+    throw new TapdanceError("USAGE", `The variant ${language} needs the scenario to start ${appId} again, its app.id: on Android the language is set for that one app`, { hint: "Give the launch_app step with relaunch: true the same app_id as app.id." });
   }
   // Android keeps a language per app, and only for an installed one: a scenario that installs its app gets the language after each install.
   const installs = Boolean(scenario.app?.path) || scenario.steps.some((step) => step.action === "install_app");
