@@ -200,6 +200,8 @@ and `host up --idle-stop` commands write them.
   intent fields, `input tap <x> <y>` (a raw tap, for system screens that ignore the automation helper),
   `dumpsys window displays` (which app is in front),
   `settings get global animator_duration_scale` (whether animations are on),
+  `cmd locale set-app-locales <package> --locales <locale>` (one app's language) and
+  `cmd locale set-app-locales <package>` with nothing after it (that language cleared),
   `settings get secure high_text_contrast_enabled` and `settings put secure high_text_contrast_enabled`
   with `0` or `1` (high contrast text), `dumpsys notification`, the notification shade, a
   shell test notification, and files: base64 on stdin or stdout to `/sdcard/{Download,

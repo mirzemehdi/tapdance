@@ -35,6 +35,22 @@ file means the code exists, not that it has been tested on every platform.
   the matrix at a variant that is not `landscape`: that variant gets the note "The last screen is
   landscape: the app did not turn." On an iOS simulator the picture of a landscape screen lies on
   its side.
+- Screen matrix: two more variants by name, `right-to-left` (the app in Arabic, `ar`) and
+  `long-words` (the app in German, `de`), each light at the default text size in that language
+  (`tapdance matrix --variants`, SDK `variants`, MCP `variants`). On iOS the device's language is
+  read before the first change, set before each run's first step and put back at the end. On
+  Android 13 or later the app's own language is set, before each run's first step or after each
+  install in a scenario that installs its app, and cleared at the end. `matrix.json` has
+  `language` on these variants and `restored.language` (on Android `system`). Refused before a
+  device is leased: a scenario with no `launch_app` step that has `relaunch: true`, and on Android
+  one with no `app.id`; an Android device below API 33 is refused before a setting is changed. On
+  iOS an app with no Arabic or German localization keeps its own language and direction; on
+  Android an app that supports right-to-left mirrors its layout even with no Arabic texts. The
+  "may be clipped" rule that compares two text sizes never takes these variants. Unit-tested with
+  fake providers; not run on a device ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
+- SDK: the `app-locale` device operation with no `locale` clears an app's own language on Android,
+  so the app follows the device's language again. Through a worker guard that is one more exact
+  command (`adb shell cmd locale set-app-locales <package>`). Unit-tested; not run on a device.
 - SDK: `runScenario` option `afterStep`, called after each step that passed, with the step; what it
   throws fails that step.
 - `tapdance device setting high-contrast <on|off>` (MCP `set_device_setting`, name `high-contrast`):
