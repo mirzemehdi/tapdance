@@ -77,6 +77,11 @@ describe("tapdance tester (built CLI, no device)", () => {
     expect(shown.code, shown.stderr).toBe(0);
     for (const out of [list.stdout, shown.stdout]) expect(out).not.toMatch(/^Source: built in\.$/m);
     expect(shown.stdout.split("\n").filter((l) => l.startsWith("Source:"))).toHaveLength(1);
+    // A zero-width non-joiner in a folder's name is part of the name: it is printed.
+    const persian = join(mkdtempSync(join(tmpdir(), "td-tester-cwd-")), "\u0645\u06CC\u200C\u062E");
+    mkdirSync(join(persian, "tapdance-testers"), { recursive: true });
+    writeFileSync(join(persian, "tapdance-testers", "ours.yaml"), OWN.replace("name: first-run", "name: ours"));
+    expect(tapdance(["tester", "list"], persian).stdout).toContain("\u0645\u06CC\u200C\u062E");
     // The JSON keeps the real path: JSON writes a line break as an escape.
     expect((JSON.parse(tapdance(["--json", "tester", "list"], cwd).stdout) as { folder: string }).folder).toContain("x\nSource: built in.\n");
   });

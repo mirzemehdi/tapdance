@@ -22,13 +22,18 @@ export const TESTER_TYPES_FOLDER = "tapdance-testers";
 
 const DOCS = "https://github.com/mirzemehdi/tapdance/blob/main/docs/tester-types.md";
 
-/** A control character, a line or paragraph separator, or an invisible format character (a direction override): what could make text of a file look like a line of Tapdance's own. */
-const CONTROL = /[\p{Cc}\p{Cf}\u2028\u2029]/gu;
+/**
+ * A control character, a line or paragraph separator, or a character that reorders or hides text (a
+ * direction embedding, override, isolate or mark, a byte order mark, a tag character): what could
+ * make text of a file look like a line of Tapdance's own. The zero-width joiner and non-joiner are
+ * not among them: Persian, Indic text and some emoji need them.
+ */
+const CONTROL = /[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C\uFEFF\u{E0000}-\u{E007F}]/gu;
 
 /** Text of a file, or the path of one, as a message or a brief may repeat it: with none of those characters. */
 const plain = (text: string): string => text.replace(CONTROL, "?");
 
-const line = (max: number) => z.string().min(1).max(max).regex(/^[^\p{Cc}\p{Cf}\u2028\u2029]*$/u, "one line, with no line break, no control character and no invisible format character");
+const line = (max: number) => z.string().min(1).max(max).regex(/^[^\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C\uFEFF\u{E0000}-\u{E007F}]*$/u, "one line, with no line break, no control character and no character that reorders or hides text");
 const lines = z.array(line(300)).min(1).max(12);
 const count = (most: number) => z.number("a positive whole number").int("a positive whole number").min(1, "a positive whole number").max(most);
 

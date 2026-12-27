@@ -97,10 +97,10 @@ budget:
 | Field | Required | What it is |
 | --- | --- | --- |
 | `name` | yes | The id: lower case letters, digits and single dashes, at most 40 characters. `tapdance tester show` takes it. |
-| `title` | yes | One line, at most 120 characters, with no control character and no invisible format character. |
+| `title` | yes | One line, at most 120 characters, with no control character and no character that reorders or hides text. |
 | `variant` | no | One device variant by name, from the table `tapdance matrix --variants` runs ([a screen matrix](scenarios.md#a-screen-matrix)). The brief tells the agent to set it before the mission and to put it back at the end. A name that is no variant is refused with the names there are. A variant that runs on a device of its own (`small-screen`, `tablet`, `oldest-os`) is refused too: a type's variant is a setting of the device the agent holds; the agent leases the device it wants, and a mission may say which. |
 | `platforms` | no | `android`, `ios` or both: the platforms the type is written for. Both when left out. A `variant` that none of them can set is refused: `reduced-motion` needs an Android emulator, so a type with it and `platforms: [ios]` is no valid file. |
-| `mission` | yes | What to try: 1 to 12 lines, each one line of at most 300 characters, with no control character and no invisible format character. |
+| `mission` | yes | What to try: 1 to 12 lines, each one line of at most 300 characters, with no control character and no character that reorders or hides text. |
 | `finding` | yes | What counts as a finding: 1 to 12 lines, as above. |
 | `budget` | yes | `steps`, `minutes` or both, each a positive whole number (`steps` at most 10000, `minutes` at most 600). |
 
@@ -130,10 +130,12 @@ Put your files into the folder **`tapdance-testers`** of the project: beside the
 - Two files with the same `name` are refused, and so is a file that is not a valid tester type: the
   list then fails and names the file.
 - The text of a file is printed into the brief as it is, so a line of a file cannot hold a control
-  character (an escape sequence, a line or paragraph separator) or an invisible format character
-  (a direction override, a zero-width space): the file is refused, and the message repeats no such
-  character of it. The path of the folder is printed with each such character as `?`; the JSON
-  output keeps the path as it is.
+  character (an escape sequence, a line or paragraph separator) or a character that reorders or
+  hides text (a direction embedding, override, isolate or mark, a byte order mark, a tag
+  character): the file is refused, and the message repeats no such character of it. The zero-width
+  joiner and non-joiner, which Persian, Indic text and some emoji need, are allowed. The path of
+  the folder is printed with each refused character as `?`; the JSON output keeps the path as it
+  is.
 
 A file in this folder is instructions your agent follows, like the project's other instructions for
 agents. It comes with the project's code: read a type that someone else added before you tell an

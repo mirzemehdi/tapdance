@@ -103,12 +103,22 @@ describe("tester type files", () => {
 });
 
 describe("text of a tester type file cannot pass as Tapdance's own", () => {
-  it("refuses a control character, a line or paragraph separator and an invisible format character in the title, the mission and the findings", () => {
-    for (const [what, char] of [["escape", "\\e"], ["vertical tab", "\\v"], ["form feed", "\\f"], ["tab", "\\t"], ["next line", "\\N"], ["line separator", "\\L"], ["paragraph separator", "\\P"], ["delete", "\\x7f"], ["right-to-left override", "\\u202E"], ["zero width space", "\\u200B"]] as const) {
+  it("refuses a control character, a line or paragraph separator and a character that reorders or hides text in the title, the mission and the findings", () => {
+    const hidden = [["left-to-right embedding", "\\u202A"], ["right-to-left override", "\\u202E"], ["left-to-right isolate", "\\u2066"], ["pop directional isolate", "\\u2069"], ["left-to-right mark", "\\u200E"], ["right-to-left mark", "\\u200F"], ["arabic letter mark", "\\u061C"], ["byte order mark", "\\uFEFF"], ["language tag", "\\U000E0001"], ["cancel tag", "\\U000E007F"]] as const;
+    for (const [what, char] of [["escape", "\\e"], ["vertical tab", "\\v"], ["form feed", "\\f"], ["tab", "\\t"], ["next line", "\\N"], ["line separator", "\\L"], ["paragraph separator", "\\P"], ["delete", "\\x7f"], ...hidden] as const) {
       expect(refusal(yaml().replace("title: A person who buys one thing", `title: "A person${char}who buys"`)).message, what).toContain("title: ");
       expect(refusal(yaml().replace("  - Put one item into the cart.", `  - "Put${char}one item"`)).message, what).toContain("mission[0]: ");
       expect(refusal(yaml().replace("  - A total that is not the sum of its items.", `  - "A total${char}that"`)).message, what).toContain("finding[0]: ");
     }
+  });
+
+  it("a zero-width joiner and non-joiner, which Persian, Indic text and some emoji need, are text of a file like any other", () => {
+    const type = parseTesterType(yaml().replace("  - Put one item into the cart.", '  - "\\u0645\\u06CC\\u200C\\u062E\\u0648\\u0627\\u0647\\u0645 and \\U0001F469\\u200D\\U0001F4BB"').replace("title: A person who buys one thing", 'title: "\\u0915\\u094D\\u200D\\u0937"'), { filename: "shopper.yaml" });
+    expect(type.mission[0]).toBe("\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645 and \u{1F469}\u200D\u{1F4BB}");
+    expect(type.title).toBe("\u0915\u094D\u200D\u0937");
+    expect(testerBrief(type)).toContain(`- ${type.mission[0]}`);
+    // The same in the path of a project's folder: it is printed as it is.
+    expect(testerBrief({ ...TYPE, source: "project", path: "/p/\u0645\u06CC\u200C\u062E/tapdance-testers/mine.yaml" })).toContain("/p/\u0645\u06CC\u200C\u062E/tapdance-testers/mine.yaml");
   });
 
   it("a refusal repeats no control character of the file: not of a key, not of a variant's name", () => {
@@ -393,6 +403,12 @@ describe("a tester type's brief", () => {
     expect(DEVICE_SETTING_READS.map((s) => s.name as string)).not.toContain("airplane");
     expect(DEVICE_SETTING_READS.map((s) => s.name as string)).not.toContain("appearance");
     expect(names("ios")).not.toContain("animations");
+  });
+
+  it("the interrupted type gives both forms of the call that turns the device and turns it back", async () => {
+    const interrupted = (await builtInTesterTypes()).find((t) => t.name === "interrupted")!;
+    const brief = testerBrief(interrupted, { appId: "dev.tapdance.demo", platform: "ios" });
+    for (const value of ["landscape", "portrait"]) expect(brief).toContain(`set_device_setting {"name":"orientation","value":"${value}"}  (shell: tapdance device setting orientation ${value})`);
   });
 
   it("the offline type gives both forms of the call that turns the network off and on", async () => {

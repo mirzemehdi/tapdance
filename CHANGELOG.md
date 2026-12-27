@@ -26,8 +26,8 @@ file means the code exists, not that it has been tested on every platform.
   `the-change`); a project's own go into its `tapdance-testers` folder, where a type with a
   built-in type's name replaces it and the list says so. Tapdance runs no tester and calls no
   model: the user's own agent does the testing, and nothing of a brief is enforced but the device
-  settings its calls set. A project file's text cannot hold a control character or an invisible
-  format character, and only regular files of the folder with plain names are read. Unit-tested;
+  settings its calls set. A project file's text cannot hold a control character or a character
+  that reorders or hides text, and only regular files of the folder with plain names are read. Unit-tested;
   four briefs (three built-in types and a project's own on the variant `high-contrast`) were
   followed from a shell on an Android emulator, each before the last fixes those sessions led to
   ([evidence](docs/testing/evidence/2026-12-27-tester-types.md)); the MCP tools, iOS and the other

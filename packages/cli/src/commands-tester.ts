@@ -8,8 +8,8 @@ function platformArg(value: string): Platform {
   throw new TapdanceError("USAGE", `--platform must be android or ios, not "${value}"`);
 }
 
-/** A path as the list prints it: a folder's name is the user's, so a line break or another control or format character in it is not printed. */
-const plain = (path: string): string => path.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, "?");
+/** A path as the list prints it: a folder's name is the user's, so a line break, another control character or a character that reorders or hides text is not printed (the characters a tester type file's lines cannot hold). */
+const plain = (path: string): string => path.replace(/[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C\uFEFF\u{E0000}-\u{E007F}]/gu, "?");
 
 const from = (t: ListedTesterType): string => (t.source === "built-in" ? "built in" : `project: ${plain(t.path ?? "")}${t.replacesBuiltIn ? " (replaces the built-in type)" : ""}`);
 
