@@ -208,6 +208,13 @@ export const android = {
   animatorScale(): DeviceCommand {
     return { tool: "adb", args: ["shell", "settings", "get", "global", "animator_duration_scale"] };
   },
+  /** High contrast text (Settings › Accessibility): `1` when on, `0` or `null` (never set) when off. */
+  highTextContrast(): DeviceCommand {
+    return { tool: "adb", args: ["shell", "settings", "get", "secure", "high_text_contrast_enabled"] };
+  },
+  setHighTextContrast(on: boolean): DeviceCommand {
+    return { tool: "adb", args: ["shell", "settings", "put", "secure", "high_text_contrast_enabled", on ? "1" : "0"] };
+  },
   notifications(): DeviceCommand {
     return { tool: "adb", args: ["shell", "dumpsys", "notification", "--noredact"] };
   },
@@ -280,5 +287,12 @@ export const ios = {
   },
   statusBarClear(): DeviceCommand {
     return { tool: "simctl", args: ["status_bar", "clear"] };
+  },
+  /**
+   * Increase Contrast (Settings › Accessibility › Display & Text Size). With no state simctl prints
+   * `enabled`, `disabled`, `unsupported` or `unknown`. Simlock puts the simulator after `ui`.
+   */
+  increaseContrast(state?: "enabled" | "disabled"): DeviceCommand {
+    return { tool: "simctl", args: ["ui", "increase_contrast", ...(state ? [state] : [])] };
   },
 };

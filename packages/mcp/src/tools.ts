@@ -430,6 +430,7 @@ export const TOOLS: ToolDefinition[] = [
       "Change (or, without value, read) a setting on the leased device. Changes last until the lease ends (every lease starts from a clean device).",
       "wifi | bluetooth | airplane | mobile-data | animations: on|off (Android; the iOS simulator uses the Mac's network and cannot go offline, so wifi/airplane are refused there).",
       "location: on|off, or latitude+longitude to move the device. appearance: light|dark|toggle. text-size: extra-small … accessibility-extra-extra-extra-large.",
+      "high-contrast: on|off, or no value to read it (Android: high contrast text; iOS simulator: Increase Contrast).",
       "permission: value grant|deny|reset, permission camera|microphone|photos|contacts|notifications|location|calendar|…, app_id.",
       "faceid|touchid: match|nonmatch|enroll|unenroll (iOS). fingerprint: match|nonmatch (Android). reset-keychain (iOS, every app).",
       "orientation: portrait|landscape (= landscape-left)|landscape-left|landscape-right|portrait-upside-down. status-bar-time: HH:MM (or H:MM), clear, or no value to read it (iOS, for screenshots).",

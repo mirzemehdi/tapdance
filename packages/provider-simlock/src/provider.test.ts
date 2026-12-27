@@ -912,6 +912,42 @@ describe("iOS gaps (#48-#50)", () => {
     expect(execs).toBe(0);
   });
   // MOCKED: a fake lease exec. No device.
+  it("high-contrast sets and reads Android's high contrast text and the iOS simulator's Increase Contrast", async () => {
+    const { runDeviceOperation } = await import("./device-operations.js");
+    const on = (platform: "android" | "ios", stdout: string, value?: string) => {
+      const sent: unknown[] = [];
+      const handle = { provider: "simlock", leaseId: "l", sessionId: "s", platform, deviceId: "D" } as never;
+      const ctx = { client: {} as never, scope: {}, exec: (async (c: unknown) => (sent.push(c), { exitCode: 0, stdout, stderr: "" })) as never, local: true };
+      return { sent, result: runDeviceOperation(ctx, handle, { kind: "setting", change: { name: "high-contrast", ...(value !== undefined ? { value } : {}) } }) };
+    };
+    const androidOn = on("android", "", "on");
+    expect(await androidOn.result).toMatchObject({ ok: true, message: "high-contrast → on (Android's high contrast text)" });
+    expect(androidOn.sent).toEqual([{ tool: "adb", args: ["shell", "settings", "put", "secure", "high_text_contrast_enabled", "1"] }]);
+    expect(on("android", "", "off").sent).toEqual([{ tool: "adb", args: ["shell", "settings", "put", "secure", "high_text_contrast_enabled", "0"] }]);
+    const androidRead = on("android", "1\n");
+    expect(await androidRead.result).toMatchObject({ ok: true, message: "High contrast text is on", data: { highContrast: "on" } });
+    expect(androidRead.sent).toEqual([{ tool: "adb", args: ["shell", "settings", "get", "secure", "high_text_contrast_enabled"] }]);
+    // A device that never had the switch touched answers `null`.
+    for (const off of ["0\n", "null\n", ""]) expect(await on("android", off).result).toMatchObject({ message: "High contrast text is off", data: { highContrast: "off" } });
+    const iosOn = on("ios", "", "on");
+    expect(await iosOn.result).toMatchObject({ ok: true, message: "high-contrast → on (the simulator's Increase Contrast)" });
+    expect(iosOn.sent).toEqual([{ tool: "simctl", args: ["ui", "increase_contrast", "enabled"] }]);
+    expect(on("ios", "", "off").sent).toEqual([{ tool: "simctl", args: ["ui", "increase_contrast", "disabled"] }]);
+    const iosRead = on("ios", "enabled\n");
+    expect(await iosRead.result).toMatchObject({ ok: true, message: "Increase Contrast is on", data: { highContrast: "on" } });
+    expect(iosRead.sent).toEqual([{ tool: "simctl", args: ["ui", "increase_contrast"] }]);
+    expect(await on("ios", "disabled\n").result).toMatchObject({ message: "Increase Contrast is off", data: { highContrast: "off" } });
+    // simctl's other two answers are no on or off.
+    await expect(on("ios", "unsupported\n").result).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    await expect(on("ios", "unknown\n").result).rejects.toMatchObject({ code: "DEVICE_ERROR" });
+    // Only on and off are values, and nothing is sent for another.
+    for (const platform of ["android", "ios"] as const) {
+      const bad = on(platform, "", "toggle");
+      await expect(bad.result).rejects.toMatchObject({ code: "USAGE", message: "high-contrast takes on or off" });
+      expect(bad.sent).toEqual([]);
+    }
+  });
+  // MOCKED: a fake lease exec. No device.
   it("device shell says when it cut a long output and how much it kept", async () => {
     const { runDeviceOperation } = await import("./device-operations.js");
     const android = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "android", deviceId: "emulator-5554" } as never;
