@@ -749,7 +749,7 @@ Writes one result for several finished runs into `--out <folder>` (made when it 
 `summary.html`, `summary.json` and `summary-message.txt`. Each `<run-folder>` is a folder
 `tapdance run` wrote (it holds a `report.json`) or a folder `tapdance matrix` wrote (it holds a
 `matrix.json`). A folder named twice is one run and one row. The command needs no device and no
-session, and it posts nothing. It read the folders of real runs once, all of them passed and
+session, and it posts nothing. It has read the folders of real runs, all of them passed and
 finished, with one path that held no folder
 ([evidence](testing/evidence/2026-12-27-runs-summary.md)); a failed or unsure run and a run that
 ended early are unit-tested only, with reports written by hand ([STATUS](../STATUS.md) Y-32).

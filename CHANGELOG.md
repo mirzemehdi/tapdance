@@ -55,10 +55,11 @@ file means the code exists, not that it has been tested on every platform.
   `no-report`), the worst verdict first. A folder with no report is a row that says so, and the
   one verdict (`fail`, `no-result`, `unsure` or `pass`, by the rule of the pull request comment) is
   then never a pass. Folders of one name are shown with as much of their paths as tells them
-  apart, and a folder named twice is one row. Unit-tested with reports written by hand. An earlier
-  build of it read the folders of real runs, all passed and finished, and a path with no folder
-  ([evidence](docs/testing/evidence/2026-12-27-runs-summary.md)): `finished` and `no-report` rows
-  and the NO RESULT verdict were seen; a failed or unsure run, `stopped`, `timed-out` and
+  apart, and a folder named twice is one row. Unit-tested with reports written by hand. It read
+  the folders of real runs, all passed and finished, and a path with no folder
+  ([evidence](docs/testing/evidence/2026-12-27-runs-summary.md)): `finished` and `no-report` rows,
+  the NO RESULT verdict and `no-result` in `summary.json`, two folders of one name told apart and
+  a folder named twice as one row were seen; a failed or unsure run, `stopped`, `timed-out` and
   `no-device` were not.
 - `tapdance proof comment`: the table of the runs has a "How it ended" column, and a
   `tapdance matrix` folder (its `matrix.json`) is taken as one run: a row, the verdict of each

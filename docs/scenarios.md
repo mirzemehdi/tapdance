@@ -509,7 +509,7 @@ and `summary-message.txt`. The page has one verdict and a row per run, the worst
 the scenario's name and the folder's, the device, the variants a screen matrix finished, the
 verdict and how the run ended. A folder with no report is a row that says so, and the verdict is
 then never a pass ([reference](cli-reference.md#proof-summary)). `tapdance proof comment` takes a
-matrix folder too, as one run. Both read the folders of real runs once, all of them passed and
+matrix folder too, as one run. Both have read the folders of real runs, all of them passed and
 finished ([evidence](testing/evidence/2026-12-27-runs-summary.md)); a failed or unsure run and a run
 that ended early are unit-tested only, with reports written by hand ([STATUS](../STATUS.md) Y-32).
 
