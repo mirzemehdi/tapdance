@@ -331,6 +331,18 @@ async function setting(ctx: DeviceOperationContext, handle: LeaseHandle, change:
         message: `The device language is now ${value}. Apps take it when they start: relaunch the app (and Settings) to see it; the Home Screen keeps its labels until the simulator restarts.`,
       };
     }
+    case "high-contrast": {
+      if (value === undefined) {
+        const said = (await run(ctx, isAndroid ? android.highTextContrast() : ios.increaseContrast(), "read high-contrast")).stdout.trim();
+        if (!isAndroid && said === "unsupported") throw notSupported("This simulator has no Increase Contrast");
+        if (!isAndroid && said !== "enabled" && said !== "disabled") throw new TapdanceError("DEVICE_ERROR", `The simulator did not say whether Increase Contrast is on (it answered "${said}")`);
+        const highContrast = said === (isAndroid ? "1" : "enabled") ? "on" : "off";
+        return { ok: true, message: `${isAndroid ? "High contrast text" : "Increase Contrast"} is ${highContrast}`, data: { highContrast } };
+      }
+      if (value !== "on" && value !== "off") throw new TapdanceError("USAGE", "high-contrast takes on or off");
+      await run(ctx, isAndroid ? android.setHighTextContrast(value === "on") : ios.increaseContrast(value === "on" ? "enabled" : "disabled"), "set high-contrast");
+      return { ok: true, message: `high-contrast → ${value} (${isAndroid ? "Android's high contrast text" : "the simulator's Increase Contrast"})` };
+    }
     case "status-bar-time": {
       if (isAndroid) throw notSupported("status-bar-time is iOS only");
       if (value === undefined) {

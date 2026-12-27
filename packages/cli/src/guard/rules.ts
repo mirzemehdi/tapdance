@@ -364,6 +364,9 @@ export function execOf(body: unknown, policy: GuardPolicy, lease: { physical?: b
     if (a.length === 4 && a[0] === "status_bar" && a[1] === "override" && a[2] === "--time" && CLOCK.test(a[3]!)) return plain("settings");
     if (a.length === 2 && a[0] === "status_bar" && a[1] === "clear") return plain("settings");
     if (a.length === 2 && a[0] === "status_bar" && a[1] === "list") return plain("inspection");
+    // Increase Contrast (`setting high-contrast`): that one option, read or set to one of its two states.
+    if (a.length === 2 && a[0] === "ui" && a[1] === "increase_contrast") return plain("inspection");
+    if (a.length === 3 && a[0] === "ui" && a[1] === "increase_contrast" && (a[2] === "enabled" || a[2] === "disabled")) return plain("settings");
     // The device-wide language (#49): the global AppleLanguages / AppleLocale defaults, nothing else.
     if (a.length === 7 && a[0] === "spawn" && a[1] === "defaults" && a[2] === "write" && a[3] === "-g") {
       if (a[4] === "AppleLanguages" && a[5] === "-array" && /^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|\d{3}))?$/.test(a[6]!)) return plain("settings");
@@ -404,6 +407,9 @@ export function execOf(body: unknown, policy: GuardPolicy, lease: { physical?: b
   if (s.length === 3 && s[0] === "dumpsys" && s[1] === "window" && s[2] === "displays") return plain("inspection");
   // Whether animations are on (`setting animations` with no value): that one key, read only.
   if (s.length === 4 && s[0] === "settings" && s[1] === "get" && s[2] === "global" && s[3] === "animator_duration_scale") return plain("inspection");
+  // High contrast text (`setting high-contrast`): that one key, read, or set to 0 or 1.
+  if (s.length === 4 && s[0] === "settings" && s[1] === "get" && s[2] === "secure" && s[3] === "high_text_contrast_enabled") return plain("inspection");
+  if (s.length === 5 && s[0] === "settings" && s[1] === "put" && s[2] === "secure" && s[3] === "high_text_contrast_enabled" && (s[4] === "0" || s[4] === "1")) return plain("settings");
   // Notifications: an emulator's own shade is inspection; a physical phone's can hold the owner's
   // messages, so reading it (and posting anywhere) needs `notifications`.
   if (s.length === 3 && s[0] === "dumpsys" && s[1] === "notification" && s[2] === "--noredact") return plain(lease.physical ? "notifications" : "inspection");

@@ -670,6 +670,12 @@ describe("worker guard: hardening", () => {
       dc.android.chromeNotifications(),
       dc.android.focusedWindow(),
       dc.android.animatorScale(),
+      dc.android.highTextContrast(),
+      dc.android.setHighTextContrast(true),
+      dc.android.setHighTextContrast(false),
+      dc.ios.increaseContrast(),
+      dc.ios.increaseContrast("enabled"),
+      dc.ios.increaseContrast("disabled"),
       dc.android.shade(true),
       dc.android.postNotification("Hi there", "Body with $(stuff)"),
       dc.android.pushShared("/sdcard/Download/song.mid", "TVRoZA=="),
@@ -716,6 +722,21 @@ describe("worker guard: hardening", () => {
       { tool: "adb", args: ["shell", "settings", "get", "global", "animator_duration_scale; reboot"] },
       { tool: "adb", args: ["shell", "settings", "get", "secure", "android_id"] },
       { tool: "adb", args: ["shell", "settings", "get", "global", "animator_duration_scale"], stdin: "x" },
+      // High contrast text is that one key with 0 or 1, and Increase Contrast one option with two states.
+      { tool: "adb", args: ["shell", "settings", "put", "secure", "high_text_contrast_enabled", "1; reboot"] },
+      { tool: "adb", args: ["shell", "settings", "put", "secure", "high_text_contrast_enabled", "2"] },
+      { tool: "adb", args: ["shell", "settings", "put", "secure", "accessibility_enabled", "1"] },
+      { tool: "adb", args: ["shell", "settings", "put", "secure", "high_text_contrast_enabled", "1", "x"] },
+      { tool: "adb", args: ["shell", "settings", "put", "secure", "high_text_contrast_enabled"] },
+      { tool: "adb", args: ["shell", "settings", "put", "global", "high_text_contrast_enabled", "1"] },
+      { tool: "adb", args: ["shell", "settings", "get", "secure", "high_text_contrast_enabled", "x"] },
+      { tool: "adb", args: ["shell", "settings", "put", "secure", "high_text_contrast_enabled", "1"], stdin: "x" },
+      { tool: "adb", args: ["shell", "settings", "get", "secure", "high_text_contrast_enabled"], stdin: "x" },
+      { tool: "simctl", args: ["ui", "increase_contrast", "enabled; rm"] },
+      { tool: "simctl", args: ["ui", "increase_contrast", "enabled", "x"] },
+      { tool: "simctl", args: ["ui", "increase_contrast", "enabled"], stdin: "x" },
+      { tool: "simctl", args: ["ui", "booted", "increase_contrast", "enabled"] },
+      { tool: "simctl", args: ["ui", "appearance", "dark"] },
       // The settle probe (#79) passes only as the exact fixed string, with no stdin.
       { tool: "adb", args: ["shell", `${dc.GUEST_STATE}; reboot`] },
       { tool: "adb", args: ["shell", `${dc.GUEST_STATE}\nreboot`] },
@@ -757,6 +778,21 @@ describe("worker guard: hardening", () => {
     // On a phone too, as which app is in front: one value of the system, nothing of its owner.
     expect(execOf(dc.android.animatorScale(), defaults, { physical: true }).ok).toBe(true);
     expect(execOf(dc.android.animatorScale(), GuardPolicySchema.parse({ allow: { deviceShell: false, inspection: false } })).ok).toBe(false);
+    // high-contrast: the read is inspection and the change a setting, on Android and on iOS.
+    const noSettings = GuardPolicySchema.parse({ allow: { deviceShell: false, settings: false } });
+    const noInspection = GuardPolicySchema.parse({ allow: { deviceShell: false, inspection: false } });
+    for (const read of [dc.android.highTextContrast(), dc.ios.increaseContrast()]) {
+      expect(execOf(read, noSettings).ok, read.args.join(" ")).toBe(true);
+      expect(execOf(read, noInspection).ok, read.args.join(" ")).toBe(false);
+    }
+    for (const change of [dc.android.setHighTextContrast(true), dc.ios.increaseContrast("enabled")]) {
+      expect(execOf(change, noInspection).ok, change.args.join(" ")).toBe(true);
+      expect(execOf(change, noSettings).ok, change.args.join(" ")).toBe(false);
+    }
+    // A physical lease gets the same answers as an emulator's: the rules do not ask what the device is.
+    expect(execOf(dc.android.highTextContrast(), defaults, { physical: true }).ok).toBe(true);
+    expect(execOf(dc.android.setHighTextContrast(true), defaults, { physical: true }).ok).toBe(true);
+    expect(execOf(dc.android.setHighTextContrast(true), noSettings, { physical: true }).ok).toBe(false);
     expect(execOf(dc.android.postNotification("a", "b"), defaults).ok).toBe(true);
     expect(execOf(dc.android.postNotification("a", "b"), defaults, { physical: true }).ok).toBe(false);
     expect(execOf({ tool: "adb", args: ["shell", "input", "tap", "1", "2; reboot"] }, defaults).ok).toBe(false);

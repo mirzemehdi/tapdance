@@ -194,11 +194,14 @@ and `host up --idle-stop` commands write them.
   with Screen Recording permission, and anything unknown) are refused.
 - **Exact `exec` argument lists** (one shared list, `device-commands.ts`, checked against the guard by a
   test). Allowed: `simctl terminate <bundle id>`, `simctl spawn log show` with Tapdance's fixed flags,
-  `simctl status_bar override --time HH:MM` / `clear`; `adb shell am force-stop <package>`,
+  `simctl status_bar override --time HH:MM` / `clear`, `simctl ui increase_contrast` alone (a read) or
+  with `enabled` / `disabled`; `adb shell am force-stop <package>`,
   `adb shell pidof <package>`, `adb logcat` with fixed flags, `adb shell am start -W` with validated
   intent fields, `input tap <x> <y>` (a raw tap, for system screens that ignore the automation helper),
   `dumpsys window displays` (which app is in front),
-  `settings get global animator_duration_scale` (whether animations are on), `dumpsys notification`, the notification shade, a
+  `settings get global animator_duration_scale` (whether animations are on),
+  `settings get secure high_text_contrast_enabled` and `settings put secure high_text_contrast_enabled`
+  with `0` or `1` (high contrast text), `dumpsys notification`, the notification shade, a
   shell test notification, and files: base64 on stdin or stdout to `/sdcard/{Download,
   Pictures,DCIM,Documents,Movies,Music}/<name>` or a debuggable app's own `files/`, `cache/`,
   `databases/`, `shared_prefs/`, `no_backup/` (24 MB at most; the file may sit in one subfolder, such as

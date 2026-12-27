@@ -328,6 +328,7 @@ export const DEVICE_SETTINGS = [
   "status-bar-time",
   "browser-first-run",
   "language",
+  "high-contrast",
 ] as const;
 export type DeviceSettingName = (typeof DEVICE_SETTINGS)[number];
 

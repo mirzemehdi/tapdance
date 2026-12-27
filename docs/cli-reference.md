@@ -361,7 +361,10 @@ the device is wiped on release.
 - `setting`: `wifi`, `bluetooth`, `airplane`, `mobile-data`, `animations` (`on`/`off`; on the iOS
   simulator `wifi`/`airplane` are refused, because it uses the Mac's network and cannot go offline, and
   `animations` has no switch), `location`
-  (`on`/`off`, or `--lat`/`--lon`), `appearance` (`light`/`dark`/`toggle`), `text-size`, `faceid`/`touchid`
+  (`on`/`off`, or `--lat`/`--lon`), `appearance` (`light`/`dark`/`toggle`), `text-size`,
+  `high-contrast` (`on`/`off`; Android: high contrast text, the secure setting
+  `high_text_contrast_enabled`; iOS simulator: Increase Contrast; without a value it reads it, and
+  `--json` has `data.highContrast`), `faceid`/`touchid`
   (iOS), `fingerprint` (Android), `permission <grant|deny|reset> --permission <p> --app <id>`,
   `reset-keychain` (iOS), `orientation` (`portrait`, `landscape` = `landscape-left`, `landscape-right`,
 `portrait-upside-down`; without a value it reads portrait or landscape from the screen size),
@@ -1652,8 +1655,8 @@ Commands:
                                     appearance, text-size, faceid, touchid,
                                     fingerprint, permission, reset-keychain,
                                     orientation, status-bar-time,
-                                    browser-first-run, language. Values: on|off
-                                    for the switches; appearance
+                                    browser-first-run, language, high-contrast.
+                                    Values: on|off for the switches; appearance
                                     light|dark|toggle; orientation
                                     portrait|landscape|landscape-left|landscape-right|portrait-upside-down;
                                     browser-first-run off. The iOS simulator's
@@ -1913,8 +1916,8 @@ Usage: tapdance device setting [options] <name> [value]
 Change (or, without a value, read) a device setting: wifi, bluetooth, airplane,
 mobile-data, location, animations, appearance, text-size, faceid, touchid,
 fingerprint, permission, reset-keychain, orientation, status-bar-time,
-browser-first-run, language. Values: on|off for the switches; appearance
-light|dark|toggle; orientation
+browser-first-run, language, high-contrast. Values: on|off for the switches;
+appearance light|dark|toggle; orientation
 portrait|landscape|landscape-left|landscape-right|portrait-upside-down;
 browser-first-run off. The iOS simulator's clock is the Mac's and cannot be set
 
