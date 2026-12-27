@@ -23,8 +23,12 @@ file means the code exists, not that it has been tested on every platform.
   With no `--variants` the matrix runs its four variants as before. `matrix.png` and `matrix.html`
   hold any number of variants, two to a row. The "may be clipped" rule that compares two text sizes
   now pairs the two variants of an appearance by their text size and never takes `landscape` or
-  `reduced-motion`. Unit-tested with fake providers only: the two new variants have not run on a
-  device ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
+  `reduced-motion`. `landscape` is set after each `launch_app` step that passed, because Android
+  takes a turn back once the Home Screen has been in front, and on Android an app locked to portrait
+  gets the note with the status its run had. Both new variants ran on an Android emulator; `landscape` has
+  not run on an iOS simulator ([a screen matrix](docs/scenarios.md#a-screen-matrix)).
+- SDK: `runScenario` option `afterStep`, called after each step that passed, with the step; what it
+  throws fails that step.
 
 ### Changed
 

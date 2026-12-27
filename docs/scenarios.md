@@ -575,9 +575,9 @@ one more setting:
 | `landscape` | the orientation `landscape` | Android, iOS |
 | `reduced-motion` | animations `off`: by the code, Android's three animation scales set to 0 | Android |
 
-`landscape` and `reduced-motion` are unit-tested with a fake provider only: neither has run on a
-device ([STATUS](../STATUS.md) Y-27), and they are in no release yet. What is said below about
-the device is read from the code.
+Both ran on an Android emulator
+([evidence](testing/evidence/2026-12-27-matrix-variants-android.md)); `landscape` has not run on an
+iOS simulator ([STATUS](../STATUS.md) Y-27). They are in no release yet.
 
 - A name that is no variant, a name given twice, and `reduced-motion` on iOS (the simulator has no
   switch for animations) are refused before a device is leased.
@@ -589,13 +589,17 @@ the device is read from the code.
 - The animations are read from one of Android's three animation scales, the animator duration: any
   value but 0 counts as `on`, and all three are set to 1 or to 0. A device with other scales (half
   speed, or only one scale at 0) is therefore not left as it was.
+- `landscape` is set after each `launch_app` step that passed, not before the first step: Android
+  takes a turn back once the Home Screen has been in front, and an install or a relaunch shows it.
+  A scenario with no `launch_app` step gets the turn before its first step. A scenario that goes to
+  the Home Screen in the middle of its run loses the turn again.
 - A `landscape` variant whose last screen is still higher than wide has a `note`: "The last screen
-  is portrait: the app did not turn." A note never changes `status`.
-- Not known from a device: what happens when the screen in front cannot turn. On Android the
-  device may refuse the turn (`DEVICE_ERROR`) while the Home Screen or an app locked to one
-  orientation is in front. The Home Screen is in front before the first run on a device just
-  leased; after that, the app of the run before is. A refusal in the first run is an error of the
-  command; in a later run the matrix stops there.
+  is portrait: the app did not turn." A note never changes `status`. On Android an app locked to
+  portrait gets this note and the status its run had, and the refused turn takes about a minute;
+  such an app has not run on iOS.
+- Any other refusal of the turn is an error (`DEVICE_ERROR`): before the first step it is an error
+  of the command in the first run and stops the matrix in a later one; after a `launch_app` step it
+  fails that step, and the matrix goes on with the next variant.
 - `landscape` is `landscape-left`. A device that was in landscape before the matrix is put back to
   `landscape-left`, whichever way it was turned. On Android, setting an orientation also turns
   auto-rotate off, and the matrix does not turn it on again.
@@ -702,7 +706,8 @@ console.log(report.verdict.status, report.proofPath);
 `runScenario` takes `artifactsDir` (the folder `--out` names) and `baseline` (the folder
 `--baseline` names). `beforeSteps` is called once the session holds the device and before the first
 step, with `{ leased }` (whether this run leased it); what it throws stops the run there, and a
-device this run leased stays leased.
+device this run leased stays leased. `afterStep` is called after each step that passed, with the
+step; what it throws fails that step.
 `runMatrix(tapdance, scenario, { artifactsDir, keepLease, onVariant, variants })` runs
 [a screen matrix](#a-screen-matrix) and returns what `matrix.json` holds; `MATRIX_VARIANT_NAMES`
 lists the names `variants` takes.

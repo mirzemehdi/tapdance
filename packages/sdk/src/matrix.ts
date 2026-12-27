@@ -260,7 +260,8 @@ async function captureLast(tapdance: Tapdance, dir: string, name: string): Promi
  * per variant, `matrix.png`, `matrix.html` and `matrix.json`. `variants` names the variants; a name
  * that is none, a name given twice, an empty list, and `reduced-motion` on iOS are refused before a
  * device is leased. Appearance and text size are set before each run's first step and put back at
- * the end, also when a run throws; so are orientation and animations when a variant changes them,
+ * the end, also when a run throws; so are orientation and animations when a variant changes them
+ * (landscape after each `launch_app` step that passed, when the scenario has one),
  * and the other variants then run with what the device had before the first change. Then a device
  * the first run leased is released unless `keepLease`. A failed variant is a result. The first run throwing before
  * its first step (no device, a setting the device refuses) throws here too, after the settings are

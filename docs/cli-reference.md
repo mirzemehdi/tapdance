@@ -660,9 +660,10 @@ Runs a scenario file once per variant on one device: light and dark, each at the
 `--variants <names>` runs the variants named, separated by commas, each once and in that order:
 `light-default`, `light-largest`, `dark-default`, `dark-largest`, `landscape` and `reduced-motion`
 (Android only: animations off). The last two are light at the default text size with that one
-setting more, and are unit-tested only: neither has run on a device. When one of them is named, the
-other variants run with the orientation and the animations the device had, and both are put back at
-the end. A name that is no variant, a name given twice and `reduced-motion` on iOS are refused
+setting more; both ran on an Android emulator, `landscape` has not run on an iOS simulator. When one
+of them is named, the other variants run with the orientation and the animations the device had, and
+both are put back at the end. `landscape` is set after each `launch_app` step, and on Android an app
+locked to portrait gets a note, not a failure. A name that is no variant, a name given twice and `reduced-motion` on iOS are refused
 before a device is leased.
 It prints one line per variant (its verdict and the path of its `proof.html`), the texts that may be
 clipped, the error when the matrix stopped early, then PASS, FAIL or UNSURE, what appearance and

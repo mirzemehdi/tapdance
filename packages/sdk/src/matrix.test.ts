@@ -440,6 +440,16 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     expect(m.restored).toMatchObject({ orientation: { value: "portrait", source: "read", done: true }, animations: { value: "on", source: "read", done: true } });
     expect([later.provider.orientation, later.provider.animatorScale]).toEqual(["portrait", "1.0"]);
 
+    // The turn after the second run's app start is refused, and not as an app that keeps its orientation: that step fails, and the matrix goes on.
+    const turn = await setup();
+    turn.provider.refuseAt = 8;
+    const n = await runMatrix(turn.t, SCENARIO, { variants: ["reduced-motion", "landscape", "light-default"] });
+    expect(n.error).toBeUndefined();
+    expect(n.variants.map((v) => [v.name, v.status])).toEqual([["reduced-motion", "pass"], ["landscape", "fail"], ["light-default", "pass"]]);
+    const failed = JSON.parse(readFileSync(join(n.variants[1]!.runDir, "report.json"), "utf8")) as { steps: Array<{ action: string; status: string; error?: { code: string; message: string } }> };
+    expect(failed.steps.find((step) => step.status === "fail")).toMatchObject({ action: "launch_app", error: { code: "DEVICE_ERROR", message: "orientation landscape was refused" } });
+    expect(turn.provider.orientation).toBe("portrait");
+
     // A change before the first run's first step is refused: the command fails, and what was changed before it is put back.
     const first = await setup();
     first.provider.refuseAt = 3;
