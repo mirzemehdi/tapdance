@@ -897,6 +897,7 @@ const NOT_REPLAYED = new Set([
   "add_finding",
   "list_tester_types",
   "get_tester_brief",
+  "replay_finding",
 ]);
 
 /**

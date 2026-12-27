@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Tapdance, TapdanceError, builtInTesterTypes, getTesterType, parseScenario, testerBrief, testerTypesDir, type LeaseHandle, type LeaseRequest } from "@tapdance/sdk";
 import { FakeProvider } from "@tapdance/sdk/testing";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
 import { SERVER_INSTRUCTIONS, SERVER_VERSION, TOOLS, createMcpServer, createProgressRouter, runHttp, startRenewal } from "./index.js";
 
@@ -16,6 +16,7 @@ const REQUIRED = [
   "inspect_screen", "tap", "swipe", "type_text", "press_key", "take_screenshot", "start_recording", "stop_recording",
   "get_logs", "get_crash_logs", "get_test_artifacts", "wait_for", "handle_alert", "list_tools", "execute_tool", "list_apps",
   "uninstall_app", "kill_app", "build_app", "clipboard", "tap_sequence", "clear_app_data", "set_device_setting", "push_file", "pull_file", "notifications", "measure_performance", "device_shell", "run_scenario", "run_screen_matrix", "request_human", "add_finding", "list_tester_types", "get_tester_brief",
+  "replay_finding",
 ];
 
 /** Minimal valid arguments per tool, for the strictness check. */
@@ -65,6 +66,7 @@ const VALID_ARGS: Record<string, Record<string, unknown>> = {
   add_finding: { title: "The total is wrong" },
   list_tester_types: {},
   get_tester_brief: { name: "first-run" },
+  replay_finding: { finding: "1", expect: { expect_visible: { text: "Total 21.00" } } },
 };
 
 const DEVICE_ACTIONS = ["launch_app", "stop_app", "install_app", "tap", "swipe", "type_text", "press_key", "handle_alert", "start_recording", "stop_recording"];
@@ -308,6 +310,96 @@ describe("MCP agent flow", () => {
     // The baseline's folder is no longer inside the project: the page is written without its screenshots, and the result says so.
     const less = (await call("add_finding", { title: "After the folder was taken away" })).json;
     expect(less).toMatchObject({ count: 2, notes: [expect.stringContaining("the page is written without the baseline's screenshots")] });
+  });
+
+  // MOCKED (FakeProvider): what the tool writes, runs and records, not a run on a device.
+  it("replay_finding: writes the scenario that proves a finding beside the run's scenario file, runs it with run_now and records the outcome; the default run is never a replay's; paths outside the project are refused", async () => {
+    const { call, provider } = await connect();
+    const expect_ = { expect_visible: { text: "Total 21.00", timeout_ms: 100 } };
+    const none = await call("replay_finding", { finding: "1", expect: expect_ });
+    expect(none.json).toMatchObject({ error: { code: "USAGE", hint: expect.stringContaining("run_scenario") } });
+    await call("lease_device", { platform: "android" });
+    // A made-up password, not a real one.
+    const scenario = { name: "Shop", steps: [{ type_text: { text: "hunter22x" } }, { checkpoint: { name: "home" } }, { tap: { text: "Cart" } }, { checkpoint: { name: "cart" } }, { tap: { text: "Pay" } }] };
+
+    // A run that got its scenario inline names no file to take the steps from.
+    await call("run_scenario", { scenario });
+    await call("add_finding", { title: "The total is wrong", checkpoint: "cart" });
+    expect((await call("replay_finding", { finding: "1", expect: expect_ })).json).toMatchObject({ error: { code: "USAGE", message: expect.stringContaining("names no scenario file") } });
+
+    // Paths outside the project directory.
+    const outside = realpathSync(await mkdtemp(join(tmpdir(), "td-mcp-replay-")));
+    const flows = join(outside, "flows");
+    const file = join(flows, "shop.scenario.yaml");
+    await mkdir(flows);
+    await writeFile(file, JSON.stringify(scenario));
+    const out = join(outside, "runs", "shop");
+    for (const args of [{ expect: expect_, run: outside }, { expect: expect_, scenario: file }, { expect: expect_, out: join(outside, "x.scenario.yaml") }, { record: join(outside, "replay-1") }]) {
+      expect((await call("replay_finding", { finding: "1", ...args })).json, JSON.stringify(args)).toMatchObject({ error: { code: "FORBIDDEN" } });
+    }
+    const roots = process.env["TAPDANCE_ALLOWED_ROOTS"];
+    process.env["TAPDANCE_ALLOWED_ROOTS"] = outside;
+    try {
+      const run = (await call("run_scenario", { path: file, out })).json as { evidenceDir: string };
+      expect(run.evidenceDir).toBe(out);
+      await call("add_finding", { title: "The total is wrong", checkpoint: "cart", run: out });
+      const report = readFileSync(join(out, "report.json"), "utf8");
+      const held = readdirSync(out).sort();
+
+      // The scenario file the report names obeys the project-directory rule too.
+      process.env["TAPDANCE_ALLOWED_ROOTS"] = join(outside, "runs");
+      expect((await call("replay_finding", { finding: "1", expect: expect_, run: out })).json).toMatchObject({ error: { code: "FORBIDDEN" } });
+      process.env["TAPDANCE_ALLOWED_ROOTS"] = outside;
+
+      // Without run_now: the file beside the scenario, nothing on the device, and nothing new in the run's folder.
+      const calls = provider.calls.length;
+      const beside = join(flows, "shop-finding-1-replay.scenario.yaml");
+      const written = (await call("replay_finding", { finding: "1", expect: expect_ })).json;
+      // The reply names the file and does not repeat it: what the scenario types is not in the reply.
+      expect(written).not.toHaveProperty("scenario");
+      expect(JSON.stringify(written)).not.toContain("hunter22x");
+      expect(written).toMatchObject({ number: 1, steps: 4, scenarioPath: beside, expectation: 'expect_visible text "Total 21.00"', notes: [expect.stringContaining("typed text")], limits: expect.arrayContaining([expect.stringContaining("not the cause")]) });
+      expect(parseScenario(readFileSync(beside, "utf8"), { filename: beside }).steps.map((s) => s.action)).toEqual(["type_text", "checkpoint", "tap", "checkpoint", "expect_visible"]);
+      expect(provider.calls.length).toBe(calls);
+      expect(readdirSync(out).sort()).toEqual(held);
+      expect((await call("replay_finding", { finding: "1", expect: expect_, out: join(out, "x.scenario.yaml") })).json).toMatchObject({ error: { code: "USAGE", message: expect.stringContaining("inside the run's folder") } });
+
+      // With run_now: the screen does not show it, so the finding is reproduced. The replay fails a check, so it has findings of its own.
+      provider.visibleText = ["Total 12.00"];
+      provider.screen = { app: "com.example.app", elements: [{ ref: "@e1", role: "button" }], truncated: false, warnings: [] };
+      const replayed = (await call("replay_finding", { finding: "The total is wrong", expect: expect_, run_now: true })).json;
+      expect(replayed).toMatchObject({
+        number: 1,
+        status: "reproduced",
+        finding: { evidence: "screenshot", replay: { status: "reproduced", scenario: "shop-finding-1-replay.scenario.yaml", run: "replay-1" } },
+        replayProofPath: join(out, "replay-1", "proof.html"),
+        proofPath: join(out, "proof.html"),
+      });
+      expect(JSON.stringify(replayed)).not.toContain("hunter22x");
+      expect(existsSync(join(out, "replay-1", "findings.json"))).toBe(true);
+      expect(readFileSync(join(out, "proof.html"), "utf8")).toContain("reproduced by replay");
+      // The run's report and verdict are as they were.
+      expect(readFileSync(join(out, "report.json"), "utf8")).toBe(report);
+      // The default run is still the finding's run, not the replay's: a claim goes there, and so does the next replay.
+      expect((await call("add_finding", { title: "Pay is too easy to hit", checkpoint: "home" })).json).toMatchObject({ findingsPath: join(out, "findings.json"), count: 2 });
+      expect((await call("replay_finding", { finding: "2", expect: expect_, run_now: true })).json).toMatchObject({ number: 2, finding: { title: "Pay is too easy to hit" }, replayDir: join(out, "replay-2") });
+
+      // Modes that do not go together.
+      expect((await call("replay_finding", { finding: "1", expect: expect_, record: join(out, "replay-1") })).json).toMatchObject({ error: { code: "USAGE" } });
+      expect((await call("replay_finding", { finding: "1", run: out })).json).toMatchObject({ error: { code: "USAGE", message: expect.stringContaining("expect") } });
+
+      // The replay run by itself, into a folder of the run's folder, then recorded: the fix is in.
+      provider.visibleText = ["Total 21.00"];
+      await call("run_scenario", { path: beside, out: join(out, "replay-1") });
+      const recorded = (await call("replay_finding", { finding: "1", record: join(out, "replay-1") })).json;
+      expect(recorded).toMatchObject({ status: "not-reproduced", finding: { replay: { status: "not-reproduced", run: "replay-1" } } });
+      // A replay's folder that is not a folder of the run's folder is refused.
+      await call("run_scenario", { path: beside, out: join(outside, "beside") });
+      expect((await call("replay_finding", { finding: "1", run: out, record: join(outside, "beside") })).json).toMatchObject({ error: { code: "USAGE", message: expect.stringContaining("not inside") } });
+    } finally {
+      if (roots === undefined) delete process.env["TAPDANCE_ALLOWED_ROOTS"];
+      else process.env["TAPDANCE_ALLOWED_ROOTS"] = roots;
+    }
   });
 
   // MOCKED (FakeProvider): what a host says each model can start is for the screen matrix, and is left out of the tool's answer.

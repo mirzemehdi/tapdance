@@ -35,7 +35,7 @@ Global flags for every command: `--json`, `-c, --config <path>`, `--session <id>
 | Apps | [`app install / launch / stop / kill / build / uninstall / clear / list`](#app) |
 | UI | [`ui inspect / audit / tap / type / swipe / wait / sequence / alert / key`](#ui) |
 | Evidence | [`screenshot`](#screenshot), [`record start / stop`](#record), [`logs`](#logs), [`artifacts`](#artifacts) |
-| Scenarios | [`run`](#run), [`finding add`](#finding-add), [`proof comment`](#proof-comment), [`proof summary`](#proof-summary), [`proof media`](#proof-media) |
+| Scenarios | [`run`](#run), [`finding add`](#finding-add), [`finding replay`](#finding-replay), [`proof comment`](#proof-comment), [`proof summary`](#proof-summary), [`proof media`](#proof-media) |
 | Tester types | [`tester list / show`](#tester) |
 | Hosting (on the host) | [`host up`](#host-up), [`host status / pause / resume / warm / builds / artifacts / token / gh-login / down`](#host) |
 | Hosting (on the agent's machine) | [`connect`](#connect), [`connect --list`](#connect), [`disconnect`](#connect) |
@@ -767,6 +767,69 @@ Unit-tested; run on folders that runs on an Android emulator and an iOS simulato
 ([evidence](testing/evidence/2026-12-27-findings-file.md)). The notes, and the refusals of a
 report the page cannot be made from and of a finding no failed check stands behind, were added
 after those runs and are unit-tested only.
+
+### `finding replay`
+
+```text
+tapdance finding replay <finding> [--run <folder>] [--scenario <file>]
+    (--expect-visible <text> | --expect-visible-id <id> | --expect-not-visible <text> |
+     --expect-not-visible-id <id> | --expect-app <app-id>) [--out <file>] [--run-now]
+tapdance finding replay <finding> [--run <folder>] --record <folder>
+```
+
+Writes the scenario that proves a finding of a finished run: the `platform`, `device` and `app`
+blocks of the run's scenario, its steps up to and including the finding's checkpoint, and one
+expectation step that holds once the finding is fixed. `<finding>` is the finding's number in the
+run's `findings.json` (`1` is the first; the proof page shows it) or its exact title; digits alone
+are always a number. Exactly one of the five expectation flags is given. `--run` is the folder of
+the finding's run; without it the command takes the latest run of this session that is not a
+replay.
+
+The steps come from the scenario file the run came from: the one `report.json` names, or
+`--scenario <file>` when it has moved or the run got its scenario inline. The file is compared
+with the report step for step and refused when it no longer fits, with the step that differs. The
+replay's scenario is written beside that file as
+`<run folder>-finding-<number>-replay.scenario.yaml`, or to the `.yaml` or `.yml` file `--out`
+names. It has the typed text of the original, passwords too, so it belongs where the original
+lives: an `--out` inside the run's folder is refused, and a run's folder gets no copy of a
+scenario. Nothing is leased or run, and `tapdance run` replays the file like any other.
+
+`--run-now` also runs the scenario on this session's device, into the folder `replay-<number>` of
+the run's folder, and records the outcome on the finding in `findings.json` as `replay`:
+`{ status, scenario?, run?, at }`. `status` is `reproduced` (every step before the expectation
+passed and the expectation failed), `not-reproduced` (every step passed, the expectation too) or
+`not-replayed` (a step before the expectation failed, the expectation failed for another reason
+than what the screen shows, or the replay could not start). `--record <folder>` writes no scenario
+and records the outcome of a replay that `tapdance run` wrote into `<folder>`, which has to be a
+folder of the run's folder and has to hold the run's steps up to the checkpoint and then one
+expectation; it takes no expectation, no `--scenario`, no `--out` and no `--run-now`.
+
+After an outcome is recorded the run's `proof.html` and `proof-message.txt` are written again
+with the status beside the finding's evidence label, taken from the replay's own `report.json`;
+a replay whose folder is not there is shown as "replay not found". The evidence label,
+`report.json` and the run's verdict are never changed. With `--json` stdout is
+`{ finding, number, scenarioPath, steps, expectation, limits, notes }` when the file is only
+written (`steps` counts the run's steps in the file; the file's content, which has typed text, is
+not in the output), and `{ finding, number, status, scenarioPath?, replayDir?, replayProofPath?, error?, findingsPath, proofPath, proofMessagePath, limits, notes? }`
+when an outcome is recorded. Exit code 0 for each of the three statuses, except a replay that
+could not start: it is recorded as `not-replayed` and the command exits with the code of the
+error that stopped it (3 with no device), with the error in `error`. Exit code 2 for an unknown
+or ambiguous finding (the message lists the run's findings), a finding with no checkpoint, a
+scenario file that is not there, is not named or no longer fits the report, no expectation or
+more than one, an `--out` inside the run's folder (by any spelling or through a link), with
+another ending or that is the run's scenario file itself, a `--record` folder
+that is not inside the run's folder or is not the replay of that finding, and a `findings.json`
+that cannot be read; a refused call writes nothing.
+
+A replay shows the steps and the expectation, not the cause; `reproduced` depends on the
+expectation that was written, so a wrong expectation gives a false `reproduced`; device settings
+and calls that are not scenario steps are not replayed, so a finding seen only under such a
+setting may come out `not-reproduced`; the replay's steps are compared with the run's by type and
+name only, so other changes to the scenario file are not seen. The command prints these limits
+each time. The whole
+example, the three outcomes and the refusals are in [Findings](findings.md#replay-a-finding).
+Unit-tested with a fake provider and with reports written by hand, and run on an Android
+emulator before the last fixes ([evidence](testing/evidence/2026-12-27-finding-replay.md)).
 
 ### `tester`
 
@@ -2852,15 +2915,22 @@ Usage: tapdance finding [options] [command]
 The findings of a scenario run (findings.json in the run's folder)
 
 Options:
-  -h, --help             display help for command
+  -h, --help                  display help for command
 
 Commands:
-  add [options] <title>  Add a finding to a scenario run, marked as claimed by
-                         the agent and pointing at a checkpoint of that run, and
-                         write the run's proof.html and proof-message.txt again
-                         with it. Never changes the run's verdict. Needs no
-                         device
-  help [command]         display help for command
+  add [options] <title>       Add a finding to a scenario run, marked as claimed
+                              by the agent and pointing at a checkpoint of that
+                              run, and write the run's proof.html and
+                              proof-message.txt again with it. Never changes the
+                              run's verdict. Needs no device
+  replay [options] <finding>  Write the scenario that proves a finding of a run,
+                              beside the scenario file the run came from: that
+                              file's steps up to the finding's checkpoint, then
+                              one expectation that holds once the finding is
+                              fixed. With --run-now, run it on this session's
+                              device and record on the finding whether it was
+                              reproduced. Never changes the run's verdict
+  help [command]              display help for command
 ```
 
 ### `tapdance finding add`
@@ -2879,6 +2949,63 @@ Options:
   --run <folder>       the folder of the run (default: this session's latest
                        run)
   -h, --help           display help for command
+```
+
+### `tapdance finding replay`
+
+```text
+Usage: tapdance finding replay [options] <finding>
+
+Write the scenario that proves a finding of a run, beside the scenario file the
+run came from: that file's steps up to the finding's checkpoint, then one
+expectation that holds once the finding is fixed. With --run-now, run it on this
+session's device and record on the finding whether it was reproduced. Never
+changes the run's verdict
+
+Options:
+  --run <folder>                the folder of the run (default: this session's
+                                latest run that is not a replay)
+  --scenario <file>             the scenario file the run came from (default:
+                                the one the run's report names)
+  --expect-visible <text>       the expectation: this text is on screen
+  --expect-visible-id <id>      the expectation: an element with this id is on
+                                screen
+  --expect-not-visible <text>   the expectation: this text is not on screen
+  --expect-not-visible-id <id>  the expectation: no element with this id is on
+                                screen
+  --expect-app <app-id>         the expectation: this app is in the foreground
+  --out <file>                  where to write the scenario file, a .yaml or
+                                .yml file outside the run's folder (default:
+                                <run
+                                folder>-finding-<number>-replay.scenario.yaml
+                                beside the run's scenario file)
+  --run-now                     run the scenario on this session's device, into
+                                the folder replay-<number> of the run's folder,
+                                and record the outcome on the finding
+  --record <folder>             write no scenario: record on the finding the
+                                outcome of a replay that `tapdance run` wrote
+                                into this folder, a folder of the run's folder
+  -h, --help                    display help for command
+
+<finding> is the finding's number in the run's findings.json (1 is the first; the proof page shows
+it), or its exact title. Digits alone are always a number: a finding with the title "2" is named by
+its number. Give exactly one expectation: what the screen shows once the finding is fixed.
+Without --run-now nothing is leased or run: the scenario file is written, and `tapdance run`
+replays it like any other.
+
+The steps come from the scenario file the run came from, which has to be as the run ran it. The
+file that is written has that file's typed text, passwords too: it is written beside it, never
+into the run's folder, which is shared whole.
+
+The outcome, recorded on the finding as replay.status:
+  reproduced      every step before the expectation passed and the expectation failed
+  not-reproduced  every step passed, the expectation too: it is fixed, or the claim was wrong
+  not-replayed    a step before the expectation failed, or the replay could not start
+
+A replay shows the steps and the expectation, not the cause.
+reproduced depends on the expectation that was written for the finding: a wrong expectation gives a false reproduced.
+Device settings and calls that are not scenario steps are not replayed: a finding seen only under such a setting may come out not-reproduced.
+The replay's steps are compared with the run's by type and name only: other changes to the scenario file (a device, an app, a typed text of the same length, a timeout) are not seen.
 ```
 
 ### `tapdance tester`

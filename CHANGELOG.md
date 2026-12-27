@@ -10,6 +10,36 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Added
+
+- A finding that proves itself by replay (Y-34): `tapdance finding replay <finding>` (SDK
+  `writeFindingReplay`, `replayFinding` and `recordFindingReplay`; MCP `replay_finding`) writes a
+  scenario for a finding of a run: the device and app of the run's scenario, its steps up to and
+  including the finding's checkpoint, and one expectation that holds once the finding is fixed
+  (`--expect-visible`, `--expect-visible-id`, `--expect-not-visible`, `--expect-not-visible-id` or
+  `--expect-app`). `<finding>` is the finding's number in `findings.json` or its exact title. The
+  steps come from the scenario file the run came from (the one `report.json` names, or
+  `--scenario <file>`), which is checked against the report step for step. The file is written
+  beside that scenario file, or to `--out`, and never into the run's folder: it has the scenario's
+  typed text, and a run's folder holds none. `--run-now` runs it into the folder `replay-<number>`
+  of the run's folder and writes the outcome on the finding as `replay` (`status`, `scenario`,
+  `run`, `at`); `--record <folder>` records a replay that `tapdance run` wrote. `status` is
+  `reproduced` (every step before the expectation passed and the expectation failed),
+  `not-reproduced` (every step passed) or `not-replayed` (an earlier step failed, or the replay
+  could not start). The proof page and the message show it beside the finding's evidence label,
+  taken from the replay's own report each time they are written, the page with a link to the
+  replay's own proof page; the evidence label and the run's verdict do not change. Tapdance calls
+  no model: the expectation is the caller's, and a wrong one gives a false `reproduced`. A finding
+  with no checkpoint (a crash) is refused. `findings.json` stays `version` 1
+  ([findings](docs/findings.md#replay-a-finding)). Unit-tested, and run from the command line on
+  an Android emulator before the last fixes, where the three statuses were seen
+  ([evidence](docs/testing/evidence/2026-12-27-finding-replay.md)); the MCP tool and iOS were not
+  run.
+- The proof page shows each finding's number in `findings.json` ("Finding 2").
+- `tapdance finding add` and the MCP tool `add_finding` with no run named pass over the replay of a
+  finding (a run in a folder of another run's folder whose scenario's name starts with
+  "Replay: "), so the default stays the run the finding belongs to.
+
 ## [0.14.0] - 2026-12-27
 
 ### Added

@@ -2,7 +2,7 @@ import { access, readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { redactSecrets } from "@tapdance/core";
 import type { Baseline, Criterion, VerdictStatus } from "./baseline.js";
-import type { Finding } from "./findings.js";
+import { REPLAY_WORDS, type Finding, type ShownFinding } from "./findings.js";
 import { downscalePng } from "./image.js";
 import type { ScenarioReport, StepReport } from "./scenario.js";
 
@@ -244,7 +244,7 @@ export function renderProofMessage(report: ScenarioReport, findings: Finding[] =
     ...(notPassed.length > shown.length ? [`and ${notPassed.length - shown.length} more failed or not decided`] : []),
     ...(security.length ? [`Security, not judged: ${security.join(", ")}`] : []),
     ...(findings.length ? [`Findings: ${withEvidence.length} with evidence, ${without.length} without`] : []),
-    ...told.map((f) => plain(100, `${WHO[f.source]} (${f.evidence === "none" ? "no evidence" : f.evidence})`, `: ${f.title}`)),
+    ...told.map((f) => plain(100, `${WHO[f.source]} (${f.evidence === "none" ? "no evidence" : f.evidence}${f.replay ? `, ${replayWords(f)}` : ""})`, `: ${f.title}`)),
     ...(findings.length > told.length ? [`and ${findings.length - told.length} more finding${findings.length - told.length === 1 ? "" : "s"}`] : []),
     ...(git ? [plain(60, git)] : []),
   ];
@@ -322,7 +322,11 @@ function stepRow(data: ProofData, step: StepReport, seek: { video: number; offse
   return `<li class="st-${status}">${row}${failure}</li>`;
 }
 
-function findingRow(f: Finding): string {
+/** A replay's status in words; a replay whose run the folder does not hold has none to show. */
+const replayWords = (f: ShownFinding) => (f.replayMissing ? "replay not found" : REPLAY_WORDS[f.replay!.status]);
+
+/** `number` is the finding's place in findings.json, 1 for the first: the name `tapdance finding replay` takes. */
+function findingRow(f: ShownFinding, number: number): string {
   const lines = (f.detail ?? "").split("\n").filter((l) => l.trim());
   const detail =
     lines.length > 1
@@ -334,8 +338,12 @@ function findingRow(f: Finding): string {
   const link = (file: string, text = file) => `<a href="${esc(encodeURIComponent(file))}">${esc(text)}</a>`;
   const c = f.checkpoint;
   const pointed = c ? [...(c.screenshot ? [link(c.screenshot, "screenshot")] : []), ...(c.tree ? [link(c.tree, "UI tree")] : [])] : [];
+  // The replay's own run is a folder of this folder, and its page is in it. Its scenario is not: it has typed text, so it is a name and no link.
+  const replayed = f.replay && !f.replayMissing ? [...(f.replay.run ? [`<a href="${esc(encodeURIComponent(f.replay.run))}/proof.html">the replay&#39;s proof page</a>`] : []), ...(f.replay.scenario ? [`scenario <code>${esc(f.replay.scenario)}</code>`] : [])] : [];
   const where = [
+    `Finding ${number}`,
     `Evidence: <code>${f.evidence}</code>`,
+    ...(f.replay ? [`${replayWords(f)}${replayed.length ? ` (${replayed.join(", ")})` : ""}`] : []),
     ...(f.check ? [`check <code>${esc(f.check)}</code>`] : []),
     ...(c ? [`checkpoint &quot;${esc(c.name)}&quot;, step ${c.step}${pointed.length ? `: ${pointed.join(", ")}` : ""}`] : []),
     ...(f.files ?? []).map((file) => link(file)),
@@ -346,9 +354,12 @@ function findingRow(f: Finding): string {
 /** The findings of the run: the ones with evidence, then the ones without, each with who says so. */
 function findingsSection(findings: Finding[]): string {
   const { withEvidence, without } = byEvidence(findings);
-  const group = (title: string, list: Finding[]) => (list.length ? `<h3>${title}</h3>${list.map(findingRow).join("")}` : "");
+  const group = (title: string, list: Finding[]) => (list.length ? `<h3>${title}</h3>${list.map((f) => findingRow(f, findings.indexOf(f) + 1)).join("")}` : "");
+  const replay = findings.some((f) => f.replay)
+    ? " A replay ran the run&#39;s steps up to the finding&#39;s checkpoint and then one expectation written for the finding: reproduced means that expectation failed there. It shows the steps and the expectation, not the cause, and it does not change the verdict. The replay&#39;s steps are compared with the run&#39;s by type and name only, so other changes to its scenario file are not seen."
+    : "";
   return `<section id="findings"><h2>Findings</h2>
-<p class="meta">A finding decided by Tapdance comes from a check of this run. A finding claimed by the agent is a claim: it does not change the verdict.</p>
+<p class="meta">A finding decided by Tapdance comes from a check of this run. A finding claimed by the agent is a claim: it does not change the verdict.${replay}</p>
 ${group("With evidence", withEvidence)}${group("Without evidence", without)}</section>`;
 }
 
