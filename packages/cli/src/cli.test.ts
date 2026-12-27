@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BACKEND_SYNTAX, fromAgentDeviceError, installRefusalHint, repoKeyPath } from "@tapdance/provider-simlock";
@@ -445,6 +445,116 @@ describe("tapdance CLI (built)", () => {
     const broken = tapdance(["--json", "finding", "add", "Fifth", "--run", dir], { TAPDANCE_HOME: home });
     expect([broken.code, JSON.parse(broken.stdout).error.code]).toEqual([2, "USAGE"]);
     expect(JSON.parse(readFileSync(join(dir, "findings.json"), "utf8")).findings).toHaveLength(4);
+  });
+
+  it("finding replay: writes the scenario that proves a finding, records the outcome of a replay, and a replay that cannot start is not-replayed with the error's exit code (reports written by hand, no device)", () => {
+    const home = mkdtempSync(join(tmpdir(), "td-replay-home-"));
+    const dir = mkdtempSync(join(tmpdir(), "td-replay-"));
+    // The scenario the run came from lives in the project, not in the run's folder.
+    const project = mkdtempSync(join(tmpdir(), "td-replay-project-"));
+    const source = join(project, "shop.scenario.yaml");
+    writeFileSync(source, 'name: Shop\napp: { id: dev.tapdance.demo }\nsteps:\n  - type_text: { text: hunter22x, into_text: Password }\n  - tap: { text: Cart }\n  - checkpoint: { name: cart }\n');
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+    writeFileSync(join(dir, "step-03-checkpoint.png"), png);
+    writeFileSync(join(dir, "step-03-tree.json"), JSON.stringify({ elements: [{ ref: "@e1", role: "text", label: "Total 12.00" }] }));
+    const step = (index: number, action: string, name: string, more: Record<string, unknown> = {}) => ({ index, name, action, status: "pass", durationMs: 5, ...more });
+    const report = {
+      scenario: "Shop",
+      status: "pass",
+      startedAt: "2026-12-27T10:00:00.000Z",
+      finishedAt: "2026-12-27T10:00:02.000Z",
+      durationMs: 1200,
+      device: { platform: "android", model: "Pixel 8", osVersion: "34", leaseId: "lease-1", location: "local" },
+      environment: { tapdance: "0.0.0", node: "v22", host: "test" },
+      summary: { passed: 2, failed: 0, skipped: 0 },
+      steps: [step(1, "type_text", 'type_text (9 chars) into text "Password"'), step(2, "tap", 'tap text "Cart"'), step(3, "checkpoint", 'checkpoint "cart"', { checkpoint: { name: "cart" }, evidence: { screenshot: join(dir, "step-03-checkpoint.png"), tree: join(dir, "step-03-tree.json") } })],
+      checks: [],
+      verdict: { status: "pass", criteria: [{ kind: "step", name: '1. tap "Cart"', status: "pass", reason: "Passed" }] },
+      evidenceDir: dir,
+    };
+    writeFileSync(join(dir, "report.json"), JSON.stringify(report));
+    const run = (...args: string[]) => tapdance(["--json", "finding", "replay", ...args], { TAPDANCE_HOME: home });
+    const error = (r: { stdout: string }) => JSON.parse(r.stdout).error as { code: string; message: string; hint?: string };
+    expect(tapdance(["--json", "finding", "add", "The total is wrong", "--run", dir], { TAPDANCE_HOME: home }).code).toBe(0);
+
+    // The report names no scenario file: the file is named.
+    const unnamed = run("1", "--run", dir, "--expect-visible", "Total 21.00");
+    expect([unnamed.code, error(unnamed).message, error(unnamed).hint]).toEqual([2, expect.stringContaining("names no scenario file"), expect.stringContaining("--scenario")]);
+    const from = ["--run", dir, "--scenario", source];
+    // One expectation, no more and no fewer; a finding the run has.
+    expect([run("1", ...from).code, run("1", ...from, "--expect-visible", "a", "--expect-app", "com.example.app").code]).toEqual([2, 2]);
+    const unknown = run("2", ...from, "--expect-visible", "Total 21.00");
+    expect([unknown.code, error(unknown).message]).toEqual([2, expect.stringContaining("1. The total is wrong")]);
+    expect(run("1", "--expect-visible", "Total 21.00").code).toBe(2);
+    // A scenario file whose steps are not the run's any more is refused with the step that differs.
+    const changed = join(project, "changed.scenario.yaml");
+    writeFileSync(changed, readFileSync(source, "utf8").replace("text: Cart", "text: Basket"));
+    const unfit = run("1", "--run", dir, "--scenario", changed, "--expect-visible", "Total 21.00");
+    expect([unfit.code, error(unfit).message]).toEqual([2, expect.stringMatching(/step 2 is "tap text \\?"Basket/)]);
+    // Never into the run's folder, which is shared whole, and only as YAML.
+    const inside = run("1", ...from, "--expect-visible", "Total 21.00", "--out", join(dir, "x.scenario.yaml"));
+    expect([inside.code, error(inside).message]).toEqual([2, expect.stringContaining("inside the run's folder")]);
+    const json = run("1", ...from, "--expect-visible", "Total 21.00", "--out", join(project, "x.json"));
+    expect([json.code, error(json).message]).toEqual([2, expect.stringContaining(".yaml or .yml")]);
+
+    const written = run("1", ...from, "--expect-visible", "Total 21.00");
+    expect(written.code, written.stdout + written.stderr).toBe(0);
+    // Beside the scenario it was made from, named after the run's folder and the finding.
+    const name = `${basename(dir)}-finding-1-replay.scenario.yaml`;
+    const file = join(project, name);
+    expect(JSON.parse(written.stdout)).toMatchObject({ number: 1, scenarioPath: file, steps: 3, expectation: 'expect_visible text "Total 21.00"', notes: [expect.stringContaining("typed text of shop.scenario.yaml")] });
+    // The answer names the file and does not repeat it: what the scenario types is not in the output.
+    expect(JSON.parse(written.stdout)).not.toHaveProperty("scenario");
+    expect(written.stdout + written.stderr).not.toContain("hunter22x");
+    const scenario = parseScenario(readFileSync(file, "utf8"), { filename: file });
+    expect(scenario).toMatchObject({ name: "Replay: The total is wrong", app: { id: "dev.tapdance.demo" } });
+    expect(scenario.steps.map((s) => s.action)).toEqual(["type_text", "tap", "checkpoint", "expect_visible"]);
+    expect(JSON.parse(readFileSync(join(dir, "findings.json"), "utf8")).findings[0]).not.toHaveProperty("replay");
+    // Nothing new in the run's folder.
+    expect(readdirSync(dir).sort()).toEqual(["findings.json", "proof-message.txt", "proof.html", "report.json", "step-03-checkpoint.png", "step-03-tree.json"]);
+    const text = tapdance(["finding", "replay", "The total is wrong", ...from, "--expect-not-visible-id", "total_error", "--out", join(project, "other.scenario.yaml")], { TAPDANCE_HOME: home });
+    expect(text.code).toBe(0);
+    expect(text.stdout).toContain(`Wrote: ${join(project, "other.scenario.yaml")}`);
+    expect(text.stdout).toContain("3 steps of the run, then expect_not_visible");
+    expect(text.stdout).not.toContain("hunter22x");
+    // Not onto the scenario it is made from.
+    const onto = run("1", ...from, "--expect-visible", "Total 21.00", "--out", source);
+    expect([onto.code, error(onto).message]).toEqual([2, expect.stringContaining("the scenario the run came from")]);
+    expect(readFileSync(source, "utf8")).toContain("name: Shop");
+    expect(text.stdout).toContain(`tapdance finding replay 1 --run ${dir} --record ${join(dir, "replay-1")}`);
+    expect(text.stdout).toMatch(/note: This file has the typed text of shop\.scenario\.yaml/);
+    // What a replay cannot say is in the command's own output.
+    expect(text.stdout).toMatch(/not the cause[\s\S]*wrong expectation[\s\S]*not scenario steps[\s\S]*by type and name only/);
+
+    // --run-now with no device and no device block: the replay cannot start, which is recorded, and is still exit 3.
+    const noDevice = run("1", ...from, "--expect-visible", "Total 21.00", "--run-now");
+    expect(noDevice.code, noDevice.stdout + noDevice.stderr).toBe(3);
+    expect(JSON.parse(noDevice.stdout)).toMatchObject({ status: "not-replayed", error: { code: "NO_ACTIVE_LEASE" } });
+    expect(noDevice.stdout + noDevice.stderr).not.toContain("hunter22x");
+    expect(JSON.parse(readFileSync(join(dir, "findings.json"), "utf8")).findings[0]).toMatchObject({ evidence: "screenshot", replay: { status: "not-replayed", scenario: name } });
+    expect(readFileSync(join(dir, "proof-message.txt"), "utf8")).toContain("Claimed by the agent (screenshot, not replayed): The total is wrong");
+
+    // --record: the outcome of a replay that `tapdance run` wrote into a folder of the run's folder.
+    const replayDir = join(dir, "replay-1");
+    mkdirSync(replayDir);
+    const failed = { code: "ASSERTION_FAILED", message: '"Total 21.00" is not on screen (waited 10000 ms)' };
+    const replay = { ...report, scenario: "Replay: The total is wrong", status: "fail", evidenceDir: replayDir, steps: [...report.steps, { ...step(4, "expect_visible", 'expect_visible text "Total 21.00"'), status: "fail", error: failed }] };
+    writeFileSync(join(replayDir, "report.json"), JSON.stringify(replay));
+    expect(run("1", "--run", dir, "--record", replayDir, "--expect-visible", "x").code).toBe(2);
+    const recorded = run("1", "--run", dir, "--record", replayDir);
+    expect(recorded.code, recorded.stdout + recorded.stderr).toBe(0);
+    expect(JSON.parse(recorded.stdout)).toMatchObject({ status: "reproduced", finding: { replay: { status: "reproduced", run: "replay-1", at: "2026-12-27T10:00:02.000Z" } }, replayProofPath: join(replayDir, "proof.html") });
+    expect(readFileSync(join(dir, "proof.html"), "utf8")).toContain('reproduced by replay (<a href="replay-1/proof.html">');
+    // Every step passed, the expectation too.
+    writeFileSync(join(replayDir, "report.json"), JSON.stringify({ ...replay, status: "pass", steps: [...report.steps, step(4, "expect_visible", 'expect_visible text "Total 21.00"')] }));
+    const fixed = tapdance(["finding", "replay", "1", "--run", dir, "--record", replayDir], { TAPDANCE_HOME: home });
+    expect(fixed.stdout).toMatch(/^Finding 1: not reproduced/);
+    expect(fixed.stdout).toContain(join(replayDir, "proof.html"));
+    // A run that is not the replay of this finding, and a folder beside the run's folder.
+    writeFileSync(join(replayDir, "report.json"), JSON.stringify({ ...report, evidenceDir: replayDir }));
+    expect([run("1", "--run", dir, "--record", replayDir).code, run("1", "--run", dir, "--record", mkdtempSync(join(tmpdir(), "td-replay-beside-"))).code]).toEqual([2, 2]);
+    // The run's own report was never written to.
+    expect(readFileSync(join(dir, "report.json"), "utf8")).toBe(JSON.stringify(report));
   });
 
   it("proof comment: one comment from run folders, the same on stdout and in --out, and exit 2 for what is not a report", () => {

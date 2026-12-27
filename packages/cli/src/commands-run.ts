@@ -8,7 +8,7 @@ const MARK: Record<StepReport["status"], string> = { pass: green("✓"), fail: r
 const CHECK_MARK: Record<CheckStatus, string> = { pass: green("✓"), fail: red("✗"), unsure: yellow("?"), info: dim("·") };
 const VERDICT: Record<VerdictStatus, string> = { pass: green(bold("PASS")), fail: red(bold("FAIL")), unsure: yellow(bold("UNSURE")) };
 
-function stepLine(s: StepReport): string {
+export function stepLine(s: StepReport): string {
   const head = `${MARK[s.status]} ${String(s.index).padStart(2)} ${s.name} ${dim(s.status === "skipped" ? "skipped" : `${s.durationMs} ms`)}`;
   if (!s.error) return head;
   return `${head}\n     ${red(s.error.code)} ${s.error.message}${s.error.hint ? `\n     ${bold("fix:")} ${s.error.hint}` : ""}`;

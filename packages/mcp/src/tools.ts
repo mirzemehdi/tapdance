@@ -4,7 +4,7 @@ import { dirname, isAbsolute, relative, resolve } from "node:path";
 import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { DEVICE_SETTINGS, MATRIX_VARIANT_NAMES, TOOL_REGISTRY, TapdanceError, addFinding, downscalePng, getTesterType, latestRunDir, listTesterTypes, loadScenario, runMatrix, runScenario, testerBrief, testerTypeSummary, testerTypesDir, validateScenario, parseTarget, redactObject, toTapdanceError, toolStatus, withInstallHintFor, type ArtifactRef, type DeviceSettingName, type ElementTarget, type IntentSpec, type Tapdance } from "@tapdance/sdk";
+import { DEVICE_SETTINGS, MATRIX_VARIANT_NAMES, TOOL_REGISTRY, TapdanceError, addFinding, downscalePng, getTesterType, latestRunDir, listTesterTypes, loadScenario, recordFindingReplay, replayFinding, runMatrix, runScenario, testerBrief, testerTypeSummary, testerTypesDir, writeFindingReplay, validateScenario, parseTarget, redactObject, toTapdanceError, toolStatus, withInstallHintFor, type ArtifactRef, type DeviceSettingName, type ElementTarget, type IntentSpec, type Tapdance } from "@tapdance/sdk";
 
 /**
  * Tool definitions, kept apart from transport so tests can check every schema and handler without
@@ -710,6 +710,44 @@ export const TOOLS: ToolDefinition[] = [
     run: async (t, a) => {
       const testerType = await getTesterType(testerTypesDir(t.resolved), a["name"] as string);
       return json({ testerType, brief: testerBrief(testerType, { ...(a["app_id"] !== undefined ? { appId: a["app_id"] as string } : {}), ...(a["platform"] !== undefined ? { platform: a["platform"] as "android" | "ios" } : {}) }) });
+    },
+  },
+  {
+    name: "replay_finding",
+    title: "Replay a finding",
+    description:
+      "Make a finding of a scenario run prove itself. finding names it: its number in the run's findings.json as text (\"1\" is the first; the proof page shows it; digits alone are always a number) or its exact title. expect is one expectation step that holds once the finding is fixed: { expect_visible: { text } or { id } }, { expect_not_visible: { text } or { id } } or { expect_app: { app_id } }. The tool writes a scenario file: the device and app of the run's scenario, its steps up to and including the finding's checkpoint, then that expectation (scenarioPath; steps counts the run's steps in it, and the file's content is not in the reply). The steps come from the scenario file the run came from: the one its report names, or scenario when that file has moved or the run got its scenario inline (write that scenario to a file first). The file has to fit the run's report step for step, or the call is refused with the step that differs. The file is written beside that scenario file as <run folder>-finding-<number>-replay.scenario.yaml, or to out (.yaml or .yml), and never inside the run's folder: it has the typed text of the scenario, passwords too, and a run's folder is shared whole. Without run_now nothing is leased or run: run the file with run_scenario like any other. With run_now the scenario runs on this session's device (its device block is leased when the session holds none), into the folder replay-<number> of the run's folder, and the outcome is written on the finding in findings.json as replay: { status, scenario?, run?, at }. status is reproduced (every step before the expectation passed and the expectation failed: the bug is there), not-reproduced (every step passed, the expectation too: it is fixed, or the claim was wrong) or not-replayed (a step before the expectation failed, or the replay could not start, with the reason in error: the screen was never judged). record does only that last part for a replay run_scenario wrote: the folder of that run, which has to be a folder of the finding's run folder (give its out as <run>/replay-<number>) and has to hold the run's steps up to the checkpoint and then one expectation; expect, scenario, out and run_now are then not given. proof.html and proof-message.txt of the finding's run are written again and show the status beside the finding's evidence label, the page with a link to the replay's own proof page. The evidence label stays what it was, and the run's report and verdict are not changed. A finding with no checkpoint (a crash, fault lines, a claim on a run that passed no checkpoint) is refused. A replay shows the steps and the expectation, not the cause; reproduced depends on the expectation you wrote, so a wrong expectation gives a false reproduced; device settings and calls that are not scenario steps are not replayed, so a finding seen only under such a setting may come out not-reproduced; the replay's steps are compared with the run's by type and name only, so other changes to the scenario file are not seen. run is the folder of the finding's run inside the project directory; default: this session's latest run that is not a replay.",
+    input: z
+      .object({
+        finding: z.string().min(1).max(200).describe('The finding\'s number in findings.json as text ("1" is the first), or its exact title.'),
+        expect: z.record(z.string(), z.unknown()).optional().describe('What the screen shows once the finding is fixed, as one scenario step: { expect_visible: { text: "Total 21.00" } }.'),
+        run: z.string().min(1).max(4096).optional().describe("Folder of the finding's run inside the project directory; default: this session's latest run that is not a replay."),
+        scenario: z.string().min(1).max(4096).optional().describe("The scenario file the run came from, inside the project directory; default: the one the run's report names."),
+        out: z.string().min(1).max(4096).optional().describe("Where to write the scenario file (.yaml or .yml), inside the project directory and outside the run's folder; default: <run folder>-finding-<number>-replay.scenario.yaml beside the run's scenario file."),
+        run_now: z.boolean().optional().describe("Run the scenario on this session's device and record the outcome on the finding."),
+        record: z.string().min(1).max(4096).optional().describe("Write no scenario: the folder of a replay that has run, a folder of the run's folder, whose outcome is recorded on the finding."),
+      })
+      .strict(),
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    run: async (t, a) => {
+      const dir = a["run"] !== undefined ? confinePath(a["run"] as string) : await latestRunDir(t);
+      if (dir === undefined) throw new TapdanceError("USAGE", "This session has run no scenario, so there is no run with a finding to replay", { hint: "Call run_scenario and add_finding first, or name the run's folder with run." });
+      // The baseline's pictures go into the page again, and the scenario file a report names is read: both obey the project-directory rule too.
+      const page = { resolveBaseline: (folder: string) => confinePath(folder), resolveScenario: (file: string) => confinePath(file) };
+      if (a["record"] !== undefined) {
+        if (a["expect"] !== undefined || a["scenario"] !== undefined || a["out"] !== undefined || a["run_now"]) throw new TapdanceError("USAGE", "record takes no expect, scenario, out or run_now: it reads a replay that has run");
+        return json(await recordFindingReplay(dir, { finding: a["finding"] as string, replay: confinePath(a["record"] as string) }, page));
+      }
+      if (a["expect"] === undefined) throw new TapdanceError("USAGE", "Give expect, the expectation the replay ends with, or record, the folder of a replay that has run");
+      const input = {
+        finding: a["finding"] as string,
+        expect: a["expect"],
+        ...(a["scenario"] !== undefined ? { scenario: confinePath(a["scenario"] as string) } : {}),
+        ...(a["out"] !== undefined ? { out: confinePath(a["out"] as string) } : {}),
+      };
+      if (!a["run_now"]) return json(await writeFindingReplay(dir, input, page));
+      // App paths in the scenario obey the same project-directory rule as install_app.
+      return json(await replayFinding(t, dir, input, { ...page, run: { resolvePath: (p) => confinePath(p) } }));
     },
   },
   {

@@ -319,6 +319,18 @@ and each checkpoint's screenshot. Notes for the agent:
   unit-tested with a fake provider and was written by runs on an Android emulator
   ([evidence](testing/evidence/2026-12-26-screen-matrix-android.md#the-message-for-a-chat)); it is in
   release 0.13.0 and later.
+- A finding the agent adds to a run (`add_finding`, `tapdance finding add`) is a claim. To back it,
+  the agent writes what the screen shows once it is fixed as one expectation and replays the run's
+  steps up to the finding's checkpoint with it: `replay_finding` with `run_now`, or
+  `tapdance finding replay <finding> --run <folder> --expect-visible <text> --run-now`. The steps
+  come from the scenario file the run came from, so the run has to come from a file (a run of an
+  inline scenario names none: write it to a file and name it). The replay's scenario is written
+  beside that file, never into the run's folder, because it has the scenario's typed text. The
+  finding then says `reproduced`, `not-reproduced` or `not-replayed`, and the proof page links the
+  replay's own page. `reproduced` is as good as the expectation: a wrong one gives a false `reproduced`, and
+  a replay shows the steps and the expectation, not the cause. The command ran on an Android
+  emulator ([evidence](testing/evidence/2026-12-27-finding-replay.md)); the MCP tool did not. See
+  [replay a finding](findings.md#replay-a-finding).
 - Over MCP the agent does not start from an empty file. The server keeps the session's successful
   actions as `session.scenario.yaml` in the session's artifacts folder, with refs written as id or
   text where it can, and comments on what will not replay. Typed text is in it as typed, so a

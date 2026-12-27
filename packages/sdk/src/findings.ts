@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { z } from "zod";
 import { TapdanceError, redactObject } from "@tapdance/core";
 import type { CheckResult, CheckpointAudit } from "./checks.js";
-import type { StepReport } from "./scenario.js";
+import type { ScenarioReport, StepReport } from "./scenario.js";
 import { fingerprintOf, type FingerprintElement } from "./tapdance.js";
 
 /**
@@ -29,6 +29,14 @@ const FINDING_SOURCES = ["tapdance", "agent"] as const;
 const FINDING_EVIDENCE = ["crash", "log", "audit", "screenshot", "none"] as const;
 /** The checks a run writes findings for, each with the evidence it captures. */
 const CHECK_EVIDENCE = { crashes: "crash", fault_logs: "log", accessibility: "audit" } as const;
+/**
+ * What a replay of a finding showed: `reproduced` (every step before the expectation passed and the
+ * expectation failed), `not-reproduced` (every step passed, the expectation too), `not-replayed` (a
+ * step before the expectation failed, or the replay could not start: the screen was never judged).
+ */
+const REPLAY_STATUSES = ["reproduced", "not-reproduced", "not-replayed"] as const;
+/** A replay's status in the words the page and the message use. */
+export const REPLAY_WORDS: Record<(typeof REPLAY_STATUSES)[number], string> = { reproduced: "reproduced by replay", "not-reproduced": "not reproduced", "not-replayed": "not replayed" };
 
 const TITLE_MAX = 200;
 const DETAIL_MAX = 2000;
@@ -50,6 +58,21 @@ const CheckpointRefSchema = z
   })
   .strict();
 
+const ReplaySchema = z
+  .object({
+    status: z.enum(REPLAY_STATUSES),
+    /** The name of the replay's scenario file, as text: the file is beside the scenario it was made from, not in the run's folder. */
+    scenario: fileName.optional(),
+    /** The folder of the replay's own run, inside the run's folder; absent when the replay could not start. */
+    run: fileName.optional(),
+    /** When the replay ended. */
+    at: z.iso.datetime(),
+  })
+  .strict()
+  .superRefine((r, ctx) => {
+    if (r.status !== "not-replayed" && r.run === undefined) ctx.addIssue({ code: "custom", path: ["run"], message: `The status ${r.status} needs the folder of the replay's run` });
+  });
+
 const FindingSchema = z
   .object({
     title: z.string().min(1).max(TITLE_MAX),
@@ -61,6 +84,8 @@ const FindingSchema = z
     checkpoint: CheckpointRefSchema.optional(),
     /** Files of the run's folder with the data behind it: the crash lines, the log, the audit. */
     files: z.array(fileName).min(1).max(20).optional(),
+    /** The outcome of the latest replay of the finding; it changes neither the evidence label nor the run's verdict. */
+    replay: ReplaySchema.optional(),
   })
   .strict()
   .superRefine((f, ctx) => {
@@ -78,6 +103,36 @@ export type FindingCheckpoint = z.output<typeof CheckpointRefSchema>;
 export type FindingsFile = z.output<typeof FindingsFileSchema>;
 export type FindingSource = (typeof FINDING_SOURCES)[number];
 export type FindingEvidence = (typeof FINDING_EVIDENCE)[number];
+export type FindingReplay = z.output<typeof ReplaySchema>;
+export type ReplayStatus = (typeof REPLAY_STATUSES)[number];
+
+/** The step types that state an expectation: what a replay ends with. */
+export const REPLAY_EXPECTATIONS: readonly string[] = ["expect_visible", "expect_not_visible", "expect_app"];
+/** What the name of a scenario that replays a finding starts with. */
+export const REPLAY_PREFIX = "Replay: ";
+/** The name of the scenario that replays a finding. */
+export const replayName = (finding: Pick<Finding, "title">) => cut(`${REPLAY_PREFIX}${finding.title}`, 200);
+
+/**
+ * What the report of a replay's run says about `finding` of the run `run`; nothing when that run is
+ * not a replay of the finding: its steps have to be the run's steps up to the finding's checkpoint,
+ * by action and by name, and then one expectation.
+ */
+export function replayOutcome(run: Pick<ScenarioReport, "steps">, finding: Finding, replay: Pick<ScenarioReport, "scenario" | "steps">): ReplayStatus | undefined {
+  const upTo = finding.checkpoint?.step;
+  const last = replay.steps.at(-1);
+  if (upTo === undefined || !last || replay.scenario !== replayName(finding) || replay.steps.length !== upTo + 1 || !REPLAY_EXPECTATIONS.includes(last.action)) return undefined;
+  const before = replay.steps.slice(0, -1);
+  if (before.some((s, i) => s.action !== run.steps[i]?.action || s.name !== run.steps[i]?.name)) return undefined;
+  // A step before the expectation failed or was skipped: the screen was not reached as the run reached it.
+  if (before.some((s) => s.status !== "pass")) return "not-replayed";
+  if (last.status === "pass") return "not-reproduced";
+  // Only what the screen shows reproduces a finding: a lost device or a backend that cannot answer says nothing.
+  return last.status === "fail" && last.error?.code === "ASSERTION_FAILED" ? "reproduced" : "not-replayed";
+}
+
+/** A finding as a page shows it: a replay whose run is not in the folder, or is not this finding's, is marked. */
+export type ShownFinding = Finding & { replayMissing?: boolean };
 
 const DOCS = "See https://github.com/mirzemehdi/tapdance/blob/main/docs/findings.md for the format.";
 
@@ -121,7 +176,7 @@ export async function readFindings(dir: string): Promise<Finding[] | undefined> 
 }
 
 // A cut inside an emoji leaves no half of it.
-const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…` : text);
+export const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…` : text);
 
 /**
  * The findings as the file holds them: secrets taken out first, then each text cut to its limit

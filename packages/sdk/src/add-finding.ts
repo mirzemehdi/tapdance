@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { TapdanceError } from "@tapdance/core";
 import { loadBaseline } from "./baseline.js";
-import { FINDINGS_FILE, checkpointRef, fitFindings, readFindings, saveFindings, validateFinding, type Finding } from "./findings.js";
+import { FINDINGS_FILE, REPLAY_PREFIX, checkpointRef, fitFindings, readFindings, replayOutcome, saveFindings, validateFinding, type Finding, type ShownFinding } from "./findings.js";
 import { parseProofReport } from "./proof-comment.js";
 import { proofData, renderProofHtml, renderProofMessage } from "./proof-page.js";
 import type { ScenarioReport } from "./scenario.js";
@@ -39,7 +39,7 @@ export interface AddFindingResult {
  * The report of the run in `dir`, with its files looked up in that folder by name: the report holds
  * the paths of the machine that wrote it, and a file a page reads must be one of this folder.
  */
-async function reportIn(dir: string): Promise<ScenarioReport> {
+export async function reportIn(dir: string): Promise<ScenarioReport> {
   const file = join(dir, "report.json");
   let text: string;
   try {
@@ -85,7 +85,12 @@ const queues = new Map<string, Promise<unknown>>();
  */
 export function addFinding(folder: string, input: AddFindingInput, options: AddFindingOptions = {}): Promise<AddFindingResult> {
   const dir = resolve(folder);
-  const result = (queues.get(dir) ?? Promise.resolve()).catch(() => undefined).then(() => add(dir, input, options));
+  return queued(dir, () => add(dir, input, options));
+}
+
+/** Runs `work` after every earlier change to the findings of the run in `dir` in this process. */
+export function queued<T>(dir: string, work: () => Promise<T>): Promise<T> {
+  const result = (queues.get(dir) ?? Promise.resolve()).catch(() => undefined).then(work);
   queues.set(dir, result);
   return result.finally(() => {
     if (queues.get(dir) === result) queues.delete(dir);
@@ -113,6 +118,15 @@ async function add(dir: string, input: AddFindingInput, options: AddFindingOptio
     "to add",
   );
   const existing = (await readFindings(dir)) ?? [];
+  const written = await writeAgain(dir, report, existing, [...existing, finding], options);
+  return { finding: written.findings.at(-1)!, findingsPath: written.findingsPath, count: written.findings.length, proofPath: report.proofPath, proofMessagePath: report.proofMessagePath, ...(written.notes ? { notes: written.notes } : {}) };
+}
+
+/**
+ * Writes the findings of the run in `dir` as `next`, and its proof.html and proof-message.txt again
+ * with them. `existing` is what the file held: a finding in it that Tapdance did not decide is refused.
+ */
+export async function writeAgain(dir: string, report: ScenarioReport, existing: Finding[], next: Finding[], options: AddFindingOptions): Promise<{ findings: Finding[]; findingsPath: string; notes?: string[] }> {
   // Who says so is not the file's to change: a finding marked as decided by Tapdance needs the failed check of this run behind it.
   const unbacked = existing.find((f) => f.source === "tapdance" && !report.checks.some((c) => c.id === f.check && c.status === "fail"));
   if (unbacked) {
@@ -120,7 +134,7 @@ async function add(dir: string, input: AddFindingInput, options: AddFindingOptio
       hint: "A run writes the findings Tapdance decides; take that finding out of the file, or mark it as the agent's (source: agent, no check, and evidence: none or, with its checkpoint's screenshot, screenshot).",
     });
   }
-  const findings = fitFindings([...existing, finding]);
+  const findings = fitFindings(next);
 
   const notes: string[] = [];
   let baseline;
@@ -140,12 +154,24 @@ async function add(dir: string, input: AddFindingInput, options: AddFindingOptio
     if (!existsSync(path)) notes.push(`${basename(path)} is not in the folder: the page is written without it.`);
   }
 
+  // A replay's status is words Tapdance stands behind: the page takes it from the report of the replay's run, never from the file.
+  const shown: ShownFinding[] = await Promise.all(
+    findings.map(async (f) => {
+      if (!f.replay?.run) return f;
+      const status = await reportIn(join(dir, f.replay.run)).then(
+        (replay) => replayOutcome(report, f, replay),
+        () => undefined,
+      );
+      return status ? { ...f, replay: { ...f.replay, status } } : { ...f, replayMissing: true };
+    }),
+  );
+
   // Everything is made before anything is written: a page that cannot be made leaves the folder as it was.
   let html: string;
   let message: string;
   try {
-    html = renderProofHtml(await proofData(report, baseline, findings));
-    message = renderProofMessage(report, findings);
+    html = renderProofHtml(await proofData(report, baseline, shown));
+    message = renderProofMessage(report, shown);
   } catch (error) {
     throw unfit(join(dir, "report.json"), (error as Error).message);
   }
@@ -153,11 +179,19 @@ async function add(dir: string, input: AddFindingInput, options: AddFindingOptio
   await writeFile(report.proofPath, html);
   await writeFile(report.proofMessagePath, message);
   await saveFindings(dir, findings);
-  return { finding: findings.at(-1)!, findingsPath: join(dir, FINDINGS_FILE), count: findings.length, proofPath: report.proofPath, proofMessagePath: report.proofMessagePath, ...(notes.length ? { notes } : {}) };
+  return { findings, findingsPath: join(dir, FINDINGS_FILE), ...(notes.length ? { notes } : {}) };
 }
 
 /** The folder of the latest scenario run this session wrote, from its artifacts; nothing when it ran none. */
 export async function latestRunDir(tapdance: Tapdance): Promise<string | undefined> {
   const reports = (await tapdance.listArtifacts()).filter((a) => basename(a.path) === "report.json" && existsSync(a.path));
-  return reports.length ? dirname(reports.at(-1)!.path) : undefined;
+  // The replay of a finding, in a folder of the finding's run folder, is passed over: the default stays the run the finding belongs to.
+  const replay = async (path: string) =>
+    existsSync(join(dirname(dirname(path)), "report.json")) &&
+    (await readFile(path, "utf8").then(
+      (text) => String((JSON.parse(text) as { scenario?: unknown }).scenario).startsWith(REPLAY_PREFIX),
+      () => false,
+    ));
+  for (const report of reports.reverse()) if (!(await replay(report.path))) return dirname(report.path);
+  return undefined;
 }
