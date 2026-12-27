@@ -35,7 +35,7 @@ Global flags for every command: `--json`, `-c, --config <path>`, `--session <id>
 | Apps | [`app install / launch / stop / kill / build / uninstall / clear / list`](#app) |
 | UI | [`ui inspect / audit / tap / type / swipe / wait / sequence / alert / key`](#ui) |
 | Evidence | [`screenshot`](#screenshot), [`record start / stop`](#record), [`logs`](#logs), [`artifacts`](#artifacts) |
-| Scenarios | [`run`](#run), [`proof comment`](#proof-comment), [`proof media`](#proof-media) |
+| Scenarios | [`run`](#run), [`proof comment`](#proof-comment), [`proof summary`](#proof-summary), [`proof media`](#proof-media) |
 | Hosting (on the host) | [`host up`](#host-up), [`host status / pause / resume / warm / builds / artifacts / token / gh-login / down`](#host) |
 | Hosting (on the agent's machine) | [`connect`](#connect), [`connect --list`](#connect), [`disconnect`](#connect) |
 | Machines in your own cloud (on the agent's machine) | [`machine create / list / stop / start / destroy`](#machine), [`machine auto / auto on / auto off`](#machine-auto) |
@@ -706,7 +706,11 @@ Writes the verdict of one or more finished runs as one pull request comment in M
 verdict of the runs as the heading (FAIL, then UNSURE, then PASS), a table of the runs when there are
 several, and for each run the failed and undecided criteria, the checkpoints, the checks and, folded,
 the steps. Each `<run-folder>` is a folder `tapdance run` wrote (its `--out`) and must hold a
-`report.json`. With `--allow-missing` a folder with no `report.json` (or a folder that is not there)
+`report.json`, or a folder `tapdance matrix` wrote, which holds a `matrix.json`. A matrix folder is
+one run: a row in the table, and under it the verdict of each variant and, when the matrix stopped
+early, the variant it stopped at with the error. The table's last column says how each run ended,
+in the words of [`proof summary`](#proof-summary). With `--allow-missing` a folder with neither file
+(or a folder that is not there)
 is not refused: it is a run with no result, shown by the folder's name as NO RESULT. The comment is
 then never a pass: its heading is NO RESULT, or FAIL when another run failed, and the verdict is
 `unsure` at best. The command needs no device and no session, and it posts nothing: it prints the
@@ -734,6 +738,56 @@ also when it is UNSURE (the comment is written first; the default is `never`). E
 folder without a readable report (without `--allow-missing`: also for one with no report) or a
 refused option. The GitHub actions that use this command are in
 [proof on a pull request](guides/pull-request-proof.md).
+
+### `proof summary`
+
+```text
+tapdance proof summary <run-folder...> --out <folder>
+```
+
+Writes one result for several finished runs into `--out <folder>` (made when it is not there):
+`summary.html`, `summary.json` and `summary-message.txt`. Each `<run-folder>` is a folder
+`tapdance run` wrote (it holds a `report.json`) or a folder `tapdance matrix` wrote (it holds a
+`matrix.json`). The command needs no device and no session, and it posts nothing. Unit-tested only,
+with reports written by hand: it has not read the folder of a real run
+([STATUS](../STATUS.md) Y-32).
+
+There is a row per folder, the worst verdict first: the failed runs, then the folders with no
+report, then the unsure runs, then the passed ones, each group in the order the folders were named.
+A row has:
+
+| In `summary.json` | What |
+| --- | --- |
+| `folder` | the folder's name, without the folders above it; it tells two runs of one scenario apart |
+| `name` | the scenario's name; for a folder with no report, the folder's name |
+| `verdict` | `pass`, `fail` or `unsure`; a screen matrix has its `status`; absent for a folder with no report |
+| `device`, `durationMs` | the device as the proof names it ("Pixel 8 (Android API 34)") and how long the run took; absent for a folder with no report |
+| `variants` | a screen matrix only: the names of the variants it finished, in the order they ran. A run's report records no device settings, so the page says "not recorded" for a run |
+| `ended` | how the run ended: `finished`, `stopped`, `timed-out`, `no-device` or `no-report` |
+| `step`, `variant` | where it ended when that was before its end: the number of a run's step, the name of a matrix's variant |
+
+How a run ended is read from what its report holds, and nothing else is known about it. A run that
+skipped steps ended at the step before the first skipped one: `timed-out` when that step's error
+code is `TIMEOUT`, `no-device` when it is `LEASE_LOST`, `NO_ACTIVE_LEASE`, `NO_CAPACITY` or
+`DEVICE_UNAVAILABLE`, else `stopped`. A run that lost its device at its last step ended there too.
+Every other run is `finished`, also one with a failed step it went on after. A screen matrix ended
+at the variant its `error` names, by the same codes. A folder that holds neither file, or is not
+there, is `no-report`: it is a row that says so, never left out, and nothing says whether that run
+had no device, timed out or was stopped.
+
+`summary.json` is `{ verdict, runs }`. `verdict` is one verdict for all the runs, by the rule of
+[`proof comment`](#proof-comment): `fail` when a run failed, else `unsure` when a run is unsure or
+left no report, else `pass`. The page and the message show it as FAIL, UNSURE or PASS, and as NO
+RESULT when a run left no report and none failed. `summary.html` is one page in the style of the
+proof page, with the verdict, the counts and the table; it loads nothing from a network.
+`summary-message.txt` is plain text under 700 characters, by the rules of a run's
+`proof-message.txt`: the verdict word, the counts, then the first four runs that did not pass with
+their device and how they ended.
+
+The reports are read as data, as `proof comment` reads them: a file that is not a report is refused
+with exit code 2, and every text from a report is on one line, with tokens taken out, at most 300
+characters, and escaped on the page. With `--json` stdout is the content of `summary.json` with
+`pagePath`, `reportPath` and `messagePath`; without it, one line. Exit code 0 whatever the verdict.
 
 ### `proof media`
 
@@ -2540,10 +2594,26 @@ Options:
 Commands:
   comment [options] <run-folder...>  Write the verdict of one or more `tapdance
                                      run` folders as one pull request comment,
-                                     in Markdown. Reads each folder's
-                                     report.json as data: text from a report
+                                     in Markdown, with how each run ended. A
+                                     `tapdance matrix` folder is one run with
+                                     its variants. Reads each folder's
+                                     report.json, or a matrix folder's
+                                     matrix.json, as data: text from a report
                                      cannot add a link, a mention or markup to
                                      the comment. Needs no device and posts
+                                     nothing
+  summary [options] <run-folder...>  Write one result for several finished runs:
+                                     a row per `tapdance run` folder and per
+                                     `tapdance matrix` folder, the worst verdict
+                                     first, with the device, the variants of a
+                                     matrix and how the run ended, and one
+                                     verdict for all of them. A folder with no
+                                     report is a row that says so, and the
+                                     verdict is then never a pass. Writes
+                                     summary.html (one page), summary.json (the
+                                     same data) and summary-message.txt (a few
+                                     lines of plain text for a chat). Reads each
+                                     report as data. Needs no device and posts
                                      nothing
   media [options] <run-folder...>    Copy the pictures and recordings of one or
                                      more `tapdance run` folders into a new
@@ -2564,12 +2634,14 @@ Commands:
 Usage: tapdance proof comment [options] <run-folder...>
 
 Write the verdict of one or more `tapdance run` folders as one pull request
-comment, in Markdown. Reads each folder's report.json as data: text from a
-report cannot add a link, a mention or markup to the comment. Needs no device
-and posts nothing
+comment, in Markdown, with how each run ended. A `tapdance matrix` folder is one
+run with its variants. Reads each folder's report.json, or a matrix folder's
+matrix.json, as data: text from a report cannot add a link, a mention or markup
+to the comment. Needs no device and posts nothing
 
 Arguments:
-  run-folder           folders `tapdance run` wrote, each holding a report.json
+  run-folder           folders `tapdance run` wrote, each holding a report.json,
+                       or `tapdance matrix` wrote, each holding a matrix.json
 
 Options:
   --files-url <url>    an https link to where the runs' files can be downloaded;
@@ -2580,10 +2652,33 @@ Options:
   --fail-on <verdict>  exit with code 12 when the worst verdict is this bad:
                        `fail`, `unsure` (unsure or fail) or `never` (default:
                        "never")
-  --allow-missing      show a run folder that has no report.json as `no result`
-                       instead of refusing it. The comment is then never a pass,
-                       and `--fail-on fail` exits with code 12 too
+  --allow-missing      show a run folder that has no report.json and no
+                       matrix.json as `no result` instead of refusing it. The
+                       comment is then never a pass, and `--fail-on fail` exits
+                       with code 12 too
   -h, --help           display help for command
+```
+
+### `tapdance proof summary`
+
+```text
+Usage: tapdance proof summary [options] <run-folder...>
+
+Write one result for several finished runs: a row per `tapdance run` folder and
+per `tapdance matrix` folder, the worst verdict first, with the device, the
+variants of a matrix and how the run ended, and one verdict for all of them. A
+folder with no report is a row that says so, and the verdict is then never a
+pass. Writes summary.html (one page), summary.json (the same data) and
+summary-message.txt (a few lines of plain text for a chat). Reads each report as
+data. Needs no device and posts nothing
+
+Arguments:
+  run-folder      folders `tapdance run` wrote, each holding a report.json, or
+                  `tapdance matrix` wrote, each holding a matrix.json
+
+Options:
+  --out <folder>  the folder to write the three files into
+  -h, --help      display help for command
 ```
 
 ### `tapdance proof media`

@@ -46,6 +46,19 @@ file means the code exists, not that it has been tested on every platform.
   Android emulator and an iOS simulator, where the app in front changed at once
   ([evidence](docs/testing/evidence/2026-12-27-high-contrast-setting.md)); through a worker guard
   and over MCP unit-tested only.
+- `tapdance proof summary <run-folder>... --out <folder>` (SDK `proofSummary`, `renderSummaryHtml`,
+  `renderSummaryMessage`): one result for several finished runs. It reads `tapdance run` folders
+  and `tapdance matrix` folders and writes `summary.html` (one page, a row per run), `summary.json`
+  (the same data) and `summary-message.txt` (a few lines of plain text for a chat). A row has the
+  run's name and folder, the device, the variants of a screen matrix, the verdict and how the run
+  ended (`finished`, `stopped`, `timed-out`, `no-device`, each with the step or the variant, or
+  `no-report`), the worst verdict first. A folder with no report is a row that says so, and the
+  one verdict, by the rule of the pull request comment, is then never a pass. Unit-tested only,
+  with reports written by hand.
+- `tapdance proof comment`: the table of the runs has a "How it ended" column, and a
+  `tapdance matrix` folder (its `matrix.json`) is taken as one run: a row, the verdict of each
+  variant, and the variant it stopped at (SDK `parseProofMatrix`; `renderProofComment` takes
+  matrices among the reports). Unit-tested only.
 
 ### Changed
 

@@ -202,6 +202,13 @@ export function renderProofMarkdown(report: ScenarioReport): string {
   return lines.join("\n");
 }
 
+/** Texts as one line of a plain-text message, at most `max` characters. Each text is redacted by itself: a criterion's name that ends in "Password" must not make its reason look like that password. */
+export const plain = (max: number, ...texts: string[]) => {
+  const t = texts.map(redactSecrets).join("").replace(/[#*`|~]/g, "").replace(/\]\(/g, "] (").replace(/\s+/g, " ").trim();
+  // A cut inside an emoji leaves no half of it.
+  return t.length > max ? `${t.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…` : t;
+};
+
 /**
  * proof-message.txt: the verdict in a few lines of plain text, to paste or post into a chat on a
  * phone. A text from the report has its secrets taken out before it is cut and stays on one line.
@@ -211,12 +218,6 @@ export function renderProofMarkdown(report: ScenarioReport): string {
  * characters.
  */
 export function renderProofMessage(report: ScenarioReport): string {
-  // Each text is redacted by itself: a criterion's name that ends in "Password" must not make its reason look like that password.
-  const plain = (max: number, ...texts: string[]) => {
-    const t = texts.map(redactSecrets).join("").replace(/[#*`|~]/g, "").replace(/\]\(/g, "] (").replace(/\s+/g, " ").trim();
-    // A cut inside an emoji leaves no half of it.
-    return t.length > max ? `${t.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…` : t;
-  };
   const n = counts(report);
   const git = gitLine(report);
   const notPassed = report.verdict.criteria.filter((c) => c.status === "fail").concat(report.verdict.criteria.filter((c) => c.status === "unsure"));

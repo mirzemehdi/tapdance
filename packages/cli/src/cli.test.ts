@@ -457,6 +457,68 @@ describe("tapdance CLI (built)", () => {
     expect(JSON.parse(tapdance(["--json", "proof", "comment", join(dir, "bad")]).stdout).error.message).toContain("over 2 MB");
   });
 
+  it("proof comment and proof summary: a screen matrix folder is a run, and the summary is one page, one JSON file and one message for the set", () => {
+    const dir = mkdtempSync(join(tmpdir(), "td-summary-"));
+    const device = { platform: "android", model: "Pixel 8", osVersion: "34" };
+    // Saved run folders, written here in the shape `tapdance run` and `tapdance matrix` write.
+    const run = (name: string, verdict: string, steps: unknown[]) => {
+      mkdirSync(join(dir, name));
+      const report = { scenario: name, durationMs: 1500, device, summary: { passed: 1, failed: 0, skipped: 0 }, steps, checks: [], verdict: { status: verdict, criteria: [{ kind: "step", name: "1 launch_app", status: verdict, reason: "As the step says" }] } };
+      writeFileSync(join(dir, name, "report.json"), JSON.stringify(report));
+      return join(dir, name);
+    };
+    const passed = run("login", "pass", [{ index: 1, name: "launch_app", status: "pass", durationMs: 1500 }]);
+    const failed = run("checkout", "fail", [
+      { index: 1, name: "tap Pay", status: "fail", durationMs: 900, error: { code: "LEASE_LOST", message: "The device is gone" } },
+      { index: 2, name: "checkpoint paid", status: "skipped", durationMs: 0 },
+    ]);
+    const matrix = join(dir, "home-matrix");
+    mkdirSync(matrix);
+    writeFileSync(join(matrix, "matrix.json"), JSON.stringify({ scenario: "home", status: "unsure", durationMs: 40000, device, variants: [{ name: "light-default", verdictStatus: "pass" }, { name: "landscape", verdictStatus: "unsure" }] }));
+    mkdirSync(join(dir, "died"));
+
+    // The comment takes the matrix folder as a row and says how each run ended.
+    const comment = tapdance(["proof", "comment", passed, matrix, failed]);
+    expect(comment.code).toBe(0);
+    expect(comment.stdout).toContain("| `home` | UNSURE | `Pixel 8 (Android API 34)` | 40.0 s | finished |");
+    expect(comment.stdout).toContain("| `checkout` | FAIL | `Pixel 8 (Android API 34)` | 1.5 s | no device at step 1 |");
+    expect(comment.stdout).toContain("| `landscape` | UNSURE |");
+    // A folder that holds neither file is refused by the comment unless --allow-missing.
+    expect(tapdance(["proof", "comment", passed, join(dir, "died")]).code).toBe(2);
+    writeFileSync(join(dir, "died", "matrix.json"), "{}");
+    const notMatrix = tapdance(["--json", "proof", "comment", join(dir, "died"), "--allow-missing"]);
+    expect([notMatrix.code, JSON.parse(notMatrix.stdout).error.message]).toEqual([2, expect.stringContaining("matrix.json is not a report of `tapdance matrix`")]);
+
+    // The summary: the folder with no report is a row, the worst verdict leads, and three files are written.
+    mkdirSync(join(dir, "died-2"));
+    const out = join(dir, "summary");
+    const written = tapdance(["--json", "proof", "summary", passed, join(dir, "died-2"), matrix, failed, join(dir, "not-there"), "--out", out]);
+    expect(written.code).toBe(0);
+    const result = JSON.parse(written.stdout);
+    expect(result).toMatchObject({ verdict: "fail", pagePath: join(out, "summary.html"), reportPath: join(out, "summary.json"), messagePath: join(out, "summary-message.txt") });
+    expect(result.runs.map((r: { folder: string; ended: string }) => [r.folder, r.ended])).toEqual([
+      ["checkout", "no-device"],
+      ["died-2", "no-report"],
+      ["not-there", "no-report"],
+      ["home-matrix", "finished"],
+      ["login", "finished"],
+    ]);
+    expect(readdirSync(out).sort()).toEqual(["summary-message.txt", "summary.html", "summary.json"]);
+    // The JSON file holds the same data as the command printed, without the paths.
+    expect(JSON.parse(readFileSync(join(out, "summary.json"), "utf8"))).toEqual({ verdict: "fail", runs: result.runs });
+    const page = readFileSync(join(out, "summary.html"), "utf8");
+    expect(page).toContain("<title>FAIL: 5 runs</title>");
+    expect(page).toContain("no device at step 1");
+    expect(page).toContain("<code>light-default</code>, <code>landscape</code>");
+    expect(readFileSync(join(out, "summary-message.txt"), "utf8").split("\n").slice(0, 3)).toEqual(["FAIL", "5 runs: 1 failed, 2 no report, 1 unsure, 1 passed", "FAIL: checkout, Pixel 8 (Android API 34), no device at step 1"]);
+    // Without --json: one line, and the exit code is 0 whatever the verdict.
+    const line = tapdance(["proof", "summary", passed, join(dir, "died-2"), "--out", out]);
+    expect([line.code, line.stdout.trim()]).toEqual([0, `Wrote ${join(out, "summary.html")}: NO RESULT, 2 runs, 1 with no report`]);
+    // What is not a report is refused, and so is a missing --out.
+    expect(tapdance(["proof", "summary", join(dir, "died"), "--out", out]).code).toBe(2);
+    expect(tapdance(["proof", "summary", passed]).code).not.toBe(0);
+  });
+
   it("proof media: copies the pictures and recordings it checked into a new folder, in order, with the text that names them", () => {
     const dir = mkdtempSync(join(tmpdir(), "td-media-"));
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);

@@ -1,7 +1,7 @@
 import { copyFile, lstat, mkdir, open, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { Command } from "commander";
-import { ERROR_CODES, parseProofReport, renderProofComment, renderProofMedia, TapdanceError, type ProofMediaFile, type ProofReport } from "@tapdance/sdk";
+import { ERROR_CODES, parseProofMatrix, parseProofReport, proofSummary, renderProofComment, renderProofMedia, renderSummaryHtml, renderSummaryMessage, TapdanceError, type ProofMatrix, type ProofMediaFile, type ProofReport } from "@tapdance/sdk";
 import { output, type GlobalOptions } from "./context.js";
 
 /** A report of a long run is some hundred kilobytes; a larger file is not read. */
@@ -28,42 +28,53 @@ async function mediaSize(path: string, kind: ProofMediaFile["kind"]): Promise<nu
   return start.toString("latin1", 4, 8) === "ftyp" ? s.size : "not an MP4 video";
 }
 
+/** What a folder holds: the report.json of a run, else the matrix.json of a screen matrix; nothing when it holds neither or is not there. */
+async function readRun(folder: string): Promise<ProofReport | ProofMatrix | undefined> {
+  for (const [name, command, parse] of [
+    ["report.json", "tapdance run", parseProofReport],
+    ["matrix.json", "tapdance matrix", parseProofMatrix],
+  ] as const) {
+    const file = join(folder, name);
+    const size = await stat(file).then(
+      (s) => s.size,
+      (error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return undefined;
+        throw new TapdanceError("USAGE", `Cannot read ${file}: ${error.code ?? error.message}`, { hint: "Name the folder a `tapdance run` wrote (its --out)." });
+      },
+    );
+    if (size === undefined) continue;
+    if (size > MAX_REPORT_BYTES) throw new TapdanceError("USAGE", `${file} is over 2 MB, more than a report of \`${command}\` holds, so it is not read`);
+    return parse(await readFile(file, "utf8"), file);
+  }
+  return undefined;
+}
+
 export function registerProofCommands(program: Command, globals: () => GlobalOptions): void {
   const proof = program.command("proof").description("Put the proof of finished runs where a person reads it");
 
   proof
     .command("comment")
     .description(
-      "Write the verdict of one or more `tapdance run` folders as one pull request comment, in Markdown. Reads each folder's report.json as data: text from a report cannot add a link, a mention or markup to the comment. Needs no device and posts nothing",
+      "Write the verdict of one or more `tapdance run` folders as one pull request comment, in Markdown, with how each run ended. A `tapdance matrix` folder is one run with its variants. Reads each folder's report.json, or a matrix folder's matrix.json, as data: text from a report cannot add a link, a mention or markup to the comment. Needs no device and posts nothing",
     )
-    .argument("<run-folder...>", "folders `tapdance run` wrote, each holding a report.json")
+    .argument("<run-folder...>", "folders `tapdance run` wrote, each holding a report.json, or `tapdance matrix` wrote, each holding a matrix.json")
     .option("--files-url <url>", "an https link to where the runs' files can be downloaded; the comment's only link to them")
     .option("--run-url <url>", "an https link to the workflow run that made the reports")
     .option("--commit <sha>", "the commit the scenarios ran on")
     .option("--out <file>", "write the comment to this file instead of printing it")
     .option("--fail-on <verdict>", "exit with code 12 when the worst verdict is this bad: `fail`, `unsure` (unsure or fail) or `never`", "never")
-    .option("--allow-missing", "show a run folder that has no report.json as `no result` instead of refusing it. The comment is then never a pass, and `--fail-on fail` exits with code 12 too")
+    .option("--allow-missing", "show a run folder that has no report.json and no matrix.json as `no result` instead of refusing it. The comment is then never a pass, and `--fail-on fail` exits with code 12 too")
     .action(async (folders: string[], o: { filesUrl?: string; runUrl?: string; commit?: string; out?: string; failOn: string; allowMissing?: boolean }) => {
       const out = output(globals());
       try {
         if (!["fail", "unsure", "never"].includes(o.failOn)) throw new TapdanceError("USAGE", "--fail-on must be fail, unsure or never");
-        const reports: ProofReport[] = [];
+        const reports: Array<ProofReport | ProofMatrix> = [];
         const noResult: string[] = [];
         for (const folder of folders) {
-          const file = join(folder, "report.json");
-          const size = await stat(file).then(
-            (s) => s.size,
-            (error: NodeJS.ErrnoException) => {
-              if (o.allowMissing && error.code === "ENOENT") return undefined;
-              throw new TapdanceError("USAGE", `Cannot read ${file}: ${error.code ?? error.message}`, { hint: "Name the folder a `tapdance run` wrote (its --out)." });
-            },
-          );
-          if (size === undefined) {
-            noResult.push(basename(folder));
-            continue;
-          }
-          if (size > MAX_REPORT_BYTES) throw new TapdanceError("USAGE", `${file} is over 2 MB, more than a report of \`tapdance run\` holds, so it is not read`);
-          reports.push(parseProofReport(await readFile(file, "utf8"), file));
+          const run = await readRun(folder);
+          if (run) reports.push(run);
+          else if (o.allowMissing) noResult.push(basename(folder));
+          else throw new TapdanceError("USAGE", `Cannot read ${join(folder, "report.json")}: ENOENT`, { hint: "Name the folder a `tapdance run` wrote (its --out)." });
         }
         const comment = renderProofComment(reports, { filesUrl: o.filesUrl, runUrl: o.runUrl, commit: o.commit, noResult });
         // Printed as it is: each text in it had its secrets taken out before it was wrapped as code, and
@@ -75,6 +86,36 @@ export function registerProofCommands(program: Command, globals: () => GlobalOpt
           out.result({ ...rest, file: o.out }, () => `Wrote ${o.out}: ${comment.verdict.toUpperCase()}, ${comment.scenarios} scenario${comment.scenarios === 1 ? "" : "s"}${comment.noResult ? `, ${comment.noResult} with no result` : ""}${comment.cut ? ", shortened to fit" : ""}`);
         }
         if (o.failOn === "unsure" ? comment.verdict !== "pass" : o.failOn === "fail" && (comment.verdict === "fail" || comment.noResult > 0)) process.exitCode = ERROR_CODES.SCENARIO_FAILED;
+      } catch (error) {
+        process.exitCode = out.error(error);
+      }
+    });
+
+  proof
+    .command("summary")
+    .description(
+      "Write one result for several finished runs: a row per `tapdance run` folder and per `tapdance matrix` folder, the worst verdict first, with the device, the variants of a matrix and how the run ended, and one verdict for all of them. A folder with no report is a row that says so, and the verdict is then never a pass. Writes summary.html (one page), summary.json (the same data) and summary-message.txt (a few lines of plain text for a chat). Reads each report as data. Needs no device and posts nothing",
+    )
+    .argument("<run-folder...>", "folders `tapdance run` wrote, each holding a report.json, or `tapdance matrix` wrote, each holding a matrix.json")
+    .requiredOption("--out <folder>", "the folder to write the three files into")
+    .action(async (folders: string[], o: { out: string }) => {
+      const out = output(globals());
+      try {
+        const runs: Parameters<typeof proofSummary>[0] = [];
+        for (const folder of folders) {
+          const run = await readRun(folder);
+          runs.push({ folder: basename(folder), ...(run ? { run } : {}) });
+        }
+        const summary = proofSummary(runs);
+        const message = renderSummaryMessage(summary);
+        const paths = { pagePath: join(o.out, "summary.html"), reportPath: join(o.out, "summary.json"), messagePath: join(o.out, "summary-message.txt") };
+        await mkdir(o.out, { recursive: true });
+        await writeFile(paths.reportPath, `${JSON.stringify(summary, null, 2)}\n`);
+        await writeFile(paths.pagePath, renderSummaryHtml(summary));
+        await writeFile(paths.messagePath, message);
+        const missing = summary.runs.filter((r) => !r.verdict).length;
+        // The message's first line is the verdict word, NO RESULT when a run left no report and none failed.
+        out.result({ ...summary, ...paths }, () => `Wrote ${paths.pagePath}: ${message.split("\n")[0]}, ${summary.runs.length} run${summary.runs.length === 1 ? "" : "s"}${missing ? `, ${missing} with no report` : ""}`);
       } catch (error) {
         process.exitCode = out.error(error);
       }

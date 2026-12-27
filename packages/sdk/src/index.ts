@@ -34,16 +34,21 @@ export { runMatrix, MATRIX_VARIANTS, MATRIX_VARIANT_NAMES, type MatrixReport, ty
 export { downscalePng } from "./image.js";
 export {
   parseProofReport,
+  parseProofMatrix,
   renderProofComment,
   renderProofMedia,
   PROOF_COMMENT_MARKER,
   PROOF_MEDIA_MARKER,
   type ProofReport,
+  type ProofMatrix,
+  type ProofRow,
+  type ProofEnd,
   type ProofComment,
   type ProofCommentOptions,
   type ProofMediaFile,
   type ProofMediaOptions,
 } from "./proof-comment.js";
+export { proofSummary, renderSummaryHtml, renderSummaryMessage, type ProofSummary, type ProofSummaryRun } from "./proof-summary.js";
 export * from "@tapdance/core";
 export { TOOLS as TOOL_REGISTRY, findTool, runTool, toolStatus, locate, type ToolSpec, type ToolRun, type ToolStatus } from "./tools.js";
 export { isPrivateHost, TESTED_SIMLOCK_VERSION, readLocalProfile, defaultProfilePath, deviceCommands, withInstallHintFor, type SimlockConnection, type DeviceCommand } from "@tapdance/provider-simlock";

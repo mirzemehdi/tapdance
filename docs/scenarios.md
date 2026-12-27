@@ -503,6 +503,20 @@ tapdance proof comment runs/after --out comment.md
 gh pr comment --body-file comment.md
 ```
 
+For several runs there is one result: `tapdance proof summary <run-folder>... --out <folder>` reads
+run folders and [screen matrix](#a-screen-matrix) folders and writes `summary.html`, `summary.json`
+and `summary-message.txt`. The page has one verdict and a row per run, the worst verdict first:
+the scenario's name and the folder's, the device, the variants a screen matrix finished, the
+verdict and how the run ended. A folder with no report is a row that says so, and the verdict is
+then never a pass ([reference](cli-reference.md#proof-summary)). `tapdance proof comment` takes a
+matrix folder too, as one run. Both are unit-tested only, with reports written by hand: neither
+has read the folder of a real run since ([STATUS](../STATUS.md) Y-32).
+
+```bash
+tapdance proof summary runs/signin runs/checkout runs/android-matrix --out runs/summary
+open runs/summary/summary.html      # macOS; any browser opens the file
+```
+
 `proof-message.txt` is the same verdict as a few lines of plain text, made to paste or post into a
 chat on a phone. Its first line is the verdict word. Then come the scenario's name, the device, how
 many criteria failed, are unsure and passed, the first three failed or undecided criteria with their
