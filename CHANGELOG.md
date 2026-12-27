@@ -36,6 +36,14 @@ file means the code exists, not that it has been tested on every platform.
   only). The copies of `ws` 8.22.0 and `@hono/node-server` 2.1.5 that Simlock 0.6.0 pins for itself
   are unchanged and still have their advisories (GHSA-37g9-w4hg-h9qr, GHSA-jpvv-r467-5p4w,
   GHSA-qv5m-9pm6-hqp3). Unit-tested only: no device has run on `ws` 8.23.4 yet.
+- Preparation for newer versions of Simlock and agent-device. The pinned versions are unchanged
+  (Simlock 0.6.0, agent-device 0.21.36), and nothing changes on a host that runs them. Three inputs
+  are now read as well. A launchd service file whose `ProgramArguments`
+  begin with `/usr/bin/env` is read as Node and the daemon main after it, so the worker's login
+  service is not called out of date for that. A JSON answer to the file read of a worker guard
+  (`GET /v1/leases/{id}/files`) is reported as `NOT_SUPPORTED`, the same as an endpoint without that
+  route, where it was returned as the file's content. A lease request that Simlock reports in the
+  stage `installing` says "Installing a missing runtime on a worker for this lease". Unit-tested.
 
 ### Fixed
 

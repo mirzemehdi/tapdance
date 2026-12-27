@@ -132,6 +132,7 @@ export function describeWaiting(waiting: NonNullable<SimlockStatus["waiting"]>[n
   }
   if (waiting.stage === "starting") return "Starting a device for this lease (copying and booting an emulator or simulator)";
   if (waiting.stage === "reclaiming") return "Waiting for a released device of this kind to be removed, then a fresh copy starts (usually under a minute)";
+  if (waiting.stage === "installing") return "Installing a missing runtime on a worker for this lease";
   return undefined;
 }
 

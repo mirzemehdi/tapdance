@@ -213,6 +213,8 @@ export class SimlockHttp {
     const response = await this.request(`/v1/leases/${encodeURIComponent(leaseId)}/files?${new URLSearchParams(query)}`, { timeoutMs: 300_000 });
     if (response.status === 404 && !(response.headers.get("content-type") ?? "").includes("json")) throw filesUnsupported();
     if (!response.ok) throw await toError(response, "/v1/leases/{id}/files");
+    // A guard answers with the file's bytes. JSON here is another service's answer on this path, not a file.
+    if ((response.headers.get("content-type") ?? "").includes("json")) throw filesUnsupported();
     return readingBody("Reading the file", 300_000, async () => Buffer.from(await response.arrayBuffer()));
   }
 
