@@ -676,6 +676,8 @@ describe("worker guard: hardening", () => {
       dc.ios.increaseContrast(),
       dc.ios.increaseContrast("enabled"),
       dc.ios.increaseContrast("disabled"),
+      dc.android.appLocale("com.example", "de-DE"),
+      dc.android.appLocale("com.example"),
       dc.android.shade(true),
       dc.android.postNotification("Hi there", "Body with $(stuff)"),
       dc.android.pushShared("/sdcard/Download/song.mid", "TVRoZA=="),
@@ -737,6 +739,14 @@ describe("worker guard: hardening", () => {
       { tool: "simctl", args: ["ui", "increase_contrast", "enabled"], stdin: "x" },
       { tool: "simctl", args: ["ui", "booted", "increase_contrast", "enabled"] },
       { tool: "simctl", args: ["ui", "appearance", "dark"] },
+      // An app's language is set to one locale or cleared: an app id and nothing else, with no stdin.
+      { tool: "adb", args: ["shell", "cmd", "locale", "set-app-locales", "com.example; reboot"] },
+      { tool: "adb", args: ["shell", "cmd", "locale", "set-app-locales", "com.example", "--locales", "de; reboot"] },
+      { tool: "adb", args: ["shell", "cmd", "locale", "set-app-locales", "com.example", "--user", "10"] },
+      { tool: "adb", args: ["shell", "cmd", "locale", "set-app-locales", "com.example"], stdin: "x" },
+      { tool: "adb", args: ["shell", "cmd", "locale", "set-app-locales"] },
+      { tool: "adb", args: ["shell", "cmd", "locale", "set-app-locales", "--locales"] },
+      { tool: "adb", args: ["shell", "cmd", "locale", "set-app-locales", "-x"] },
       // The settle probe (#79) passes only as the exact fixed string, with no stdin.
       { tool: "adb", args: ["shell", `${dc.GUEST_STATE}; reboot`] },
       { tool: "adb", args: ["shell", `${dc.GUEST_STATE}\nreboot`] },
@@ -793,6 +803,11 @@ describe("worker guard: hardening", () => {
     expect(execOf(dc.android.highTextContrast(), defaults, { physical: true }).ok).toBe(true);
     expect(execOf(dc.android.setHighTextContrast(true), defaults, { physical: true }).ok).toBe(true);
     expect(execOf(dc.android.setHighTextContrast(true), noSettings, { physical: true }).ok).toBe(false);
+    // An app's language, set or cleared, is a setting: refused with settings off, also when the device shell is on.
+    for (const allow of [{ settings: false }, { settings: false, deviceShell: false }]) {
+      for (const cmd of [dc.android.appLocale("com.example", "de-DE"), dc.android.appLocale("com.example")]) expect(execOf(cmd, GuardPolicySchema.parse({ allow })).ok, JSON.stringify([allow, cmd.args])).toBe(false);
+    }
+    expect(execOf(dc.android.appLocale("com.example"), defaults).ok).toBe(true);
     expect(execOf(dc.android.postNotification("a", "b"), defaults).ok).toBe(true);
     expect(execOf(dc.android.postNotification("a", "b"), defaults, { physical: true }).ok).toBe(false);
     expect(execOf({ tool: "adb", args: ["shell", "input", "tap", "1", "2; reboot"] }, defaults).ok).toBe(false);

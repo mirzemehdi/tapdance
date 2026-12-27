@@ -111,9 +111,9 @@ export async function runDeviceOperation(ctx: DeviceOperationContext, handle: Le
     }
     case "app-locale": {
       if (!isAndroid) throw notSupported("Per-app locale through a setting is Android only", "On iOS pass locale to launch_app (it sets -AppleLanguages and -AppleLocale).");
-      const r = await run(ctx, android.appLocale(op.appId, op.locale), `set ${op.appId}'s locale`);
+      const r = await run(ctx, android.appLocale(op.appId, op.locale), `${op.locale ? "set" : "clear"} ${op.appId}'s locale`);
       if (/Unknown command|Error/i.test(r.stdout)) throw notSupported(`This Android version cannot set an app's locale (${r.stdout.trim().slice(0, 120)})`, "Per-app locales need Android 13 (API 33) or newer.");
-      return { ok: true, message: `${op.appId} now runs in ${op.locale} (relaunch it)` };
+      return { ok: true, message: op.locale ? `${op.appId} now runs in ${op.locale} (relaunch it)` : `${op.appId} follows the device's language again (relaunch it)` };
     }
     case "tap-sequence": {
       if (!isAndroid) throw notSupported("Timed tap sequences are Android only", "On iOS, tap one at a time.");

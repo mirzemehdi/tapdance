@@ -582,19 +582,29 @@ name, each once, in your order:
 tapdance matrix examples/android-demo/signin.scenario.yaml --variants light-default,landscape,reduced-motion
 ```
 
-The names are the four above and two more. Each of the two is light at the default text size with
+The names are the four above and four more. Each of the four is light at the default text size with
 one more setting:
 
 | Variant | The one more setting | Devices |
 | --- | --- | --- |
 | `landscape` | the orientation `landscape` | Android, iOS |
 | `reduced-motion` | animations `off`: by the code, Android's three animation scales set to 0 | Android |
+| `right-to-left` | the app in Arabic (`ar`) | Android 13 or later, iOS |
+| `long-words` | the app in German (`de`) | Android 13 or later, iOS |
 
 `landscape` and `reduced-motion` are unit-tested with a fake provider, and both ran on an Android
 emulator ([evidence](testing/evidence/2026-12-27-matrix-variants-android.md)). `landscape` also ran
 on an iOS simulator, from the command line and through the MCP tool
 ([evidence](testing/evidence/2026-12-27-matrix-variants-ios-and-locked-apps.md); [STATUS](../STATUS.md)
-Y-27). They are in no release yet.
+Y-27). They are in no release yet. `right-to-left` and `long-words` are unit-tested with a fake
+provider, and both ran from the command line on an Android emulator (API 34) and on an iOS
+simulator, with the demo apps
+([evidence](testing/evidence/2026-12-27-matrix-variants-language.md)). The demo apps have no Arabic
+or German texts, so no translated screen has been seen: on Android the app's title bar was
+mirrored under `right-to-left` (the app built with `android:supportsRtl="true"` for the run), and
+on iOS the three screens looked the same. Not run on a device: an app with Arabic or German texts,
+Android 13 (API 33), the refusal below API 33, a scenario that does not install its app, the MCP
+tool with these variants, and a worker guard in front of the worker.
 
 - A name that is no variant, a name given twice, and `reduced-motion` on iOS (the simulator has no
   switch for animations) are refused before a device is leased.
@@ -628,6 +638,37 @@ Y-27). They are in no release yet.
   `landscape-left`, whichever way it was turned. On Android, setting an orientation also turns
   auto-rotate off, and the matrix does not turn it on again.
 
+**The two language variants.** `right-to-left` and `long-words` run the app in Arabic and in German.
+The two language codes are fixed.
+
+- The scenario needs a `launch_app` step with `relaunch: true`: an app takes a new language when it
+  starts.
+- Steps that find an element by its visible text (`tap: { text: Sign in }`, `into_text`, a text to
+  wait for) stop matching once the app shows its Arabic or German texts, and the variant fails.
+  A scenario for these variants needs ids for its targets (`tap: { id: … }`, `into_id`). An app
+  with no Arabic or German texts shows its usual texts, and its scenario runs as it is.
+- On iOS the language is the device's: the `language` device setting, which sets the region to
+  match. It is read before the first change, set before each run's first step and put back at the
+  end (`restored.language`; `en` is assumed when it cannot be read). The other variants of the
+  matrix run with the language that was read. The region is not read: after the put-back it
+  follows the language, as it does after `tapdance device setting language <code>`.
+- On Android the language is the app's own (Android 13, API 33, or later), so the scenario needs
+  `app.id`. It is set before each run's first step. A scenario that installs its app (`app.path`
+  or an `install_app` step) gets it after each install that passed instead, because Android keeps
+  the language per installed app. The other variants run with the app's own language cleared, and
+  it is cleared at the end: `restored.language` is `system` and always `assumed`, because what the
+  app had before is not read. A language the app was given before the matrix is therefore not kept.
+- Refused before a device is leased (`USAGE`): a scenario with no `launch_app` step that has
+  `relaunch: true`, and on Android a scenario with no `app.id`, or one whose `launch_app` step
+  with `relaunch: true` starts another app than `app.id` (the language would go to an app that is
+  not the one shown). Refused before a setting is read or
+  changed (`NOT_SUPPORTED`): an Android device whose lease says an API level below 33; a device the
+  run leased is released. A lease that does not say its API level is not refused there, and the
+  device's own refusal is then the error.
+- What the screens show depends on the app. On iOS an app with no Arabic or German localization
+  keeps its own language and direction, so the variant shows nothing new. On Android an app that
+  supports right-to-left mirrors its layout even with no Arabic texts.
+
 The device is leased once (or the one the session holds is used) and kept between the runs.
 Appearance and text size are set before each run's first step. Each run is a normal run folder
 inside the matrix folder (`<matrix>/light-default/` and so on, with its own `report.json` and
@@ -643,7 +684,7 @@ checkpoint for the matrix. The matrix folder is the one `--out` names, else
   and a link to its `proof.html`, the texts that may be clipped, and what the settings were put back
   to. The screenshots are inside the file and it loads nothing from a network.
 - `matrix.json`: the scenario's name, the device, `status`, `variants` (name, appearance, text size,
-  `orientation` or `animations` on the variant that sets one, the run's status and verdict, its
+  `orientation`, `animations` or `language` on the variant that sets one, the run's status and verdict, its
   folder, the screenshot and the tree, a `note` when there is one), `flags`, `restored` and the paths
   of the three files.
 
@@ -666,8 +707,8 @@ command, as with `tapdance run`: nothing is written.
 is read from the full UI trees, by two rules:
 
 - a text whose rectangle is no higher at the largest text size than at the default one, in the same
-  appearance. It needs both variants of that appearance among the ones that ran; `landscape` and
-  `reduced-motion` are never one of the two. The two are matched by their id, else by a label that only one text has on both
+  appearance. It needs both variants of that appearance among the ones that ran; `landscape`,
+  `reduced-motion`, `right-to-left` and `long-words` are never one of the two. The two are matched by their id, else by a label that only one text has on both
   screens. The reason reads "Its height did not grow at the largest text size: it may be cut off, or
   it does not follow the text size." The note covers both cases: a text with a fixed font size is
   flagged on purpose;

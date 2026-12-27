@@ -22,13 +22,15 @@ export type MatrixAppearance = "light" | "dark";
 const DEFAULT_TEXT_SIZE = "large";
 const LARGEST_TEXT_SIZE = "extra-extra-extra-large";
 
-/** What a variant sets on the device. `orientation` and `animations` are set by the variants named for them only. */
+/** What a variant sets on the device. `orientation`, `animations` and `language` are set by the variants named for them only. */
 interface VariantSettings {
   name: string;
   appearance: MatrixAppearance;
   textSize: string;
   orientation?: "landscape";
   animations?: "off";
+  /** The language the app runs in: Arabic for a right-to-left layout, German for long words. */
+  language?: "ar" | "de";
 }
 
 /** The variants run when none are named, in the order they run: the rows of the sheet are light and dark, its columns the default and the largest text size. */
@@ -43,6 +45,8 @@ export const MATRIX_VARIANTS = [
 const NAMED_VARIANTS = [
   { name: "landscape", appearance: "light", textSize: DEFAULT_TEXT_SIZE, orientation: "landscape" },
   { name: "reduced-motion", appearance: "light", textSize: DEFAULT_TEXT_SIZE, animations: "off" },
+  { name: "right-to-left", appearance: "light", textSize: DEFAULT_TEXT_SIZE, language: "ar" },
+  { name: "long-words", appearance: "light", textSize: DEFAULT_TEXT_SIZE, language: "de" },
 ] as const satisfies ReadonlyArray<VariantSettings>;
 
 const ALL_VARIANTS: ReadonlyArray<VariantSettings> = [...MATRIX_VARIANTS, ...NAMED_VARIANTS];
@@ -53,6 +57,13 @@ export const MATRIX_VARIANT_NAMES: readonly string[] = ALL_VARIANTS.map((v) => v
 /** The settings only some variants change, with the value assumed when the device's own cannot be read. The other variants of a matrix run with the device's own. */
 const EXTRA = { orientation: "portrait", animations: "on" } as const;
 type Extra = keyof typeof EXTRA;
+
+/** The language assumed on iOS when the device's own cannot be read. */
+const ASSUMED_LANGUAGE = "en";
+/** What `restored.language` holds on Android: the app's own language is cleared, so the app follows the system's again. What the app had before is not read. */
+const SYSTEM_LANGUAGE = "system";
+/** Android 13, the first with a language per app. */
+const APP_LANGUAGE_API = 33;
 
 export interface MatrixVariant extends VariantSettings {
   /** The status and the verdict of this variant's scenario run. */
@@ -99,8 +110,8 @@ export interface MatrixReport {
   released: boolean;
   variants: MatrixVariant[];
   flags: MatrixFlag[];
-  /** `orientation` and `animations` are there when a variant changed them. */
-  restored: { textSize: MatrixRestoredSetting; appearance: MatrixRestoredSetting<MatrixAppearance> } & Partial<Record<Extra, MatrixRestoredSetting>>;
+  /** `orientation`, `animations` and `language` are there when a variant changed them. `language` is the device's on iOS; on Android it is `system`, the app's own language cleared. */
+  restored: { textSize: MatrixRestoredSetting; appearance: MatrixRestoredSetting<MatrixAppearance> } & Partial<Record<Extra | "language", MatrixRestoredSetting>>;
   matrixDir: string;
   /** matrix.json, matrix.png and matrix.html in the matrix folder. */
   reportPath: string;
@@ -157,7 +168,7 @@ const REASON = { grow: "Its height did not grow at the largest text size: it may
  * font; a tree whose roles are class names (the fallback reader) has no `text` role; a text inside
  * a scrolling area that moved.
  */
-export function clipFlags(variants: ReadonlyArray<Pick<VariantSettings, "name" | "appearance" | "textSize" | Extra> & { screen?: ScreenInspection }>): MatrixFlag[] {
+export function clipFlags(variants: ReadonlyArray<Pick<VariantSettings, "name" | "appearance" | "textSize" | Extra | "language"> & { screen?: ScreenInspection }>): MatrixFlag[] {
   const found = new Map<string, { element: UiElement; rules: Set<keyof typeof REASON>; variants: Set<string> }>();
   const flag = (e: UiElement, rule: keyof typeof REASON, variant: string): void => {
     const key = e.identifier ? `id ${e.identifier}` : `label ${e.label}`;
@@ -167,7 +178,7 @@ export function clipFlags(variants: ReadonlyArray<Pick<VariantSettings, "name" |
     found.set(key, entry);
   };
   for (const appearance of new Set(variants.map((v) => v.appearance))) {
-    const plain = variants.filter((v) => v.appearance === appearance && !v.orientation && !v.animations);
+    const plain = variants.filter((v) => v.appearance === appearance && !v.orientation && !v.animations && !v.language);
     const small = plain.find((v) => v.textSize === DEFAULT_TEXT_SIZE);
     const large = plain.find((v) => v.textSize === LARGEST_TEXT_SIZE);
     if (!small?.screen || !large?.screen) continue;
@@ -225,7 +236,7 @@ async function readExtra(tapdance: Tapdance, name: Extra): Promise<string | unde
   }
 }
 
-const setSetting = (tapdance: Tapdance, name: "appearance" | "text-size" | Extra, value: string) => tapdance.device({ kind: "setting", change: { name, value } });
+const setSetting = (tapdance: Tapdance, name: "appearance" | "text-size" | Extra | "language", value: string) => tapdance.device({ kind: "setting", change: { name, value } });
 
 /** Turns the screen. An app that keeps its own orientation refuses the turn: the run goes on, and the variant's note says its last screen did not turn. */
 const turn = (tapdance: Tapdance, value: string) =>
@@ -262,7 +273,13 @@ async function captureLast(tapdance: Tapdance, dir: string, name: string): Promi
  * device is leased. Appearance and text size are set before each run's first step and put back at
  * the end, also when a run throws; so are orientation and animations when a variant changes them
  * (landscape after each `launch_app` step that passed, when the scenario has one),
- * and the other variants then run with what the device had before the first change. Then a device
+ * and the other variants then run with what the device had before the first change. A variant that
+ * sets a language (`right-to-left`, `long-words`) is refused before a device is leased when the
+ * scenario has no `launch_app` step with `relaunch`, or on Android no `app.id` or no such step that
+ * starts `app.id`, and on an Android below 13 before a setting is read or changed. On iOS the language is the device's: read first, set
+ * before each run's first step, put back at the end. On Android it is the app's own: set before each
+ * run's first step, or after each `install_app` step when the scenario installs its app, cleared for
+ * the variants that name none and at the end. Then a device
  * the first run leased is released unless `keepLease`. A failed variant is a result. The first run throwing before
  * its first step (no device, a setting the device refuses) throws here too, after the settings are
  * put back. A later run that throws stops the matrix: the files are written from the variants
@@ -283,6 +300,24 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
   if (extras.includes("animations") && ((await tapdance.current())?.handle.platform ?? scenario.device?.platform) === "ios") {
     throw new TapdanceError("NOT_SUPPORTED", "The variant reduced-motion needs an Android emulator: the iOS simulator has no switch for animations", { hint: "Leave reduced-motion out of the variants on iOS." });
   }
+  // A variant that sets a language: `platform` is the device's, known before a lease from the device the session holds or the one the scenario names.
+  const language = variantsToRun.find((v) => v.language)?.name;
+  const platform = language ? ((await tapdance.current())?.handle.platform ?? scenario.device?.platform) : undefined;
+  const appId = scenario.app?.id;
+  if (language && !scenario.steps.some((step) => step.action === "launch_app" && step.args.relaunch)) {
+    throw new TapdanceError("USAGE", `The variant ${language} needs a scenario that starts its app again: an app takes a new language when it starts`, { hint: "Give the scenario's launch_app step relaunch: true." });
+  }
+  if (language && platform === "android" && !appId) {
+    throw new TapdanceError("USAGE", `The variant ${language} needs app.id in the scenario on Android: the language is set for that one app`, { hint: "Add app: { id: <the app's package name> } to the scenario." });
+  }
+  if (language && platform === "android" && !scenario.steps.some((step) => step.action === "launch_app" && step.args.relaunch && step.args.app_id === appId)) {
+    throw new TapdanceError("USAGE", `The variant ${language} needs the scenario to start ${appId} again, its app.id: on Android the language is set for that one app`, { hint: "Give the launch_app step with relaunch: true the same app_id as app.id." });
+  }
+  // Android keeps a language per app, and only for an installed one: a scenario that installs its app gets the language after each install.
+  const installs = Boolean(scenario.app?.path) || scenario.steps.some((step) => step.action === "install_app");
+  /** iOS: the device's language, which an app takes when it starts. Android: the app's own, cleared when there is no `value`. */
+  const setLanguage = (value: string | undefined) =>
+    platform === "ios" ? setSetting(tapdance, "language", value ?? ASSUMED_LANGUAGE) : tapdance.device({ kind: "app-locale", appId: appId!, ...(value ? { locale: value } : {}) });
   const started = Date.now();
   const startedAt = new Date(started).toISOString();
   const dir = resolve(options.artifactsDir ?? join(tapdance.artifacts.sessionDir(tapdance.sessionId), "runs", `${startedAt.replace(/[:.]/g, "-")}-${slug(scenario.name)}-matrix`));
@@ -290,7 +325,7 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
    * `leaseId`, `leased`: the first run's lease, and whether that run leased it. `release`: a run leased a device, the first
    * or a later one in place of a lost device. `before`: what the device had before the first change.
    */
-  const state: { leaseId?: string; leased: boolean; release: boolean; before?: { textSize?: string; appearance?: MatrixAppearance } & Partial<Record<Extra, string>> } = { leased: false, release: false };
+  const state: { leaseId?: string; leased: boolean; release: boolean; before?: { textSize?: string; appearance?: MatrixAppearance; language?: string } & Partial<Record<Extra, string>> } = { leased: false, release: false };
   const held = async (): Promise<string | undefined> => (await tapdance.current())?.handle.leaseId;
   const variants: MatrixVariant[] = [];
   const screens: Array<VariantSettings & { screen?: ScreenInspection }> = [];
@@ -320,12 +355,20 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
               throw new TapdanceError("LEASE_LOST", `This run holds another lease (${leaseId}) than the first variant's (${state.leaseId}): the device was lost on the way`, { hint: "Run the matrix again: its screens are only comparable on one device." });
             }
             if (!state.before) {
+              const api = platform === "android" ? Number.parseInt((await tapdance.current())?.handle.osVersion ?? "", 10) : Number.NaN;
+              if (api < APP_LANGUAGE_API) {
+                throw new TapdanceError("NOT_SUPPORTED", `The variant ${language} needs Android 13 (API ${APP_LANGUAGE_API}) or later: this device runs API ${api}, which has no language per app`, { hint: `Run it on an emulator with API ${APP_LANGUAGE_API} or later, or leave the variant out.` });
+              }
               const textSize = await tapdance.device({ kind: "setting", change: { name: "text-size" } }).then(readTextSize, () => undefined);
               const appearance = (await tapdance.current())?.handle.platform === "android" ? await readAppearance(tapdance) : undefined;
               state.before = { ...(textSize ? { textSize } : {}), ...(appearance ? { appearance } : {}) };
               for (const name of extras) {
                 const value = await readExtra(tapdance, name);
                 if (value) state.before[name] = value;
+              }
+              if (platform === "ios") {
+                const said = await tapdance.device({ kind: "setting", change: { name: "language" } }).then((r) => r.data?.["language"], () => undefined);
+                if (typeof said === "string") state.before.language = said;
               }
             }
             await setSetting(tapdance, "appearance", v.appearance);
@@ -336,9 +379,11 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
                 if (value !== "landscape" || !launches) await turn(tapdance, value);
               } else await setSetting(tapdance, name, value);
             }
+            if (platform === "ios" || (platform && !installs)) await setLanguage(v.language ?? state.before.language);
           },
           afterStep: async (step) => {
             if (step.action === "launch_app" && extras.includes("orientation") && (v.orientation ?? state.before?.orientation ?? EXTRA.orientation) === "landscape") await turn(tapdance, "landscape");
+            if (step.action === "install_app" && platform === "android") await setLanguage(v.language);
           },
         });
       } catch (e) {
@@ -380,6 +425,10 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
       for (const name of extras) {
         const value = state.before[name] ?? EXTRA[name];
         restored[name] = { value, source: state.before[name] ? "read" : "assumed", done: await put(name, value) };
+      }
+      if (platform) {
+        const had = state.before.language;
+        restored.language = { value: platform === "ios" ? (had ?? ASSUMED_LANGUAGE) : SYSTEM_LANGUAGE, source: had ? "read" : "assumed", done: same && (await setLanguage(had).then(() => true, () => false)) };
       }
     }
     if (state.release && !options.keepLease) released = (await tapdance.release().catch(() => ({ released: false }))).released;

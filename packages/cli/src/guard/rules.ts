@@ -394,6 +394,8 @@ export function execOf(body: unknown, policy: GuardPolicy, lease: { physical?: b
   if (s.length === 1 && s[0] === deviceCommands.GUEST_STATE) return plain("inspection");
   // One app's language (Android 13+).
   if (s.length === 6 && s[0] === "cmd" && s[1] === "locale" && s[2] === "set-app-locales" && APP_ID.test(s[3]!) && s[4] === "--locales" && deviceCommands.LOCALE.test(s[5]!)) return plain("settings");
+  // That language cleared: the same command with no locale.
+  if (s.length === 4 && s[0] === "cmd" && s[1] === "locale" && s[2] === "set-app-locales" && APP_ID.test(s[3]!)) return plain("settings");
   // Chrome without its first-run screens (a setting).
   if (s.length === 1 && s[0] === `echo '${deviceCommands.CHROME_FLAGS}' > /data/local/tmp/chrome-command-line`) return plain("settings");
   if (s.length === 4 && s[0] === "am" && s[1] === "set-debug-app" && s[2] === "--persistent" && s[3] === "com.android.chrome") return plain("settings");

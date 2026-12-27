@@ -267,7 +267,8 @@ describe("MCP agent flow", () => {
     const tool = TOOLS.find((t) => t.name === "run_screen_matrix")!;
     expect(tool.input.safeParse({ scenario, variants: ["sideways"] }).success).toBe(false);
     expect(tool.input.safeParse({ scenario, variants: ["light-default", "landscape", "reduced-motion"] }).success).toBe(true);
-    for (const word of ["matrix.png", "matrix.html", "matrix.json", "flags", "restored", "keep_lease", "error names the variant", "can keep its old text size", "variants", "landscape", "reduced-motion"]) expect(tool.description, word).toContain(word);
+    for (const word of ["matrix.png", "matrix.html", "matrix.json", "flags", "restored", "keep_lease", "error names the variant", "can keep its old text size", "variants", "landscape", "reduced-motion", "right-to-left", "long-words", "app.id", "Android 13"]) expect(tool.description, word).toContain(word);
+    expect(tool.input.safeParse({ scenario, variants: ["right-to-left", "long-words"] }).success).toBe(true);
     expect(tool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, openWorldHint: false });
   });
 

@@ -13,10 +13,17 @@ class SettingsProvider extends FakeProvider {
   textSize = "large";
   /** The setting change with this number fails (each run makes two). */
   refuseAt?: number;
+  /** The device refuses to clear an app's own language (Android). */
+  refuseClear = false;
   private changes = 0;
   async device(_handle: LeaseHandle, operation: DeviceOperation): Promise<DeviceOperationResult> {
     this.calls.push({ method: "device", args: [operation] });
+    if (operation.kind === "app-locale" && operation.locale === undefined && this.refuseClear) {
+      const { TapdanceError } = await import("@tapdance/sdk");
+      throw new TapdanceError("DEVICE_ERROR", "clear the app's locale failed");
+    }
     if (operation.kind !== "setting") return { ok: true, message: "done" };
+    if (operation.change.value === undefined && operation.change.name === "language") return { ok: true, message: "The device language is en-US", data: { language: "en-US" } };
     if (operation.change.value === undefined) return { ok: true, message: `Text size is ${this.textSize}` };
     if (++this.changes === this.refuseAt) {
       // The command's modules are loaded anew for each test (vi.resetModules), so the error has to be of their copy of the class.
@@ -115,6 +122,41 @@ describe("tapdance matrix (MOCKED provider)", () => {
     expect((JSON.parse(readFileSync(join(out, "matrix.json"), "utf8")) as { variants: Array<{ name: string }> }).variants.map((v) => v.name)).toEqual(["light-default", "landscape", "reduced-motion"]);
     await expect(matrix(t, false, [file, "--variants", "sideways"])).rejects.toMatchObject({ code: "USAGE" });
     await t.close();
+  });
+
+  it("--variants with a language variant says the app's own language was cleared (Android), and the help names the two", async () => {
+    const { t, cwd, file } = await setup([{ launch_app: { app_id: "dev.tapdance.demo", relaunch: true } }, { checkpoint: { name: "home" } }]);
+    const r = await matrix(t, false, [file, "--out", join(cwd, "matrix"), "--variants", "right-to-left,long-words"]);
+    expect(r.stdout).toContain("long-words PASS");
+    expect(r.stdout).toContain("appearance light (assumed), the app's own language cleared");
+    const { registerMatrixCommand } = await import("./commands-run.js");
+    const program = new Command();
+    registerMatrixCommand(program, () => ({}));
+    let help = "";
+    program.commands[0]!.configureOutput({ writeOut: (text) => (help += text) }).outputHelp();
+    for (const word of ["right-to-left", "long-words", "Arabic", "German", "relaunch: true", "app.id", "Android 13"]) expect(help, word).toContain(word);
+    await t.close();
+  });
+
+  it("says when the app's own language could not be cleared (Android), and names the language put back on iOS", async () => {
+    const steps = [{ launch_app: { app_id: "dev.tapdance.demo", relaunch: true } }, { checkpoint: { name: "home" } }];
+    const android = await setup(steps);
+    android.provider.refuseClear = true;
+    const out = join(android.cwd, "matrix");
+    const r = await matrix(android.t, false, [android.file, "--out", out, "--variants", "right-to-left"]);
+    // The refused clear is said, and is no failure of the matrix.
+    expect(r.stdout).toContain("appearance light (assumed), the app's own language not cleared: the device refused");
+    expect(r.stdout).toContain("right-to-left PASS");
+    expect((JSON.parse(readFileSync(join(out, "matrix.json"), "utf8")) as { restored: unknown }).restored).toMatchObject({ language: { value: "system", source: "assumed", done: false } });
+    expect(readFileSync(join(out, "matrix.html"), "utf8")).toContain("The app's own language could not be cleared.");
+    await android.t.close();
+
+    const ios = await setup(steps);
+    const file = join(ios.cwd, "ios.scenario.json");
+    await writeFile(file, JSON.stringify({ name: "x", device: { platform: "ios" }, app: { id: "dev.tapdance.demo" }, steps }));
+    const i = await matrix(ios.t, false, [file, "--variants", "light-default,long-words"]);
+    expect(i.stdout).toContain("text size large (read), appearance light (assumed), language en-US (read)");
+    await ios.t.close();
   });
 
   it("a matrix that stops in a later variant prints where and why, and exits 12", async () => {

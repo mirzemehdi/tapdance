@@ -289,7 +289,11 @@ and each checkpoint's screenshot. Notes for the agent:
   `run_screen_matrix`) runs it four times and writes `matrix.html` with the four last screens side by
   side: see [a screen matrix](scenarios.md#a-screen-matrix). `--variants` (MCP: `variants`) names
   the variants to run and adds `landscape` and, on Android, `reduced-motion`; these two are
-  unit-tested only. Its "may be clipped" list is a note to
+  unit-tested only. `right-to-left` (the app in Arabic) and `long-words` (the app in German) need
+  a `launch_app` step with `relaunch: true` and, on Android, `app.id` in the scenario; a scenario
+  that finds its elements by visible text needs ids once the app has Arabic or German texts. They
+  ran on an Android emulator and an iOS simulator with demo apps that have no such texts
+  ([evidence](testing/evidence/2026-12-27-matrix-variants-language.md)). Its "may be clipped" list is a note to
   look at and can be wrong. Run with the CLI on an Android 14 emulator
   ([evidence](testing/evidence/2026-12-26-screen-matrix-android.md)) and on an iOS 26.5 simulator
   ([evidence](testing/evidence/2026-12-26-screen-matrix-ios.md)).
