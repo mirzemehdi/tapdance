@@ -216,7 +216,7 @@ export async function runChecks(
     const result = await Promise.resolve()
       .then(check)
       .catch((error): SecurityResult => ({ summary: `The check could not run: ${toTapdanceError(error).message}` }));
-    return { id, status: "info", ...result, durationMs: Date.now() - started };
+    return { id, ...result, status: "info", durationMs: Date.now() - started };
   };
   let found: SecretFinding[] = [];
   const secrets = await report("log_secrets", async () => {

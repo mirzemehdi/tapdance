@@ -14,11 +14,17 @@ export type BuildDeclarations =
       platform: "ios";
       /** NSAppTransportSecurity > NSAllowsArbitraryLoads; false when Info.plist does not have the key. */
       arbitraryLoads: boolean;
+      /** With `arbitraryLoads`: the keys of the file in whose presence iOS does not apply it. Absent when there is none. */
+      notAppliedFor?: string[];
     };
+
+/** iOS 10 and later leave NSAllowsArbitraryLoads out of account when the file has one of these, whatever its value. */
+const NARROWER_KEYS = /<key>\s*(NSAllowsArbitraryLoadsInWebContent|NSAllowsArbitraryLoadsForMedia|NSAllowsLocalNetworking)\s*<\/key>/g;
 
 /**
  * Undefined when the file is neither, or cannot be read on this machine: an .aab or an archive, an
- * APK without a manifest this reads, a binary Info.plist where there is no `plutil`.
+ * APK without a manifest this reads, a binary Info.plist where there is no `plutil` or that `plutil`
+ * cannot read.
  */
 export async function readBuildDeclarations(path: string): Promise<BuildDeclarations | undefined> {
   const ext = extname(path).toLowerCase();
@@ -28,23 +34,17 @@ export async function readBuildDeclarations(path: string): Promise<BuildDeclarat
   }
   if (ext !== ".app") return undefined;
   const plist = join(path, "Info.plist");
-  let data: Buffer;
+  let text: string;
   try {
-    data = await readFile(plist);
+    const data = await readFile(plist);
+    // A binary plist is read as the XML `plutil` makes of it.
+    text = data.subarray(0, 6).toString("latin1") === "bplist" ? (await promisify(execFile)("plutil", ["-convert", "xml1", "-o", "-", plist], { timeout: 10_000 })).stdout : data.toString("utf8");
   } catch {
     return undefined;
   }
-  if (data.subarray(0, 6).toString("latin1") !== "bplist") {
-    const text = data.toString("utf8");
-    if (!/<plist[\s>]/.test(text)) return undefined;
-    return { platform: "ios", arbitraryLoads: /<key>\s*NSAllowsArbitraryLoads\s*<\/key>\s*<true\s*\/>/.test(text) };
-  }
-  try {
-    const { stdout } = await promisify(execFile)("plutil", ["-extract", "NSAppTransportSecurity.NSAllowsArbitraryLoads", "raw", "-o", "-", plist], { timeout: 10_000 });
-    return { platform: "ios", arbitraryLoads: stdout.trim() === "true" };
-  } catch (error) {
-    // plutil's answer for a key the file does not have. Anything else (no plutil here) is not a reading.
-    const said = `${(error as { stderr?: unknown }).stderr ?? ""}${(error as { stdout?: unknown }).stdout ?? ""}`;
-    return /No value at that key path/.test(said) ? { platform: "ios", arbitraryLoads: false } : undefined;
-  }
+  // An Info.plist is a dictionary. Anything else is not a reading: `plutil` takes a file of other bytes for one string.
+  if (!/<plist[^>]*>\s*<dict[\s>/]/.test(text)) return undefined;
+  const arbitraryLoads = /<key>\s*NSAllowsArbitraryLoads\s*<\/key>\s*<true\s*\/>/.test(text);
+  const narrower = arbitraryLoads ? [...text.matchAll(NARROWER_KEYS)].map((m) => m[1]!) : [];
+  return { platform: "ios", arbitraryLoads, ...(narrower.length ? { notAppliedFor: narrower } : {}) };
 }

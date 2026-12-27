@@ -127,23 +127,30 @@ export async function logSecrets(logs: ReadLog[], appId: string | undefined, dir
   const found: SecretFinding[] = [];
   const details: string[] = [];
   const files: string[] = [];
+  /** Why a file still holds what was found, by the file's name. */
+  const left = new Map<string, string>();
   for (const log of logs) {
     const here = findSecrets(log.lines.map((l) => l.text));
     if (here.length === 0) continue;
     found.push(...here);
     details.push(...here.map((f) => `${log.file ? `${basename(log.file)} line` : "log line"} ${log.lines[f.index]!.at}: ${f.kind}, ${f.masked}`));
-    if (log.file) files.push(log.file);
+    if (!log.file) continue;
+    files.push(log.file);
+    // The check that read the log names the session's own file when the copy into the run's folder failed.
+    if (dirname(log.file) !== dir) left.set(basename(log.file), "is not a copy in the run's folder, so it was not rewritten and");
   }
   // Only the copies in the run's folder are changed: the folder is what gets shared.
   for (const file of new Set(found.length ? logs.flatMap((log) => (log.file && dirname(log.file) === dir ? [log.file] : [])) : [])) {
     await readFile(file, "utf8")
       .then((text) => writeFile(file, maskSecrets(text, found)))
-      .catch(() => details.unshift(`${basename(file)} could not be rewritten, so the file still holds what was found`));
+      .catch(() => left.set(basename(file), "could not be rewritten, so the file"));
   }
+  details.unshift(...[...left].map(([name, why]) => `${name} ${why} still holds what was found`));
   const scope = `the ${plural(read, "fault-level or crash log line")} of ${appId} this run read`;
   if (found.length === 0) return { summary: `No secret-shaped text in ${scope}. ${lower} ${NOT_PROOF}`, found };
   const kinds = [...new Set(found.map((f) => f.kind))].join(", ");
-  return { summary: `${plural(found.length, "secret-shaped text")} in ${scope} (${kinds}), shown masked. ${NOT_JUDGED}`, details: details.slice(0, MAX_DETAILS), ...(files.length ? { files } : {}), found };
+  const shown = left.size ? `shown masked here and still in ${[...left.keys()].join(", ")}` : "shown masked";
+  return { summary: `${plural(found.length, "secret-shaped text")} in ${scope} (${kinds}), ${shown}. ${NOT_JUDGED}`, details: details.slice(0, MAX_DETAILS), ...(files.length ? { files } : {}), found };
 }
 
 // ------------------------------------------------------------------ a password field not marked secure
@@ -153,9 +160,10 @@ const TEXT_FIELD = /edit-?text|text-?field|text-?input|text-?area|search/i;
 const SAYS_PASSWORD = /\bpass ?(?:word|code)\b[^A-Za-z]*$/i;
 
 /**
- * Text fields whose label or hint says password while the UI tree says they do not hide their text.
- * A field the tree says nothing about is counted and not judged. A field that shows its text on
- * purpose (a "show password" switch that is on) is reported too.
+ * Text fields whose label or hint says password while the UI tree does not mark them as a password
+ * field. The mark is what is read, not the screen: a field that hides its text without the mark is
+ * reported, and so is one that shows its text on purpose (a "show password" switch that is on). A
+ * field the tree says nothing about is counted and not judged.
  */
 export function passwordFields(screens: Array<{ checkpoint: string; elements: UiElement[] }>): SecurityResult {
   if (screens.length === 0) return { summary: "No checkpoint passed in this run, so no screen was read for password fields; add a checkpoint step" };
@@ -168,12 +176,12 @@ export function passwordFields(screens: Array<{ checkpoint: string; elements: Ui
       const says = [e.label, e.placeholder].find((text) => text !== undefined && SAYS_PASSWORD.test(text));
       if (says === undefined) continue;
       if (e.secure === true || /secure|password/i.test(e.role)) hidden += 1;
-      else if (e.secure === false) open.push(`${screen.checkpoint}: the text field "${says}" (${e.identifier ? `id ${e.identifier}, ` : ""}${e.ref}) is not marked as a password field, so what is typed into it is shown`);
+      else if (e.secure === false) open.push(`${screen.checkpoint}: the text field "${says}" (${e.identifier ? `id ${e.identifier}, ` : ""}${e.ref}) is not marked as a password field in the UI tree`);
       else unknown += 1;
     }
   }
   const at = `at the ${plural(screens.length, "checkpoint")}`;
-  const notSaid = unknown ? ` ${plural(unknown, "more field")} not judged: the UI tree does not say whether ${unknown === 1 ? "it hides its" : "they hide their"} text.` : "";
+  const notSaid = unknown ? ` ${plural(unknown, "more field")} not judged: the UI tree does not say whether ${unknown === 1 ? "it is a password field" : "they are password fields"}.` : "";
   if (open.length) {
     return { summary: `${plural(open.length, "text field")} that ${open.length === 1 ? "says" : "say"} password and ${open.length === 1 ? "is" : "are"} not marked as a password field ${at}.${notSaid} ${NOT_JUDGED}`, details: open.slice(0, MAX_DETAILS) };
   }
@@ -183,28 +191,39 @@ export function passwordFields(screens: Array<{ checkpoint: string; elements: Ui
 
 // ------------------------------------------------------------------ the build's own declarations
 
-/** What the build file the scenario installed declares about itself. `build` is that file on this machine. */
-export async function buildDeclarations(build: string | undefined): Promise<SecurityResult> {
+/** What the build file the scenario installed declares about itself. `build` is that file on this machine; `read` reads it. */
+export async function buildDeclarations(build: string | undefined, read: typeof readBuildDeclarations = readBuildDeclarations): Promise<SecurityResult> {
   if (!build) return { summary: "The scenario installed no build, so there is no build file to read" };
   const name = basename(build);
-  const declared = await readBuildDeclarations(build);
+  const declared = await read(build);
   if (!declared) return { summary: `${name} could not be read for its declarations: an .apk or a simulator .app is read (a binary Info.plist on macOS only), an .aab or an archive is not` };
   const found: string[] = [];
   const notes: string[] = [];
   if (declared.platform === "ios") {
-    if (declared.arbitraryLoads) found.push("App Transport Security is off for every connection (NSAllowsArbitraryLoads in Info.plist)");
+    const others = declared.notAppliedFor ?? [];
+    if (declared.arbitraryLoads) {
+      found.push(
+        others.length
+          ? `NSAllowsArbitraryLoads is set in Info.plist, and iOS does not apply it because the file also has ${others.join(", ")}; what ${others.length === 1 ? "that allows" : "those allow"} is not judged`
+          : "NSAllowsArbitraryLoads is set in Info.plist: App Transport Security is off, except for a domain the file gives its own settings",
+      );
+    }
   } else {
     if (declared.debuggable === true) found.push("the build is debuggable (android:debuggable), as a debug build is");
-    if (declared.usesCleartextTraffic === true) found.push("cleartext network traffic is allowed (android:usesCleartextTraffic)");
+    const configured = declared.networkSecurityConfig;
+    if (declared.usesCleartextTraffic === true) {
+      found.push(configured ? "cleartext network traffic is allowed by android:usesCleartextTraffic, unless the network security configuration the build names says otherwise" : "cleartext network traffic is allowed (android:usesCleartextTraffic)");
+    }
     if (declared.allowBackup === true) found.push("backup of the app's data is allowed (android:allowBackup)");
     if (declared.allowBackup === undefined) found.push("backup of the app's data is allowed (android:allowBackup is not declared, and Android's default is to allow it)");
     const unread = (["debuggable", "usesCleartextTraffic", "allowBackup"] as const).filter((k) => declared[k] === "unread");
     if (unread.length) notes.push(`Not read, because the value names a resource: ${unread.map((k) => `android:${k}`).join(", ")}.`);
-    if (declared.networkSecurityConfig) notes.push("The build names a network security configuration; that file is not read.");
+    if (configured) notes.push("The build names a network security configuration, which decides about cleartext traffic in place of android:usesCleartextTraffic from Android 7 (API 24) on; that file is not read.");
+    else if (declared.usesCleartextTraffic === undefined) notes.push("android:usesCleartextTraffic is not declared: Android then allows cleartext traffic for a build that targets API 27 or lower, and the target is not read.");
   }
   const also = notes.length ? ` ${notes.join(" ")}` : "";
   if (found.length === 0) {
-    const none = declared.platform === "ios" ? "does not switch App Transport Security off for every connection" : "declares none of: debuggable, cleartext traffic allowed, backup allowed";
+    const none = declared.platform === "ios" ? "does not set NSAllowsArbitraryLoads, which would switch App Transport Security off; its other keys are not judged" : "declares none of: debuggable, cleartext traffic allowed, backup allowed";
     return { summary: `${name} ${none}.${also} ${NOT_PROOF}` };
   }
   return { summary: `${name} declares ${plural(found.length, "setting")} to look at.${also} ${NOT_JUDGED}`, details: found.map((f) => `${name}: ${f}`) };

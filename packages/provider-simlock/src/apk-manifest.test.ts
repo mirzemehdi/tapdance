@@ -282,6 +282,12 @@ describe("what a build declares about itself, read from the file alone", () => {
     expect(await app("Off.app", "<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><false/></dict>")).toEqual({ platform: "ios", arbitraryLoads: false });
     expect(await app("Web.app", "<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>")).toEqual({ platform: "ios", arbitraryLoads: false });
     expect(await app("Plain.app", "")).toEqual({ platform: "ios", arbitraryLoads: false });
+    // iOS does not apply the key when one of three others is in the file, whatever their value.
+    expect(await app("Narrowed.app", "<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/><key>NSAllowsLocalNetworking</key><false/><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>")).toEqual({
+      platform: "ios",
+      arbitraryLoads: true,
+      notAppliedFor: ["NSAllowsLocalNetworking", "NSAllowsArbitraryLoadsInWebContent"],
+    });
 
     // Not read: an .aab, an archive, an APK with no manifest, an .app with no Info.plist, a file that is not a plist.
     await writeFile(join(dir, "app.aab"), zipOf([{ name: "base/manifest/AndroidManifest.xml", data: declaringManifest({ debuggable: true }) }]));
@@ -306,6 +312,10 @@ describe("what a build declares about itself, read from the file alone", () => {
       await run("plutil", ["-convert", "binary1", file]);
       expect(await readBuildDeclarations(join(dir, name)), name).toEqual({ platform: "ios", arbitraryLoads: expected });
     }
+    // A file that starts as a binary plist and is not one is not a reading: it must not pass for a file without the key.
+    await mkdir(join(dir, "Corrupt.app"));
+    await writeFile(join(dir, "Corrupt.app", "Info.plist"), "bplist00garbage");
+    expect(await readBuildDeclarations(join(dir, "Corrupt.app"))).toBeUndefined();
   });
 });
 

@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { redactObject, type LeaseHandle, type UiElement } from "@tapdance/core";
 import { Tapdance, runScenario, validateScenario, type DeviceOperation, type DeviceOperationResult } from "./index.js";
-import { NOT_JUDGED, NOT_PROOF, buildDeclarations, findSecrets, maskSecrets, passwordFields } from "./security.js";
+import { runChecks } from "./checks.js";
+import { NOT_JUDGED, NOT_PROOF, buildDeclarations, findSecrets, logSecrets, maskSecrets, passwordFields } from "./security.js";
 import { FakeProvider } from "./testing.js";
 
 // The sample values are put together here, so no file of the repository holds a text of these shapes.
@@ -76,21 +77,58 @@ describe("secret-shaped text in log lines", () => {
     ];
     expect(findSecrets(near.map(at))).toEqual([]);
   });
+
+  it("a long line of token-like runs is looked through in good time", () => {
+    // The longest line logcat writes is about 4,000 characters; this one is made to make the token shapes work hardest.
+    const line = at("eyJhbGciOiJIUzI1NiJ9-".repeat(200));
+    const started = Date.now();
+    expect(findSecrets(Array.from({ length: 50 }, () => line))).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it("says which log file still holds what was found: one that is not a copy in the run's folder, one that cannot be rewritten", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "td-sec-"));
+    const session = await mkdtemp(join(tmpdir(), "td-sec-session-"));
+    const line = at(`Fatal: header was Bearer ${BEARER}`);
+    // The copy into the run's folder failed, so the check that read the log names the session's own file.
+    const own = join(session, "log-3.txt");
+    await writeFile(own, `# fake\n${line}\n`);
+    const kept = await logSecrets([{ file: own, lines: [{ at: 2, text: line }] }], "dev.tapdance.demo", dir);
+    expect(kept.summary).toBe(`1 secret-shaped text in the 1 fault-level or crash log line of dev.tapdance.demo this run read (bearer token), shown masked here and still in log-3.txt. ${NOT_JUDGED}`);
+    expect(kept.details).toEqual(["log-3.txt is not a copy in the run's folder, so it was not rewritten and still holds what was found", `log-3.txt line 2: bearer token, Bearer [masked, ${BEARER.length} characters]`]);
+    expect(kept.files).toEqual([own]);
+    expect(readFileSync(own, "utf8")).toContain(BEARER);
+    expect(JSON.stringify({ ...kept, found: undefined })).not.toContain(BEARER);
+
+    // A copy in the run's folder that cannot be read back and written.
+    const gone = join(dir, "checks-fault-logs.txt");
+    const unwritten = await logSecrets([{ file: gone, lines: [{ at: 2, text: line }] }], "dev.tapdance.demo", dir);
+    expect(unwritten.summary).toContain("(bearer token), shown masked here and still in checks-fault-logs.txt.");
+    expect(unwritten.details).toEqual(["checks-fault-logs.txt could not be rewritten, so the file still holds what was found", `checks-fault-logs.txt line 2: bearer token, Bearer [masked, ${BEARER.length} characters]`]);
+
+    // The usual case: the copy is rewritten, and nothing more is said.
+    await writeFile(gone, `# fake\n${line}\n`);
+    const masked = await logSecrets([{ file: gone, lines: [{ at: 2, text: line }] }], "dev.tapdance.demo", dir);
+    expect(masked.summary).toContain("(bearer token), shown masked. ");
+    expect(masked.details).toHaveLength(1);
+    expect(readFileSync(gone, "utf8")).toBe(`# fake\n${at("Fatal: header was Bearer [masked]")}\n`);
+  });
 });
 
 describe("a password field not marked secure", () => {
   const field = (e: Partial<UiElement>): UiElement => ({ ref: "@e1", role: "text-field", ...e });
   const screen = (...elements: UiElement[]) => [{ checkpoint: "sign in", elements }];
 
-  it("reports a text field that says password and that the tree says does not hide its text", () => {
+  it("reports a text field that says password and that the tree does not mark as a password field", () => {
     const r = passwordFields(screen(field({ label: "Email", secure: false }), field({ ref: "@e2", label: "Password", identifier: "pw", secure: false }), field({ ref: "@e3", role: "EditText", label: "hunter2", placeholder: "Confirm password", secure: false })));
     expect(r.details).toEqual([
-      'sign in: the text field "Password" (id pw, @e2) is not marked as a password field, so what is typed into it is shown',
-      'sign in: the text field "Confirm password" (@e3) is not marked as a password field, so what is typed into it is shown',
+      'sign in: the text field "Password" (id pw, @e2) is not marked as a password field in the UI tree',
+      'sign in: the text field "Confirm password" (@e3) is not marked as a password field in the UI tree',
     ]);
     expect(r.summary).toMatch(/^2 text fields that say password and are not marked as a password field at the 1 checkpoint\./);
     expect(r.summary).toContain(NOT_JUDGED);
-    // What was typed into the field is not repeated.
+    // The tree's mark is what is read: nothing is said about what the screen shows, and what was typed is not repeated.
+    expect(JSON.stringify(r)).not.toMatch(/is shown|visible/);
     expect(JSON.stringify(r)).not.toContain("hunter2");
   });
 
@@ -103,7 +141,7 @@ describe("a password field not marked secure", () => {
   it("does not judge a field the tree says nothing about, and says so", () => {
     const r = passwordFields(screen(field({ label: "Password" })));
     expect(r.details).toBeUndefined();
-    expect(r.summary).toContain("1 more field not judged: the UI tree does not say whether it hides its text.");
+    expect(r.summary).toContain("1 more field not judged: the UI tree does not say whether it is a password field.");
   });
 
   it("leaves near misses alone: other words, other elements, no checkpoint", () => {
@@ -130,12 +168,36 @@ describe("the build's own declarations", () => {
     return dir;
   };
 
-  it("reports an iOS build that switches App Transport Security off, and passes over one that does not", async () => {
+  it("reports an iOS build that sets NSAllowsArbitraryLoads, and says when iOS does not apply the key", async () => {
     const open = await buildDeclarations(await app("Open.app", "<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>"));
-    expect(open.details).toEqual(["Open.app: App Transport Security is off for every connection (NSAllowsArbitraryLoads in Info.plist)"]);
+    expect(open.details).toEqual(["Open.app: NSAllowsArbitraryLoads is set in Info.plist: App Transport Security is off, except for a domain the file gives its own settings"]);
     expect(open.summary).toBe(`Open.app declares 1 setting to look at. ${NOT_JUDGED}`);
+    const narrowed = await buildDeclarations(await app("Narrowed.app", "<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>"));
+    expect(narrowed.details).toEqual(["Narrowed.app: NSAllowsArbitraryLoads is set in Info.plist, and iOS does not apply it because the file also has NSAllowsArbitraryLoadsInWebContent; what that allows is not judged"]);
+    expect(JSON.stringify(narrowed)).not.toContain("is off");
     const closed = await buildDeclarations(await app("Closed.app", "<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><false/></dict>"));
-    expect(closed).toEqual({ summary: `Closed.app does not switch App Transport Security off for every connection. ${NOT_PROOF}` });
+    expect(closed).toEqual({ summary: `Closed.app does not set NSAllowsArbitraryLoads, which would switch App Transport Security off; its other keys are not judged. ${NOT_PROOF}` });
+  });
+
+  it("Android: says what else decides about cleartext traffic, a network security configuration or the default of the target", async () => {
+    const of = (declared: Record<string, unknown>) => buildDeclarations("/builds/app-debug.apk", async () => ({ platform: "android", ...declared }));
+    const targets = "android:usesCleartextTraffic is not declared: Android then allows cleartext traffic for a build that targets API 27 or lower, and the target is not read.";
+    const configured = "The build names a network security configuration, which decides about cleartext traffic in place of android:usesCleartextTraffic from Android 7 (API 24) on; that file is not read.";
+
+    expect(await of({ debuggable: true, usesCleartextTraffic: true, allowBackup: false })).toEqual({
+      summary: `app-debug.apk declares 2 settings to look at. ${NOT_JUDGED}`,
+      details: ["app-debug.apk: the build is debuggable (android:debuggable), as a debug build is", "app-debug.apk: cleartext network traffic is allowed (android:usesCleartextTraffic)"],
+    });
+    // The attribute is not the last word when the build names a configuration.
+    const both = await of({ usesCleartextTraffic: true, allowBackup: false, networkSecurityConfig: true });
+    expect(both.details).toEqual(["app-debug.apk: cleartext network traffic is allowed by android:usesCleartextTraffic, unless the network security configuration the build names says otherwise"]);
+    expect(both.summary).toBe(`app-debug.apk declares 1 setting to look at. ${configured} ${NOT_JUDGED}`);
+    // Not declared: allowed or not by the build's target, which is not read, so it is said and not counted as a finding.
+    expect(await of({ allowBackup: false })).toEqual({ summary: `app-debug.apk declares none of: debuggable, cleartext traffic allowed, backup allowed. ${targets} ${NOT_PROOF}` });
+    expect((await of({ allowBackup: false, networkSecurityConfig: true })).summary).toBe(`app-debug.apk declares none of: debuggable, cleartext traffic allowed, backup allowed. ${configured} ${NOT_PROOF}`);
+    expect((await of({ usesCleartextTraffic: false, allowBackup: false })).summary).toBe(`app-debug.apk declares none of: debuggable, cleartext traffic allowed, backup allowed. ${NOT_PROOF}`);
+    // Backup has one default, so a build that does not declare it is reported.
+    expect((await of({ usesCleartextTraffic: false })).details).toEqual(["app-debug.apk: backup of the app's data is allowed (android:allowBackup is not declared, and Android's default is to allow it)"]);
   });
 
   it("says so when there is no build file or it cannot be read", async () => {
@@ -192,13 +254,13 @@ describe("the security checks in a scenario run (MOCKED: FakeProvider)", () => {
     expect(security.map((c) => c.status)).toEqual(["info", "info", "info"]);
     expect(security[0]!.summary).toContain(NOT_PROOF);
     expect(security[1]).toMatchObject({ details: [expect.stringContaining('sign in: the text field "Password" (@e1) is not marked as a password field')] });
-    expect(security[2]).toMatchObject({ details: ["Demo.app: App Transport Security is off for every connection (NSAllowsArbitraryLoads in Info.plist)"] });
+    expect(security[2]).toMatchObject({ details: ["Demo.app: NSAllowsArbitraryLoads is set in Info.plist: App Transport Security is off, except for a domain the file gives its own settings"] });
     // Two findings, and the run is what it would be without them.
     expect(report.status).toBe("pass");
     expect(report.verdict.status).toBe("pass");
     expect(report.verdict.criteria.map((c) => c.name)).not.toEqual(expect.arrayContaining(["log_secrets", "password_fields", "build_declarations"]));
     // The findings are on the page and in the tables of report.md and proof.md.
-    expect(readFileSync(report.proofPath, "utf8")).toContain("is not marked as a password field, so what is typed into it is shown");
+    expect(readFileSync(report.proofPath, "utf8")).toContain("is not marked as a password field in the UI tree");
     for (const file of [report.summaryPath, report.proofMarkdownPath]) expect(readFileSync(file, "utf8")).toContain("| password_fields | INFO | 1 text field that says password and is not marked as a password field at the 1 checkpoint.");
     expect(readFileSync(report.proofMessagePath, "utf8")).toContain("\nSecurity, not judged: password_fields\n");
   });
@@ -260,5 +322,34 @@ describe("the security checks in a scenario run (MOCKED: FakeProvider)", () => {
     });
     expect(report.checks.find((c) => c.id === "crashes")!.details).toContain(crash(4242, "java.lang.IllegalStateException: refused [masked]"));
     for (const name of await readdir(report.evidenceDir)) expect(readFileSync(join(report.evidenceDir, name), "latin1"), name).not.toContain(JWT);
+  });
+
+  it("a private key in the lines the run read: its body is in no file of the run's folder, and the report names it by its header", async () => {
+    const provider = new FakeSecurityProvider();
+    provider.afterTap = () => provider.logLines.push(at("Fatal: could not sign"), at(KEY_HEADER), at(KEY_BODY[0]!), at(KEY_BODY[1]!), at(KEY_END));
+    const { t, cwd } = await setup(provider);
+    await t.lease({ platform: "android" });
+    const report = await runScenario(t, validateScenario({ name: "Key", app: { id: "dev.tapdance.demo" }, steps: [{ tap: { text: "Sign in" } }] }), { out: join(cwd, "run") });
+    // Line 1 of the kept file names the log's source.
+    expect(report.checks.find((c) => c.id === "log_secrets")).toMatchObject({ status: "info", details: [`checks-fault-logs.txt line 3: private key, ${KEY_HEADER} [key body masked]`] });
+    // The report's own redaction leaves the masked lines readable: the header and the END line stay, the body is gone.
+    expect(report.checks.find((c) => c.id === "fault_logs")!.details).toEqual([at("Fatal: could not sign"), at(KEY_HEADER), at("[masked]"), at("[masked]"), at(KEY_END)]);
+    for (const name of await readdir(report.evidenceDir)) {
+      const text = readFileSync(join(report.evidenceDir, name), "latin1");
+      for (const body of KEY_BODY) expect(text, name).not.toContain(body);
+    }
+  });
+
+  it("a security check that throws says so and is still info", async () => {
+    const { t, cwd } = await setup(new FakeSecurityProvider());
+    await t.lease({ platform: "android" });
+    // Not a path: reading it throws, where every other failure of these checks is a sentence of its own.
+    const checks = await runChecks(t, { platform: "android", before: {}, audits: [], dir: cwd, build: 5 as never });
+    expect(checks.map((c) => c.id)).toEqual(["crashes", "fault_logs", "accessibility", "frames", "log_secrets", "password_fields", "build_declarations"]);
+    const thrown = checks[6]!;
+    expect(thrown.status).toBe("info");
+    expect(thrown.summary).toMatch(/^The check could not run: /);
+    expect(typeof thrown.durationMs).toBe("number");
+    for (const c of checks.slice(4)) expect([c.status, typeof c.durationMs], c.id).toEqual(["info", "number"]);
   });
 });
