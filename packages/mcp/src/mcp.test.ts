@@ -139,6 +139,12 @@ describe("MCP tool surface", () => {
     expect(TOOLS.find((t) => t.name === "type_text")!.input.safeParse({ text: "a", into_ref: "@e4~s9" }).success).toBe(true);
   });
 
+  it("set_device_setting says what animations is on each platform (text only, no device)", () => {
+    const tool = TOOLS.find((t) => t.name === "set_device_setting")!;
+    for (const word of ["Reduce Motion", "the iOS simulator uses the Mac's network"]) expect(tool.description, word).toContain(word);
+    expect(tool.description).not.toContain("animations: on|off (Android;");
+  });
+
   it("only tools that delete device state are destructive", () => {
     expect(TOOLS.filter((t) => t.annotations.destructiveHint === true).map((t) => t.name).sort()).toEqual(["clear_app_data", "release_device", "uninstall_app"]);
     for (const name of DEVICE_ACTIONS) {

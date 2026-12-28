@@ -31,7 +31,7 @@ class FakeMatrixProvider extends FakeProvider {
   appearance = "light";
   textSize = "large";
   orientation = "portrait";
-  /** The emulator's animator scale, as its shell prints it. */
+  /** The emulator's animator scale, as its shell prints it. On an iOS simulator it stands for Reduce Motion: 0 is Reduce Motion on. */
   animatorScale = "1.0";
   /** An app locked to portrait: the turn to landscape is refused, as the provider refuses it, and the screen keeps its shape. */
   lockedToPortrait = false;
@@ -85,6 +85,7 @@ class FakeMatrixProvider extends FakeProvider {
       if (name === "language") return { ok: true, message: `The device language is ${this.language}`, data: { language: this.language } };
       if (name === "high-contrast" && this.noContrast) throw new TapdanceError("NOT_SUPPORTED", "This simulator has no Increase Contrast");
       if (name === "high-contrast") return { ok: true, message: `High contrast text is ${this.highContrast}`, data: { highContrast: this.highContrast } };
+      if (name === "animations") return { ok: true, message: "Animations are read", data: { animations: Number.parseFloat(this.animatorScale) === 0 ? "off" : "on" } };
       return { ok: true, message: `Text size is ${this.textSize}`, data: { result: { setting: "text-size", category: this.textSize, platformValue: "1.0" } } };
     }
     if (++this.changes === this.refuseAt) throw new TapdanceError("DEVICE_ERROR", `${name} ${value} was refused`);
@@ -527,20 +528,44 @@ describe("runMatrix (FakeProvider subclass, not a device)", () => {
     expect(provider.calls.some((c) => c.method === "lease")).toBe(false);
   });
 
-  it("refuses reduced-motion on iOS, which has no switch for it, before a device is leased or a setting is changed", async () => {
+  it("reduced-motion on iOS: the simulator's Reduce Motion is read through the setting, switched for that variant's run only, and put back", async () => {
     const ios = validateScenario({ name: "Sign in", device: { platform: "ios" }, app: { id: "dev.tapdance.demo" }, steps: [{ launch_app: { app_id: "dev.tapdance.demo", relaunch: true } }] });
     const fresh = await setup();
-    await expect(runMatrix(fresh.t, ios, { variants: ["light-default", "reduced-motion"] })).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
-    expect(fresh.provider.calls.some((c) => c.method === "lease")).toBe(false);
+    const m = await runMatrix(fresh.t, ios, { variants: ["light-default", "reduced-motion"] });
+    expect(m.variants.map((v) => [v.name, v.animations, v.status])).toEqual([["light-default", undefined, "pass"], ["reduced-motion", "off", "pass"]]);
+    // The simulator has no shell: the read is the setting's own.
+    expect(fresh.provider.calls.some((c) => c.method === "device" && (c.args[0] as DeviceOperation).kind === "shell")).toBe(false);
+    expect(trace(fresh.provider)).toEqual([
+      "text-size=?", "animations=?",
+      "appearance=light", "text-size=large", "animations=on", "launch",
+      "appearance=light", "text-size=large", "animations=off", "launch",
+      "text-size=large", "appearance=light", "animations=on",
+    ]);
+    expect(m.restored.animations).toEqual({ value: "on", source: "read", done: true });
+    expect(fresh.provider.animatorScale).toBe("1.0");
+
+    // A simulator that already has Reduce Motion on runs every variant with it and is left that way.
+    const had = await setup();
+    had.provider.animatorScale = "0";
+    const h = await runMatrix(had.t, ios, { variants: ["light-default", "reduced-motion"] });
+    expect(trace(had.provider).filter((c) => c.startsWith("animations"))).toEqual(["animations=?", "animations=off", "animations=off", "animations=off"]);
+    expect(h.restored.animations).toEqual({ value: "off", source: "read", done: true });
+
+    // A read that fails is "on", assumed.
+    const unread = await setup();
+    unread.provider.unreadable = true;
+    const u = await runMatrix(unread.t, ios, { variants: ["reduced-motion"] });
+    expect(u.restored.animations).toEqual({ value: "on", source: "assumed", done: true });
 
     // The same on an iOS device the session already holds, whatever the scenario says.
     const held = await setup();
     await held.t.lease({ platform: "ios" });
-    await expect(runMatrix(held.t, validateScenario({ name: "Sign in", steps: [{ tap: { text: "Sign in" } }] }), { variants: ["reduced-motion"] })).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
-    expect(trace(held.provider)).toEqual([]);
+    const k = await runMatrix(held.t, validateScenario({ name: "Sign in", steps: [{ tap: { text: "Sign in" } }] }), { variants: ["reduced-motion"] });
+    expect(k.variants.map((v) => [v.name, v.status])).toEqual([["reduced-motion", "pass"]]);
+    expect(trace(held.provider).filter((c) => c.startsWith("animations"))).toEqual(["animations=?", "animations=off", "animations=on"]);
     // Landscape runs there.
-    const m = await runMatrix(held.t, ios, { variants: ["landscape"] });
-    expect(m.variants.map((v) => v.name)).toEqual(["landscape"]);
+    const l = await runMatrix(held.t, ios, { variants: ["landscape"] });
+    expect(l.variants.map((v) => v.name)).toEqual(["landscape"]);
     await held.t.release();
   });
 

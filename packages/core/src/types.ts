@@ -345,7 +345,7 @@ export const DEVICE_SETTING_READS = [
   { name: "text-size" },
   { name: "high-contrast" },
   { name: "orientation" },
-  { name: "animations", platform: "android" },
+  { name: "animations" },
   { name: "language", platform: "ios" },
   { name: "status-bar-time", platform: "ios" },
 ] as const satisfies ReadonlyArray<{ name: DeviceSettingName; platform?: Platform }>;

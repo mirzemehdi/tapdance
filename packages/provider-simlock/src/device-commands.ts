@@ -296,4 +296,13 @@ export const ios = {
   increaseContrast(state?: "enabled" | "disabled"): DeviceCommand {
     return { tool: "simctl", args: ["ui", "increase_contrast", ...(state ? [state] : [])] };
   },
+  /**
+   * Reduce Motion (Settings › Accessibility › Motion): the simulator's own accessibility default,
+   * written as a boolean, or with no state read (`1`, `0`, or no such default when it was never set).
+   * Simlock puts the simulator after `spawn`.
+   */
+  reduceMotion(on?: boolean): DeviceCommand {
+    if (on === undefined) return { tool: "simctl", args: ["spawn", "defaults", "read", "com.apple.Accessibility", "ReduceMotionEnabled"] };
+    return { tool: "simctl", args: ["spawn", "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-bool", on ? "true" : "false"] };
+  },
 };

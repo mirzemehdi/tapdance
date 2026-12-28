@@ -89,11 +89,7 @@ export const TesterTypeSchema = z
     const problem = t.variant === undefined ? undefined : testerVariantProblem(t.variant);
     if (problem !== undefined) ctx.addIssue({ code: "custom", path: ["variant"], message: problem });
     if (t.platforms && new Set(t.platforms).size !== t.platforms.length) ctx.addIssue({ code: "custom", path: ["platforms"], message: "Name each platform once" });
-    // A variant that sets the animations runs on Android only: a type written for iOS alone could never be shown.
-    if (problem === undefined && t.platforms && !t.platforms.includes("android") && ROWS.find((v) => v.name === t.variant)?.["animations"] !== undefined) {
-      ctx.addIssue({ code: "custom", path: ["platforms"], message: `The variant "${t.variant}" needs an Android emulator (the iOS simulator has no switch for animations), and this type is written for ios only` });
-    }
-    // Neither could lines for a platform the type is not written for.
+    // Lines for a platform the type is not written for could never be shown.
     for (const os of ["android", "ios"] as const) {
       if (t[os] !== undefined && t.platforms && !t.platforms.includes(os)) ctx.addIssue({ code: "custom", path: [os], message: `This type is written for ${t.platforms.join(" and ")} only, so its lines for ${os} could never be shown` });
     }
@@ -293,7 +289,7 @@ export function variantLines(row: VariantRow, app: string, platform: Platform | 
     `  ${setting("text-size", READ)}  (when the read failed: ${PLAIN.textSize})`,
   );
   if (animations) {
-    before.push("  animations (Android only: the iOS simulator has no switch for them, so this type cannot run there):", `    read  ${setting("animations")}`, `    set   ${setting("animations", animations)}`);
+    before.push("  animations (Android: the animation scales; iOS simulator: Reduce Motion, which is on when the animations are off):", `    read  ${setting("animations")}`, `    set   ${setting("animations", animations)}`);
     back.push(`  ${setting("animations", READ)}  (when the read failed: ${EXTRA.animations})`);
   }
   const ios = [`    read  ${setting("language")}`, `    set   ${setting("language", language)}  (the device's language; an app with no texts in it keeps its own language and direction)`];
@@ -423,8 +419,8 @@ export function briefLines(o: { app: string; os: string; platform: Platform | un
  * mission, what counts as a finding, the device (how to start, the calls that set the type's device
  * variant and the ones that put it back, each value taken from the matrix table), the budget, how to
  * record a finding, how to end. `appId` and `platform` fill the calls; without them the brief has a
- * place to fill in. A platform the type is not written for, and a variant the platform cannot set,
- * are refused with NOT_SUPPORTED; a variant a type cannot name with USAGE.
+ * place to fill in. A platform the type is not written for is refused with
+ * NOT_SUPPORTED; a variant a type cannot name with USAGE.
  */
 export function testerBrief(type: TesterType & Partial<Pick<ListedTesterType, "source" | "path" | "replacesBuiltIn">>, options: TesterBriefOptions = {}): string {
   if (options.appId !== undefined && !/^[A-Za-z][A-Za-z0-9_.-]{0,254}$/.test(options.appId)) {
@@ -437,9 +433,6 @@ export function testerBrief(type: TesterType & Partial<Pick<ListedTesterType, "s
   if (problem !== undefined) throw new TapdanceError("USAGE", plain(problem));
   const platform = options.platform ?? (type.platforms?.length === 1 ? type.platforms[0] : undefined);
   const row = type.variant === undefined ? undefined : ROWS.find((v) => v.name === type.variant);
-  if (row?.["animations"] !== undefined && platform === "ios") {
-    throw new TapdanceError("NOT_SUPPORTED", `The tester type ${type.name} runs on the device variant ${row.name}, which needs an Android emulator: the iOS simulator has no switch for animations`, { hint: "Ask for this type's brief with --platform android." });
-  }
   const app = options.appId ?? "<the app's id>";
   const os = platform ?? "<android or ios>";
   const variant = row ? variantLines(row, app, platform) : undefined;

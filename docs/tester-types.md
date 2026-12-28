@@ -113,7 +113,7 @@ budget:
 | `name` | yes | The id: lower case letters, digits and single dashes, at most 40 characters. `tapdance tester show` takes it. |
 | `title` | yes | One line, at most 120 characters, with no control character and no character that reorders or hides text. |
 | `variant` | no | One device variant by name, from the table `tapdance matrix --variants` runs ([a screen matrix](scenarios.md#a-screen-matrix)). The brief tells the agent to set it before the mission and to put it back at the end. A name that is no variant is refused with the names there are. A variant that runs on a device of its own (`small-screen`, `tablet`, `oldest-os`) is refused too: a type's variant is a setting of the device the agent holds; the agent leases the device it wants, and a mission may say which. |
-| `platforms` | no | `android`, `ios` or both: the platforms the type is written for. Both when left out. A `variant` that none of them can set is refused: `reduced-motion` needs an Android emulator, so a type with it and `platforms: [ios]` is no valid file. |
+| `platforms` | no | `android`, `ios` or both: the platforms the type is written for. Both when left out. Every variant a type can name can be set on both platforms. |
 | `mission` | yes | What to try: 1 to 12 lines, each one line of at most 300 characters, with no control character and no character that reorders or hides text. |
 | `finding` | yes | What counts as a finding: 1 to 12 lines, as above. |
 | `android`, `ios` | no | Lines for that platform only: `mission`, `finding` or both, each 1 to 12 lines as above ([lines for one platform](#lines-for-one-platform)). |
@@ -190,8 +190,8 @@ With a device variant the order is: lease, set the variant, then start the app o
 Three things every brief says, for every type: a mission line that needs a screen the app does not
 have is skipped and named in the report as not tried; a step of the budget is a call that acts on
 the app, so a read, a device setting call and an install are none; and which device settings the
-same call with no value reads (`text-size`, `high-contrast`, `orientation`, `animations` on
-Android, `language` and `status-bar-time` on iOS). The others have no read, `airplane` and
+same call with no value reads (`text-size`, `high-contrast`, `orientation`, `animations`,
+`language` and `status-bar-time` on iOS). The others have no read, `airplane` and
 `appearance` among them. That list is a table in the code, and a test holds it to what the device
 provider does.
 
@@ -229,8 +229,8 @@ type has such a line, and no session has followed it ([limits](#limits)).
 platform into the calls; without them the brief has `<the app's id>` and `<android or ios>` to fill
 in. With a platform the brief shows that platform's way to set the variant; without one it shows
 both where they differ (`right-to-left` and `long-words`: the device's language on iOS, the app's
-own language on Android). A platform the type is not written for, and `reduced-motion` with
-`--platform ios`, are refused (exit code 8, `NOT_SUPPORTED`).
+own language on Android). A platform the type is not written for is refused (exit code 8,
+`NOT_SUPPORTED`).
 
 The values of a device variant are taken from the same table the screen matrix runs, not written a
 second time. What the brief puts back: a setting that can be read (`text-size`, `orientation`,

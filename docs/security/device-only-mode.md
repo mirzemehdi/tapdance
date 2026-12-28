@@ -195,7 +195,9 @@ and `host up --idle-stop` commands write them.
 - **Exact `exec` argument lists** (one shared list, `device-commands.ts`, checked against the guard by a
   test). Allowed: `simctl terminate <bundle id>`, `simctl spawn log show` with Tapdance's fixed flags,
   `simctl status_bar override --time HH:MM` / `clear`, `simctl ui increase_contrast` alone (a read) or
-  with `enabled` / `disabled`; `adb shell am force-stop <package>`,
+  with `enabled` / `disabled`, `simctl spawn defaults read com.apple.Accessibility ReduceMotionEnabled`
+  (a read) and `simctl spawn defaults write com.apple.Accessibility ReduceMotionEnabled -bool` with
+  `true` or `false` (the simulator's Reduce Motion); `adb shell am force-stop <package>`,
   `adb shell pidof <package>`, `adb logcat` with fixed flags, `adb shell am start -W` with validated
   intent fields, `input tap <x> <y>` (a raw tap, for system screens that ignore the automation helper),
   `dumpsys window displays` (which app is in front),
@@ -211,6 +213,17 @@ and `host up --idle-stop` commands write them.
   `.`, `+`, `-`). Values that reach the emulator's own
   shell are validated and single-quoted. No `adb push`/`pull` of host paths, no `simctl addmedia` or
   `spawn` of anything else, no host shell.
+- **Reduce Motion, as two exact lists.** `simctl spawn` starts a program of the simulator, which is a
+  process of the Mac, so it passes only for fixed programs with fixed arguments. The two lists above
+  are that domain, that key, `-bool` and `true` or `false` for the write (under `allow.settings`), and
+  the domain and the key alone for the read (under `allow.inspection`): no other default of the
+  simulator is read or written through them, no other type or value, nothing after them, no stdin.
+  Both switches are on by default. A host that upgrades therefore lets these two lists through for
+  every policy file that leaves the switches on, the write for every token scoped `settings` and
+  the read for every token scoped `inspection`, where it refused them before, with no choice asked of the host's owner. What they change is the leased
+  simulator's own Reduce Motion, which ends with the lease. Set `allow.settings: false` to refuse the
+  write again (with every other device setting), and `allow.inspection: false` for the read.
+  Unit-tested with a malicious client, over HTTP too; not run on a real worker guard.
 - **Files for leased iOS simulators** (`allow.files`): `POST/GET /v1/leases/<id>/files` with a
   destination kind (`photos`, or `documents` + an app id), a plain file name or a path inside the app's
   `Documents`, `Library` or `tmp`. The guard asks the simulator (through Simlock) where that app's

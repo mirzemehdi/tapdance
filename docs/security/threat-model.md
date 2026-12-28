@@ -48,6 +48,13 @@ The guard refuses everything that reaches the host directly: host shells, `simct
 of host paths, port forwarding, profiles written to host paths, macOS privacy permissions. See
 [what the guard enforces](device-only-mode.md#what-the-guard-enforces-on-the-host).
 
+`simctl spawn` passes only as fixed programs with fixed arguments. For the simulator's Reduce Motion
+that is `defaults read` and `defaults write … -bool true|false` of the one key `ReduceMotionEnabled`
+in `com.apple.Accessibility`: a client chooses on or off and nothing else. The read is under
+`allow.inspection` and the write under `allow.settings`, both on by default, so a guarded host passes
+them after an upgrade without its owner changing anything; with `allow.settings: false` the write is
+refused again.
+
 ## Host builds and installs from CI
 
 Both are off until the host's owner turns them on, and both need a token with the `install` scope.

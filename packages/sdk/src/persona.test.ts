@@ -219,12 +219,12 @@ describe("the personas of a project", () => {
     expect(error.message).toBe(
       "Invalid persona buyer.yaml: types: No platform runs every type: The tester type phone-only is written for ios, not for android; The tester type offline is written for android, not for ios",
     );
-    // A variant that needs an Android emulator counts: a type with it cannot be done on iOS.
+    // A type on the variant reduced-motion runs on both platforms (Reduce Motion on the iOS simulator): it takes no platform from a persona.
     await writeFile(join(typesDir, "still.yaml"), typeYaml("still", "variant: reduced-motion"));
     await writeFile(join(dir, "buyer.yaml"), yaml("", "[phone-only, still]"));
-    expect((await failed(dir, typesDir)).message).toMatch(/^Invalid persona buyer\.yaml: types: No platform runs every type: .*phone-only.*; .*still.*reduced-motion.*Android emulator/);
+    expect((await listPersonas(dir, typesDir)).find((p) => p.name === "buyer")).toMatchObject({ platforms: ["ios"] });
     await writeFile(join(dir, "buyer.yaml"), yaml("", "[still, first-run]"));
-    expect((await listPersonas(dir, typesDir)).find((p) => p.name === "buyer")).toMatchObject({ platforms: ["android"] });
+    expect((await listPersonas(dir, typesDir)).find((p) => p.name === "buyer")?.platforms).toBeUndefined();
   });
 
   it("obeys the file rules of tester types: regular files only, 64 KB, plain file names, one file per name", async () => {
@@ -428,7 +428,8 @@ describe("a persona's brief", () => {
     );
     expect(personaBrief(onTheMove, types).split("\n")[1]).toBe("Tester types, in this order: interrupted, offline. Platform: android.");
     expect(personaBrief(onTheMove, types)).toContain('lease_device {"platform":"android"}');
-    expect(() => personaBrief({ ...PERSONA, types: ["shopper", "still"] }, [A, { ...B, name: "still", variant: "reduced-motion" }], { platform: "ios" })).toThrow(expect.objectContaining({ code: "NOT_SUPPORTED", message: expect.stringContaining("reduced-motion") }));
+    // A type on the variant reduced-motion runs on an iOS simulator too (Reduce Motion): a persona with it is not refused there.
+    expect(personaBrief({ ...PERSONA, types: ["shopper", "still"] }, [A, { ...B, name: "still", variant: "reduced-motion" }], { platform: "ios" })).toContain('set_device_setting {"name":"animations","value":"off"}');
     expect(() => personaBrief(PERSONA, [A, B])).toThrow(expect.objectContaining({ code: "USAGE", message: expect.stringContaining('"turner"') }));
     expect(() => personaBrief(PERSONA, [A, B, C], { appId: "not an id" })).toThrow(/app id/);
     const open = personaBrief(PERSONA, [A, B, C]);
