@@ -278,7 +278,7 @@ The tools you drive it with, each with the same for a shell:
   A field that has content can show that content in place of its label (a password as bullets), and the label's text then no longer finds it: inspect the screen and name the field by its ref, or by the value it shows.
   swipe {"direction":"down"}  (shell: tapdance ui swipe --direction down): up, down, left or right, the way the finger moves. A swipe up brings what is below onto the screen. A reply names the swipe first and may name a scroll after it, which is the same move seen from the content: a swipe up is a scroll down, a swipe left a scroll right.
   wait_for {"text":"Welcome"}  (shell: tapdance ui wait --text "Welcome"): waits until that text is on the screen. With absent (--absent) in place of text it waits until a text is gone, with stable (--stable) until the screen stops changing.
-  press_key {"key":"home"}  (shell: tapdance ui key home): back, home, enter, dismiss_keyboard or app_switcher
+  press_key {"key":"home"}  (shell: tapdance ui key home): back, home, enter, dismiss_keyboard or app_switcher (Android only)
   handle_alert (tapdance ui alert): get, accept or dismiss a system dialog
   launch_app {"app_id":"dev.tapdance.demo"}  (shell: tapdance app launch dev.tapdance.demo): with no relaunch it brings the app to the front and does not end it. It is a way back in after Back or Home left the app: a running app shows what it kept, and an app that is not running is started. With relaunch (--relaunch) it is ended first and started new.
   stop_app (tapdance app stop), kill_app (tapdance app kill: the app ended the way a user swipes it away), clear_app_data (tapdance app clear)

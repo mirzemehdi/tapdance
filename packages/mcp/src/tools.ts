@@ -938,7 +938,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "press_key",
     title: "Press a key",
-    description: "Press a system key: back (Android back / iOS in-app back), home, enter (submit), dismiss_keyboard, app_switcher.",
+    description: "Press a system key: back (Android back / iOS in-app back), home, enter (submit), dismiss_keyboard, app_switcher (Android only).",
     input: z.object({ key: z.enum(["back", "home", "enter", "dismiss_keyboard", "app_switcher"]) }).strict(),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     run: async (t, a) => json(await t.pressKey(a["key"] as "back")),

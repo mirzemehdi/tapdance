@@ -49,6 +49,15 @@ file means the code exists, not that it has been tested on every platform.
   marked as one, are read back as before. When the read-back of a field marked as a password
   field fails, the error's `details` no longer carry the typed text (`details.typed`); other
   fields keep it. Unit-tested with a mocked client only: no device run has shown either.
+- `tapdance ui key app_switcher` (MCP `press_key`, and the scenario step) on iOS answers
+  `NOT_SUPPORTED` with a hint to press `home` and then launch the app again. It answered
+  "Opened app switcher" while the simulator still showed the app
+  ([evidence](docs/testing/evidence/2026-12-28-security-type.md)). Android is unchanged. The
+  refusal is unit-tested with a mocked client and was not yet run on a simulator. The briefs
+  follow: the key list of every brief marks `app_switcher` as Android only, and the built-in type
+  `interrupted` has its app switcher line for Android only and, for iOS, a line that presses Home,
+  stays away and starts the app again without a relaunch. A brief with no platform prints both,
+  each under its heading (unit-tested; no session has followed the iOS line).
 
 ## [0.16.0] - 2026-12-28
 

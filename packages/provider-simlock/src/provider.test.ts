@@ -1408,6 +1408,20 @@ describe("iOS gaps (#48-#50)", () => {
     expect(plain!.details).toEqual({ typed: "hunter2!", fieldNow: "Enter name" });
   });
 
+  it("refuses the app_switcher key on iOS and names what works; Android sends it as before (MOCKED client)", async () => {
+    const sent: unknown[] = [];
+    const p = new (class extends SimlockProvider {
+      protected override agentClient() {
+        return { command: { appSwitcher: async (o: unknown) => (sent.push(o), { message: "Opened app switcher" }) } } as never;
+      }
+    })({ kind: "local", baseUrl: "http://x", token: "t", tenant: "local", runId: "r", clientId: "c", source: "test" });
+    const iosHandle = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "ios", deviceId: "U", providerData: { baseUrl: "http://x", agentDeviceSession: "td-x", deviceKey: "ios:mobile:U", tenant: "local", runId: "r", clientId: "c" } } as never;
+    await expect(p.pressKey(iosHandle, "app_switcher")).rejects.toMatchObject({ code: "NOT_SUPPORTED", message: expect.stringMatching(/app switcher/i), hint: expect.stringMatching(/home.*launch_app/) });
+    expect(sent).toEqual([]);
+    expect(await p.pressKey(androidHandle, "app_switcher")).toMatchObject({ ok: true, message: "Opened app switcher" });
+    expect(sent).toHaveLength(1);
+  });
+
   it("names the timeout that fired when doctor cannot reach Simlock (#82)", () => {
     expect(triesNote("Cannot reach Simlock at https://h:4720: Connect Timeout Error (attempted address: h:4720, timeout: 10000ms)")).toBe("two tries, each gave up connecting after 10 s");
     expect(triesNote("Cannot reach Simlock at https://h:4720: The operation was aborted due to timeout")).toBe("two tries, each given 15 s");

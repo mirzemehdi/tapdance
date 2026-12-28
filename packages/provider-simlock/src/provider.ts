@@ -1607,6 +1607,12 @@ export class SimlockProvider implements DeviceProvider {
   async pressKey(handle: LeaseHandle, key: DeviceKey): Promise<ActionResult> {
     const axe = this.axeFor(handle);
     if (axe && key === "home") return axe.button(handle.deviceId, "home");
+    if (key === "app_switcher" && handle.platform === "ios") {
+      // agent-device answers that it opened the switcher, and the simulator still shows the app.
+      throw new TapdanceError("NOT_SUPPORTED", "The app_switcher key does not open the app switcher on an iOS simulator", {
+        hint: "To leave the app and come back, press home, then launch_app (`tapdance ui key home`, then `tapdance app launch`).",
+      });
+    }
     const command = this.agentClient(handle).command as unknown as Record<string, (o: unknown) => Promise<unknown>>;
     const scope = this.scope(handle);
     const call: Record<DeviceKey, () => Promise<unknown>> = {
