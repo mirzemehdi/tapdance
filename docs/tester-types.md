@@ -247,7 +247,11 @@ platform into the calls; without them the brief has `<the app's id>` and `<andro
 in. With a platform the brief shows that platform's way to set the variant; without one it shows
 both where they differ (`right-to-left` and `long-words`: the device's language on iOS, the app's
 own language on Android). A platform the type is not written for is refused (exit code 8,
-`NOT_SUPPORTED`).
+`NOT_SUPPORTED`). A platform given this way is also in the names of the scenario file and the run
+folder the brief has the agent write: `tester-<name>-<platform>.scenario.yaml` and
+`runs/tester-<name>-<platform>`, so that a session on Android and one on iOS in one project folder
+write different files. With no platform given they are `tester-<name>.scenario.yaml` and
+`runs/tester-<name>`, also for a type whose `platforms` names one (unit-tested).
 
 The values of a device variant are taken from the same table the screen matrix runs, not written a
 second time. What the brief puts back: a setting that can be read (`text-size`, `orientation`,
@@ -345,7 +349,7 @@ A finding is written into findings.json of a scenario run and points at a checkp
 - At the screen that shows a finding, take a screenshot with a note of at most 90 characters that names the screen, each note once: take_screenshot {"note":"<the screen>"}  (shell: tapdance screenshot --note "<the screen>"). Over MCP that screenshot becomes a checkpoint step of that name in the session's scenario; from a shell you write that checkpoint step yourself (part 6).
 - Keep for yourself: one line that says what is wrong, what you saw, what you expected, and the note.
 - After the replay, add each finding to the run, with the checkpoint of its screen:
-    add_finding {"title":"<what is wrong, one line>","detail":"<what you saw and what you expected>","checkpoint":"<the note>","run":"runs/tester-reads-everything"}  (shell: tapdance finding add "<what is wrong, one line>" --detail "<what you saw and what you expected>" --checkpoint "<the note>" --run runs/tester-reads-everything)
+    add_finding {"title":"<what is wrong, one line>","detail":"<what you saw and what you expected>","checkpoint":"<the note>","run":"runs/tester-reads-everything-android"}  (shell: tapdance finding add "<what is wrong, one line>" --detail "<what you saw and what you expected>" --checkpoint "<the note>" --run runs/tester-reads-everything-android)
   Tapdance marks it as claimed by the agent and sets its evidence label itself: screenshot when the run holds that checkpoint's screenshot, none when it does not. A finding never changes the run's verdict.
   A checkpoint the replay did not reach is refused by name: add the finding with no checkpoint and say in its detail that the replay did not reach the screen (it then points at the last checkpoint the run passed).
   The replay repeats the steps of the file and nothing else: a device setting (set_device_setting) and kill_app are no scenario steps, so a checkpoint's screenshot can show the screen without the state you saw the finding in (the network off, the device turned, the app ended and started again). When it does, say so in the finding's detail: the label screenshot then says only that the run holds a picture of that screen.
@@ -353,7 +357,7 @@ A finding is written into findings.json of a scenario run and points at a checkp
 6. How to end
 Stop when the mission is done, when the budget is used up, or when you are stuck (the same screen after three different tries). Then, in this order, however the session ended:
 a. Put back every device setting the mission had you change, to the value it had before the mission changed it: what you read, or, for a setting with no read, what a device has when it is leased (airplane: off). Do this first, before the replay, also when you are out of budget or stuck.
-b. Save the session as a scenario file in the project, tester-reads-everything.scenario.yaml. Over MCP: get_test_artifacts {} names session.scenario.yaml, your successful actions as a scenario with a checkpoint for each screenshot; copy it, read the comments at its top and change what they name. From a shell nothing is written down for you: write the steps you took as a scenario file, with a checkpoint step at each screen you took a note at. Name targets by text or id: a ref does not outlive its screen. A control with neither is tapped at a point, with a step such as tap: { x: 200, y: 640 } (the middle of the bounds inspect_screen gives it; shell: tapdance ui inspect --bounds), and is itself worth a finding. For example:
+b. Save the session as a scenario file in the project, tester-reads-everything-android.scenario.yaml. Over MCP: get_test_artifacts {} names session.scenario.yaml, your successful actions as a scenario with a checkpoint for each screenshot; copy it, read the comments at its top and change what they name. From a shell nothing is written down for you: write the steps you took as a scenario file, with a checkpoint step at each screen you took a note at. Name targets by text or id: a ref does not outlive its screen. A control with neither is tapped at a point, with a step such as tap: { x: 200, y: 640 } (the middle of the bounds inspect_screen gives it; shell: tapdance ui inspect --bounds), and is itself worth a finding. For example:
       name: tester reads-everything
       app: { id: dev.tapdance.demo }
       steps:
@@ -364,7 +368,7 @@ b. Save the session as a scenario file in the project, tester-reads-everything.s
         - press_key: { key: home }
         - checkpoint: { name: "<the note>" }
    The other steps: tapdance run --help.
-c. Replay it on this device, before you put the variant's settings back: run_scenario {"path":"tester-reads-everything.scenario.yaml","out":"runs/tester-reads-everything"}  (shell: tapdance run tester-reads-everything.scenario.yaml --out runs/tester-reads-everything). A FAIL or an UNSURE is an answer: report it as it is. A check that is about something else than what you tested can decide it (a crash, a fault line in the app's log, the accessibility audit of a checkpoint): say in your report which step or check decided it.
+c. Replay it on this device, before you put the variant's settings back: run_scenario {"path":"tester-reads-everything-android.scenario.yaml","out":"runs/tester-reads-everything-android"}  (shell: tapdance run tester-reads-everything-android.scenario.yaml --out runs/tester-reads-everything-android). A FAIL or an UNSURE is an answer: report it as it is. A check that is about something else than what you tested can decide it (a crash, a fault line in the app's log, the accessibility audit of a checkpoint): say in your report which step or check decided it.
 d. Add the findings to that run (part 5).
 e. Put back the variant's settings (part 3).
 f. Release the device: release_device {}  (shell: tapdance device release)

@@ -94,7 +94,7 @@ export function registerProofCommands(program: Command, globals: () => GlobalOpt
         else {
           await writeFile(o.out, comment.body);
           const { body: _body, ...rest } = comment;
-          out.result({ ...rest, file: o.out }, () => `Wrote ${o.out}: ${comment.verdict.toUpperCase()}, ${comment.scenarios} scenario${comment.scenarios === 1 ? "" : "s"}${comment.noResult ? `, ${comment.noResult} with no result` : ""}${comment.cut ? ", shortened to fit" : ""}`);
+          out.result({ ...rest, file: o.out }, () => `Wrote ${o.out}: ${comment.verdict !== "fail" && comment.noResult > 0 ? "NO RESULT" : comment.verdict.toUpperCase()}, ${comment.scenarios} scenario${comment.scenarios === 1 ? "" : "s"}${comment.noResult ? `, ${comment.noResult} with no result` : ""}${comment.cut ? ", shortened to fit" : ""}`);
         }
         if (o.failOn === "unsure" ? comment.verdict !== "pass" : o.failOn === "fail" && (comment.verdict === "fail" || comment.noResult > 0)) process.exitCode = ERROR_CODES.SCENARIO_FAILED;
       } catch (error) {

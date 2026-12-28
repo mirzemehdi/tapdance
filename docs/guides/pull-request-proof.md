@@ -679,6 +679,7 @@ jobs:
       # own key, which Tapdance never sees or stores. Tapdance runs no agent and calls no model.
 
       # The scenario file a session of this tester saved, replayed on this leg's device.
+      # The name is from a brief with no platform: with `--platform` it ends in -android or -ios.
       - uses: mirzemehdi/tapdance/actions/verify@v0.16.0
         with:
           leg: ${{ matrix.tester }}
@@ -707,7 +708,9 @@ jobs:
 The file is also at
 [examples/workflows/testers-at-once.yml](../../examples/workflows/testers-at-once.yml). The three
 scenario files are the ones the sessions saved in the project, `persona-<name>.scenario.yaml`
-([personas](../personas.md)); for tester types the names are `tester-<name>.scenario.yaml`.
+([personas](../personas.md)); for tester types the names are `tester-<name>.scenario.yaml`. A
+session whose brief was printed with `--platform` saved its file with the platform in the name,
+`persona-<name>-android.scenario.yaml`: name the files in `scenarios` as they are in the project.
 
 - **A leg sets `leg`** on the verify action: a name of letters, digits and `-`, different for every
   leg, 64 characters at most. Any other name is refused before Tapdance is installed. The leg's

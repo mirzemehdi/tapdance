@@ -566,6 +566,29 @@ describe("a tester type's brief", () => {
     expect(() => testerBrief(TYPE, { appId: "not an id" })).toThrow(/app id/);
   });
 
+  it("a brief printed for a platform names its scenario file and its run folder by that platform, in every line that has them; with no platform given the names have none", () => {
+    for (const platform of ["android", "ios"] as const) {
+      const brief = testerBrief(TYPE, { platform });
+      expect(brief).toContain(`Save the session as a scenario file in the project, tester-shopper-${platform}.scenario.yaml.`);
+      expect(brief).toContain(`run_scenario {"path":"tester-shopper-${platform}.scenario.yaml","out":"runs/tester-shopper-${platform}"}  (shell: tapdance run tester-shopper-${platform}.scenario.yaml --out runs/tester-shopper-${platform})`);
+      expect(brief).toContain(`"checkpoint":"<the note>","run":"runs/tester-shopper-${platform}"}`);
+      expect(brief).toContain(`--checkpoint "<the note>" --run runs/tester-shopper-${platform})`);
+      // No line is left with the name that has no platform.
+      expect(brief.split("tester-shopper")).toHaveLength(8);
+      expect(brief.split(`tester-shopper-${platform}`)).toHaveLength(8);
+      // The scenario's own name is the type's, on either platform.
+      expect(brief).toContain("      name: tester shopper\n");
+    }
+    // With no platform given: the names as they were, also for a type whose file names one platform.
+    for (const type of [TYPE, { ...TYPE, platforms: ["ios"] as Array<"ios"> }]) {
+      const brief = testerBrief(type, { appId: "dev.tapdance.demo" });
+      expect(brief).toContain("Save the session as a scenario file in the project, tester-shopper.scenario.yaml.");
+      expect(brief).toContain('run_scenario {"path":"tester-shopper.scenario.yaml","out":"runs/tester-shopper"}  (shell: tapdance run tester-shopper.scenario.yaml --out runs/tester-shopper)');
+      expect(brief).toContain('"checkpoint":"<the note>","run":"runs/tester-shopper"}');
+      expect(brief).not.toMatch(/tester-shopper-(android|ios)/);
+    }
+  });
+
   it("refuses a platform the type or its variant cannot run on, and says both ways when no platform is given", () => {
     expect(() => testerBrief({ ...TYPE, platforms: ["android"] }, { platform: "ios" })).toThrow(expect.objectContaining({ code: "NOT_SUPPORTED", message: expect.stringContaining("shopper") }));
     // reduced-motion runs on both: the brief reads, sets and puts back the animations, and none says Android only.

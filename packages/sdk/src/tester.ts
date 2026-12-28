@@ -437,7 +437,9 @@ export function testerBrief(type: TesterType & Partial<Pick<ListedTesterType, "s
   const app = options.appId ?? "<the app's id>";
   const os = platform ?? "<android or ios>";
   const variant = row ? variantLines(row, app, platform) : undefined;
-  const say = briefLines({ app, os, platform, file: `tester-${type.name}.scenario.yaml`, name: `tester ${type.name}`, out: `runs/tester-${type.name}` });
+  // A platform the caller gave is in the names of the scenario file and the run folder, so that a session on each platform writes its own.
+  const files = `tester-${type.name}${options.platform ? `-${options.platform}` : ""}`;
+  const say = briefLines({ app, os, platform, file: `${files}.scenario.yaml`, name: `tester ${type.name}`, out: `runs/${files}` });
   const from = sourceOf(type, "type");
   const head = [from === undefined ? undefined : `Source: ${from}.`, options.appId ? `App: ${options.appId}.` : undefined, platform ? `Platform: ${platform}.` : undefined].filter((part) => part !== undefined);
   // How to end, lettered in order: the variant's own step is there only for a type that names one.
