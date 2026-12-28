@@ -220,7 +220,7 @@ Type 2 of 2: in-a-hurry (built in). A person in a hurry, who taps before the scr
 - Do the app's main task as fast as you can. Tap the next control as soon as a reply names it, without waiting for the screen to come to rest.
 - Tap each button that starts something (save, send, sign in, pay) twice, one call right after the other, and check that it happened once.
 - While a screen loads, press Back or open another tab, then return.
-- Skip everything that can be skipped: leave optional fields empty, and close each hint, tour and dialog the first way it offers.
+- Skip everything that can be skipped: leave optional fields empty, and close each hint, tour and dialog the quickest way that does not agree to something: a Skip, a No or a Close, also when a Yes comes first.
 - Type without a pause, and submit with the Enter key in place of the button.
 A line that needs a screen this app does not have (a list, a detail screen, a step that loads) is not a finding: skip that line and name it in your report as not tried.
 Where the app asks for input this brief does not give (an account, a password, a name), use the test values the user or the project gives you. When there are none, make up values that are plainly test values, never a real account's or a real person's, and say in your report what you made up: what you type is written into the scenario file as typed.
@@ -259,7 +259,8 @@ The tools you drive it with, each with the same for a shell:
   tap {"text":"Sign in"}  (shell: tapdance ui tap --text "Sign in"): by the visible text. By ref: tap {"ref":"@e7"}  (shell: tapdance ui tap --ref @e7)
   type_text {"text":"ada@example.com","into_text":"Email"}  (shell: tapdance ui type "ada@example.com" --text "Email"): replaces the field's content. By ref: type_text {"text":"ada@example.com","into_ref":"@e7"}  (shell: tapdance ui type "ada@example.com" --ref @e7)
   A field that has content can show that content in place of its label (a password as bullets), and the label's text then no longer finds it: inspect the screen and name the field by its ref, or by the value it shows.
-  swipe {"direction":"down"}  (shell: tapdance ui swipe --direction down): up, down, left or right, the way the finger moves. A swipe up brings what is below onto the screen. A reply names the swipe first and may name a scroll after it, which is the same move seen from the content: a swipe up is a scroll down, a swipe left a scroll right. wait_for (tapdance ui wait)
+  swipe {"direction":"down"}  (shell: tapdance ui swipe --direction down): up, down, left or right, the way the finger moves. A swipe up brings what is below onto the screen. A reply names the swipe first and may name a scroll after it, which is the same move seen from the content: a swipe up is a scroll down, a swipe left a scroll right.
+  wait_for {"text":"Welcome"}  (shell: tapdance ui wait --text "Welcome"): waits until that text is on the screen. With absent (--absent) in place of text it waits until a text is gone, with stable (--stable) until the screen stops changing.
   press_key {"key":"home"}  (shell: tapdance ui key home): back, home, enter, dismiss_keyboard or app_switcher
   handle_alert (tapdance ui alert): get, accept or dismiss a system dialog
   launch_app {"app_id":"dev.tapdance.demo"}  (shell: tapdance app launch dev.tapdance.demo): with no relaunch it brings the app to the front and does not end it. It is a way back in after Back or Home left the app: a running app shows what it kept, and an app that is not running is started. With relaunch (--relaunch) it is ended first and started new.
@@ -294,7 +295,7 @@ a. Put back every device setting the mission had you change, to the value it had
 b. Put back the type's device variant, when it set one and the next type does not run on the same (part 3).
 c. Write down for the report: the type, how it ended in one of three words (finished, out of budget, or stuck), the steps and minutes it used, each line of its mission you did not try, and each input you made up. Then start the next type.
 After the last type, in this order:
-d. Save the session as a scenario file in the project, persona-new-and-in-a-hurry.scenario.yaml. Over MCP: get_test_artifacts {} names session.scenario.yaml, your successful actions as a scenario with a checkpoint for each screenshot; copy it, read the comments at its top and change what they name. From a shell nothing is written down for you: write the steps you took as a scenario file, with a checkpoint step at each screen you took a note at. Name targets by text or id: a ref does not outlive its screen. For example:
+d. Save the session as a scenario file in the project, persona-new-and-in-a-hurry.scenario.yaml. Over MCP: get_test_artifacts {} names session.scenario.yaml, your successful actions as a scenario with a checkpoint for each screenshot; copy it, read the comments at its top and change what they name. From a shell nothing is written down for you: write the steps you took as a scenario file, with a checkpoint step at each screen you took a note at. Name targets by text or id: a ref does not outlive its screen. A control with neither is tapped at a point, with a step such as tap: { x: 200, y: 640 } (the middle of the bounds inspect_screen gives it; shell: tapdance ui inspect --bounds), and is itself worth a finding. For example:
       name: persona new-and-in-a-hurry
       app: { id: dev.tapdance.demo }
       steps:
@@ -306,7 +307,7 @@ d. Save the session as a scenario file in the project, persona-new-and-in-a-hurr
         - checkpoint: { name: "<the note>" }
    The other steps: tapdance run --help.
    One file holds the steps of every type, in the order you did them.
-e. Replay it on this device: run_scenario {"path":"persona-new-and-in-a-hurry.scenario.yaml","out":"runs/persona-new-and-in-a-hurry"}  (shell: tapdance run persona-new-and-in-a-hurry.scenario.yaml --out runs/persona-new-and-in-a-hurry). A FAIL or an UNSURE is an answer: report it as it is.
+e. Replay it on this device: run_scenario {"path":"persona-new-and-in-a-hurry.scenario.yaml","out":"runs/persona-new-and-in-a-hurry"}  (shell: tapdance run persona-new-and-in-a-hurry.scenario.yaml --out runs/persona-new-and-in-a-hurry). A FAIL or an UNSURE is an answer: report it as it is. A check that is about something else than what you tested can decide it (a crash, a fault line in the app's log, the accessibility audit of a checkpoint): say in your report which step or check decided it.
 f. Add the findings to that run (part 5).
 g. Release the device: release_device {}  (shell: tapdance device release)
 h. Report: this persona and its tester types in order; for each type what you wrote down in c, or that you did not start it; each finding with its tester type and its evidence label; the run's verdict with its proofPath; and each device setting you could not put back.

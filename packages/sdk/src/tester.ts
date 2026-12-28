@@ -372,7 +372,8 @@ export function briefLines(o: { app: string; os: string; platform: Platform | un
       `  ${call("tap", { text: "Sign in" }, 'tapdance ui tap --text "Sign in"')}: by the visible text. By ref: ${call("tap", { ref: "@e7" }, "tapdance ui tap --ref @e7")}`,
       `  ${call("type_text", { text: "ada@example.com", into_text: "Email" }, 'tapdance ui type "ada@example.com" --text "Email"')}: replaces the field's content. By ref: ${call("type_text", { text: "ada@example.com", into_ref: "@e7" }, 'tapdance ui type "ada@example.com" --ref @e7')}`,
       "  A field that has content can show that content in place of its label (a password as bullets), and the label's text then no longer finds it: inspect the screen and name the field by its ref, or by the value it shows.",
-      `  ${call("swipe", { direction: "down" }, "tapdance ui swipe --direction down")}: up, down, left or right, the way the finger moves. A swipe up brings what is below onto the screen. A reply names the swipe first and may name a scroll after it, which is the same move seen from the content: a swipe up is a scroll down, a swipe left a scroll right. wait_for (tapdance ui wait)`,
+      `  ${call("swipe", { direction: "down" }, "tapdance ui swipe --direction down")}: up, down, left or right, the way the finger moves. A swipe up brings what is below onto the screen. A reply names the swipe first and may name a scroll after it, which is the same move seen from the content: a swipe up is a scroll down, a swipe left a scroll right.`,
+      `  ${call("wait_for", { text: "Welcome" }, 'tapdance ui wait --text "Welcome"')}: waits until that text is on the screen. With absent (--absent) in place of text it waits until a text is gone, with stable (--stable) until the screen stops changing.`,
       `  ${call("press_key", { key: "home" }, "tapdance ui key home")}: back, home, enter, dismiss_keyboard or app_switcher`,
       "  handle_alert (tapdance ui alert): get, accept or dismiss a system dialog",
       `  ${call("launch_app", { app_id: app }, `tapdance app launch ${app}`)}: with no relaunch it brings the app to the front and does not end it. It is a way back in after Back or Home left the app: a running app shows what it kept, and an app that is not running is started. With relaunch (--relaunch) it is ended first and started new.`,
@@ -396,7 +397,7 @@ export function briefLines(o: { app: string; os: string; platform: Platform | un
     stuck: "you are stuck (the same screen after three different tries)",
     putBack: "Put back every device setting the mission had you change, to the value it had before the mission changed it: what you read, or, for a setting with no read, what a device has when it is leased (airplane: off).",
     save: [
-      `Save the session as a scenario file in the project, ${file}. Over MCP: get_test_artifacts {} names session.scenario.yaml, your successful actions as a scenario with a checkpoint for each screenshot; copy it, read the comments at its top and change what they name. From a shell nothing is written down for you: write the steps you took as a scenario file, with a checkpoint step at each screen you took a note at. Name targets by text or id: a ref does not outlive its screen. For example:`,
+      `Save the session as a scenario file in the project, ${file}. Over MCP: get_test_artifacts {} names session.scenario.yaml, your successful actions as a scenario with a checkpoint for each screenshot; copy it, read the comments at its top and change what they name. From a shell nothing is written down for you: write the steps you took as a scenario file, with a checkpoint step at each screen you took a note at. Name targets by text or id: a ref does not outlive its screen. A control with neither is tapped at a point, with a step such as tap: { x: 200, y: 640 } (the middle of the bounds inspect_screen gives it; shell: tapdance ui inspect --bounds), and is itself worth a finding. For example:`,
       `      name: ${o.name}`,
       `      app: { id: ${app} }`,
       "      steps:",
@@ -408,7 +409,7 @@ export function briefLines(o: { app: string; os: string; platform: Platform | un
       '        - checkpoint: { name: "<the note>" }',
       "   The other steps: tapdance run --help.",
     ].join("\n"),
-    replay: `${call("run_scenario", { path: file, out }, `tapdance run ${file} --out ${out}`)}. A FAIL or an UNSURE is an answer: report it as it is.`,
+    replay: `${call("run_scenario", { path: file, out }, `tapdance run ${file} --out ${out}`)}. A FAIL or an UNSURE is an answer: report it as it is. A check that is about something else than what you tested can decide it (a crash, a fault line in the app's log, the accessibility audit of a checkpoint): say in your report which step or check decided it.`,
     addFindings: "Add the findings to that run (part 5).",
     release: `Release the device: ${call("release_device", {}, "tapdance device release")}`,
   };

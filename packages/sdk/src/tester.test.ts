@@ -737,8 +737,64 @@ describe("what a session had to work out from a brief", () => {
   it("says which way a swipe goes in the words a reply uses: the finger's way, and the scroll it is", () => {
     const brief = testerBrief(TYPE, filled);
     expect(brief).toContain(
-      '  swipe {"direction":"down"}  (shell: tapdance ui swipe --direction down): up, down, left or right, the way the finger moves. A swipe up brings what is below onto the screen. A reply names the swipe first and may name a scroll after it, which is the same move seen from the content: a swipe up is a scroll down, a swipe left a scroll right. wait_for (tapdance ui wait)',
+      '  swipe {"direction":"down"}  (shell: tapdance ui swipe --direction down): up, down, left or right, the way the finger moves. A swipe up brings what is below onto the screen. A reply names the swipe first and may name a scroll after it, which is the same move seen from the content: a swipe up is a scroll down, a swipe left a scroll right.',
     );
     expect(brief).not.toContain("up scrolls the content down");
+  });
+});
+
+// What sessions that each followed one built-in type's brief on a device wrote about the brief's own text: each is a line of the brief.
+describe("what sessions said of a brief's own lines", () => {
+  const filled = { appId: "dev.tapdance.demo", platform: "android" } as const;
+  const builtIn = async (name: string) => (await builtInTesterTypes()).find((t) => t.name === name)!;
+  const lines = (brief: string) => brief.split("\n");
+
+  it("the wait has a line of its own after the swipe's, which ends with its own sentence", () => {
+    const brief = lines(testerBrief(TYPE, filled));
+    const swipe = brief.findIndex((l) => l.startsWith('  swipe {"direction":"down"}'));
+    expect(brief[swipe]).toMatch(/a swipe left a scroll right\.$/);
+    expect(brief[swipe + 1]).toBe(
+      '  wait_for {"text":"Welcome"}  (shell: tapdance ui wait --text "Welcome"): waits until that text is on the screen. With absent (--absent) in place of text it waits until a text is gone, with stable (--stable) until the screen stops changing.',
+    );
+    expect(brief.filter((l) => l.includes("wait_for"))).toHaveLength(1);
+  });
+
+  it("interrupted stays away some seconds after Home and in the app switcher, before it comes back", async () => {
+    const interrupted = await builtIn("interrupted");
+    expect(interrupted.mission[1]).toBe("Press Home, stay away about 5 seconds, then start the app again without a relaunch, and check that everything is where you left it.");
+    expect(interrupted.mission[5]).toBe("Open the app switcher, stay away about 5 seconds, then come back, once with a dialog open and once with the keyboard open.");
+  });
+
+  it("says once, for every type, that the replay's verdict can come from a check that is not about what was tested, and to name what decided it", async () => {
+    for (const type of await builtInTesterTypes()) {
+      const brief = testerBrief(type, { appId: "dev.tapdance.demo" });
+      const replay = lines(brief).find((l) => l.startsWith("c. Replay it on this device"))!;
+      expect(replay.endsWith(
+        " A FAIL or an UNSURE is an answer: report it as it is. A check that is about something else than what you tested can decide it (a crash, a fault line in the app's log, the accessibility audit of a checkpoint): say in your report which step or check decided it.",
+      ), type.name).toBe(true);
+      expect(brief.split("which step or check decided it"), type.name).toHaveLength(2);
+    }
+  });
+
+  it("in-a-hurry closes a hint, a tour and a dialog the quickest way that agrees to nothing, so that its two halves say one thing", async () => {
+    const inAHurry = await builtIn("in-a-hurry");
+    expect(inAHurry.mission[3]).toBe("Skip everything that can be skipped: leave optional fields empty, and close each hint, tour and dialog the quickest way that does not agree to something: a Skip, a No or a Close, also when a Yes comes first.");
+    expect(testerBrief(inAHurry)).not.toContain("the first way it offers");
+  });
+
+  it("odd-input says what a kind of value is: one of the three lines of values that follow", async () => {
+    const oddInput = await builtIn("odd-input");
+    expect(oddInput.mission[1]).toBe(
+      "The budget does not cover every value in every field: in each field try one value of each kind first (a kind is one of the next three lines: text; numbers, amounts and dates; email and web addresses), then the others while the budget lasts.",
+    );
+    expect(oddInput.mission.slice(2, 5).map((l) => l.split(":")[0]!.split(",")[0])).toEqual(["Text", "Numbers", "Email and web addresses"]);
+  });
+
+  it("says how the scenario file names a control with neither text nor id: by a point, as a tap step takes it and inspect gives it, and that it is worth a finding", () => {
+    const brief = testerBrief(TYPE, filled);
+    const said = "Name targets by text or id: a ref does not outlive its screen. A control with neither is tapped at a point, with a step such as tap: { x: 200, y: 640 } (the middle of the bounds inspect_screen gives it; shell: tapdance ui inspect --bounds), and is itself worth a finding. For example:";
+    expect(lines(brief).find((l) => l.startsWith("b. Save the session"))!.endsWith(said)).toBe(true);
+    // The step as the brief writes it is one the parser reads.
+    expect(parseScenario("name: point\nsteps:\n  - tap: { x: 200, y: 640 }\n", { filename: "point.yaml" }).steps.map((step) => [step.action, step.args])).toEqual([["tap", { x: 200, y: 640 }]]);
   });
 });
