@@ -1,21 +1,23 @@
 # Evidence: three testers at once as a job matrix on GitHub — 2026-12-28
 
-Real, on GitHub: four workflow runs in the public test repository of the earlier records, started by
-hand: two with the actions before the fixes of their first review, and two with the actions after
-them. All four were made before the fixes of a second review.
+Real, on GitHub: five workflow runs in the public test repository of the earlier records, started by
+hand: two with the actions before the fixes of their first review, two with the actions after
+them, and one with the actions after the fixes of a second review.
 In the first, three legs of a job matrix ran at the same time, each on a GitHub-hosted runner
 with an Android emulator of its own, a last job read all three, and all four jobs ended green. In
 the second, one leg was made to fail before its verify step: the other two finished, and the one
 comment said NO RESULT with a row for the leg that left nothing. After the fixes: three legs green
 again, with the one result written after the comment was posted; and a run whose last job left one
 leg out of `legs`, where the comment said NO RESULT with a row for the runs of legs not named.
+After the second review's fixes: three legs, all named, green once more.
 
 **What this is not.** No agent ran: each leg replayed a scenario file, which is not a session. The
 workflow was not started by a `pull_request` event. The leg that failed did so in a step before
 the emulator and before verify: a leg whose scenario fails was not seen. The summaries of these
 runs have no findings counts: the client the actions installed was the released one, which does
 not count them. Of the first review's fixes, only two were seen on GitHub: the one result written after
-the comment is posted, and a leg left out of `legs`. Between the first two runs,
+the comment is posted, and a leg left out of `legs`. The run after the second review's fixes named
+every leg, so what those fixes change was not seen. Between the first two runs,
 one more run of the same workflow was started with a wrong value for its commit input and was
 cancelled within seconds, before any job did work. The comment these runs changed belongs to a
 pull request whose own proof run had written it.
@@ -25,7 +27,7 @@ pull request whose own proof run had written it.
 | Item | Value |
 | --- | --- |
 | Repository under test | The public test repository of the earlier records ([pull-request-command](2026-12-26-pull-request-command.md)). |
-| Workflow | Started by hand (`workflow_dispatch`), with the pull request's number and commit as inputs. Its three Tapdance steps (`actions/android-emulator`, `actions/verify`, `actions/comment`) named the actions of the branch `feat/testers-at-once`: before its review fixes in the first two runs, after them in the last two. The pull request and its commit were the same in all four. |
+| Workflow | Started by hand (`workflow_dispatch`), with the pull request's number and commit as inputs. Its three Tapdance steps (`actions/android-emulator`, `actions/verify`, `actions/comment`) named the actions of the branch `feat/testers-at-once`: before its review fixes in the first two runs, after the first review's fixes in the next two, after the second review's in the fifth. The pull request and its commit were the same in the first four. |
 | Runners | GitHub-hosted `ubuntu-latest`, one per leg and one for the last job. |
 | Devices | One Android emulator per leg, made by `actions/android-emulator` on the leg's own runner: Pixel 8 profile, API 34. |
 | Tapdance client | `tapdance-cli` 0.15.0 from npm, installed by the actions. |
@@ -92,8 +94,7 @@ before the emulator and before verify.
 ### The actions after their review fixes
 
 Two runs of the same workflow, with the three actions as they were after the fixes of their first
-review. A second review's fixes came after all four runs of this record: they are unit-tested, and
-were not run on GitHub ([not seen](#not-seen)).
+review, and after them one run with the actions after the fixes of a second review.
 
 All three legs named: [run 52277159615](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52277159615).
 
@@ -128,6 +129,12 @@ All three legs ran and uploaded, and the `legs` input of the last job did not na
    `tapdance proof comment`'s, for every comment with a run that left no report; the actions do
    not change it.
 
+After the fixes of the second review, all three legs named: [run 52284857117](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52284857117).
+Every job was green. The `result` job's log has `Wrote .../comment.md: PASS, 3 scenarios` and, in
+the step `Write the one result`, `Wrote .../summary/summary.html: PASS, 3 runs`; no warning. So the
+four fixes of the second review ran once on GitHub, on the path where every leg is named; what
+each of them changes was not seen there ([not seen](#not-seen)).
+
 ## Not seen
 
 - A `pull_request` event starting the workflow.
@@ -136,7 +143,8 @@ All three legs ran and uploaded, and the `legs` input of the last job did not na
 - Findings counted in the summary: the counts are in no release yet.
 - Of the first review's fixes: a leg named twice, a leg's name over 64 characters, a file over the
   size cap and a link in a leg's folder. These are unit-tested only.
-- The second review's fixes, made after these four runs and unit-tested only: runs of a leg named
+- What the second review's fixes change, unit-tested only, since the one run after them named
+  every leg: runs of a leg named
   `base` that `legs` leaves out are counted like any other leg's; the count of a run's findings
   follows no link at the run's folder, at its `report.json` or at a replay's folder; a link named
   as a run's folder in a leg's folder is not read; and a `legs` of only spaces and empty lines
@@ -151,3 +159,4 @@ uploaded one result. With one leg failed before its verify step, the other two f
 comment was NO RESULT with a row named by the leg that left nothing, not PASS. After the review
 fixes, the one result was written after the comment was posted, and a leg that ran and was left
 out of `legs` gave a warning and a comment that was NO RESULT, not PASS, with every job green.
+After the second review's fixes, three named legs were green once more, with no warning.

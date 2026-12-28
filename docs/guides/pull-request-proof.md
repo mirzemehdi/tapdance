@@ -38,7 +38,7 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > and once with the action at `@v0.13.0`
 > ([evidence](../testing/evidence/2026-12-26-release-0.13.0.md#the-proof-run-and-the-command)).
 > Several testers at once, as the legs of a job matrix (`leg` of the verify action, `legs` of the
-> comment action): checked by unit tests, and run four times on GitHub: three legs that all
+> comment action): checked by unit tests, and run five times on GitHub: three legs that all
 > passed, one leg made to fail, and a leg left out of `legs`
 > ([evidence](../testing/evidence/2026-12-28-testers-at-once.md)). The two inputs are not in release 0.15.0
 > ([several testers at once](#several-testers-at-once)).
@@ -548,7 +548,7 @@ Tapdance Cloud device. The input is in release 0.11.0 and later.
 
 > The workflow below and the two inputs it uses, `leg` of the verify action and `legs` of the
 > comment action, are checked by unit tests: the files as text, and the two actions' scripts with
-> fake commands and with run folders written by hand. Run four times on GitHub, in the public test
+> fake commands and with run folders written by hand. Run five times on GitHub, in the public test
 > repository, in a workflow started by hand, twice with the two actions as they were before the
 > fixes of their review: three legs at the same time, each on a GitHub-hosted runner with an Android
 > emulator of its own, each replaying one scenario under a name of its own. The legs started within
@@ -559,8 +559,10 @@ Tapdance Cloud device. The input is in release 0.11.0 and later.
 > by that leg. And twice after the fixes: three legs green, with the one result written after the
 > comment was posted; and a run whose last job left one leg out of `legs`, which gave the warning,
 > a comment that was NO RESULT with the row `runs of legs not named`, and every job green
-> ([evidence](../testing/evidence/2026-12-28-testers-at-once.md)). The fixes of a second review
-> came after these runs and are unit-tested only. Not seen on GitHub: a
+> ([evidence](../testing/evidence/2026-12-28-testers-at-once.md)). And once after the fixes of a
+> second review, with all three legs named: every job green, PASS for the comment and for the one
+> result in the last job's log, no warning. What those fixes change (a leg named `base` left out of
+> `legs`, a linked folder or report, a `legs` of only spaces) is unit-tested only. Not seen on GitHub: a
 > `pull_request` event starting it, a leg whose scenario fails, a leg named twice, a name over 64
 > characters, findings counted in the result (the client installed was release 0.15.0), and a
 > live session in a leg. The two inputs are not in
