@@ -759,9 +759,10 @@ describe("what sessions said of a brief's own lines", () => {
     expect(brief.filter((l) => l.includes("wait_for"))).toHaveLength(1);
   });
 
-  it("interrupted stays away some seconds after Home, before it comes back", async () => {
+  it("interrupted stays away some seconds after Home and in the app switcher, before it comes back", async () => {
     const interrupted = await builtIn("interrupted");
     expect(interrupted.mission[1]).toBe("Press Home, stay away about 5 seconds, then start the app again without a relaunch, and check that everything is where you left it.");
+    expect(interrupted.mission[5]).toBe("Open the app switcher, stay away about 5 seconds, then come back, once with a dialog open and once with the keyboard open.");
   });
 
   it("says once, for every type, that the replay's verdict can come from a check that is not about what was tested, and to name what decided it", async () => {

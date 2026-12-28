@@ -103,19 +103,19 @@ file means the code exists, not that it has been tested on every platform.
   app back after Home with the typed text kept, and after Back with the fields empty; and a swipe
   by direction answered as below. The screenshot before the variant, input the brief does not
   give and iOS were not run.
-- Six lines of a tester type's brief and a persona's brief are worded more exactly (Y-30). The
+- Seven lines of a tester type's brief and a persona's brief are worded more exactly (Y-30). The
   tools list gives `wait_for` (`tapdance ui wait`) a line of its own, in both forms, with what it
   waits for; its name stood as a stray word at the end of the swipe line. The line on the replay
   says that a check about something else than what was tested can decide the verdict (a crash, a
   fault line in the app's log, the accessibility audit of a checkpoint), and that the report names
-  the step or check that decided it. The line on the scenario file says how to name a control
-  with neither text nor id: by a point, as a `tap` step with `x` and `y` takes it, from the
-  bounds `inspect_screen` gives (`tapdance ui inspect --bounds`), and that such a control is
-  itself worth a finding. `interrupted` stays away about 5 seconds after Home before it starts
-  the app again. `in-a-hurry` closes a hint, a tour and a dialog the quickest way that does not
-  agree to something, where "the first way it offers" could be a Yes. `odd-input` says what a
-  kind of value is: one of its three lines of values. Unit-tested, and no session has followed
-  these lines.
+  the step or check that decided it. The line on the scenario file says how to name a control with
+  neither text nor id: by a point, as a `tap` step with `x` and `y` takes it, from the bounds
+  `inspect_screen` gives (`tapdance ui inspect --bounds`), and that such a control is itself worth a
+  finding. `interrupted` stays away about 5 seconds after Home before it starts the app again, and
+  as long in the app switcher before it comes back. `in-a-hurry` closes a hint, a tour and a dialog
+  the quickest way that does not agree to something, where "the first way it offers" could be a Yes.
+  `odd-input` says what a kind of value is: one of its three lines of values. Unit-tested, and no
+  session has followed these lines.
 
 ### Fixed
 
