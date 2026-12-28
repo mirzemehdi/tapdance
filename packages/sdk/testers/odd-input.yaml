@@ -2,7 +2,7 @@ name: odd-input
 title: A person who types what nobody planned for
 mission:
   - Find every text field on the way through the app's main task, and submit its form once for each odd value below.
-  - "The budget does not cover every value in every field: try one value of each kind in each field first, then the others while the budget lasts."
+  - "The budget does not cover every value in every field: in each field try one value of each kind first (a kind is one of the next three lines: text; numbers, amounts and dates; email and web addresses), then the others while the budget lasts."
   - "Text: nothing, one space, 300 letters with no space, an emoji, a name such as O'Brien-Müller, an Arabic word, spaces before and after."
   - "Numbers, amounts and dates, only in a field of that kind (leave them out when the app has none): 0, a negative number, 1000000000, 12,5 and 12.5, a date in the past, a date fifty years ahead."
   - "Email and web addresses, only in a field of that kind: no @, two @, a dot at the end, capital letters."

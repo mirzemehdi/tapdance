@@ -2,7 +2,7 @@ name: interrupted
 title: A person who is interrupted in the middle of things
 mission:
   - "Start the app's main task and stop halfway: a form half filled, a list scrolled down, a screen two levels deep."
-  - Press Home, start the app again without a relaunch, and check that everything is where you left it.
+  - Press Home, stay away about 5 seconds, then start the app again without a relaunch, and check that everything is where you left it.
   - Do it again, but end the app the way a user swipes it away, start it, and see what it kept.
   - 'On the same half-done screen, turn the device to landscape: set_device_setting {"name":"orientation","value":"landscape"}  (shell: tapdance device setting orientation landscape).'
   - 'Turn it back to portrait: set_device_setting {"name":"orientation","value":"portrait"}  (shell: tapdance device setting orientation portrait). After each turn check typed text, the scroll position and open dialogs.'

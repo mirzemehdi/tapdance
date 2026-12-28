@@ -4,7 +4,7 @@ mission:
   - Do the app's main task as fast as you can. Tap the next control as soon as a reply names it, without waiting for the screen to come to rest.
   - Tap each button that starts something (save, send, sign in, pay) twice, one call right after the other, and check that it happened once.
   - While a screen loads, press Back or open another tab, then return.
-  - "Skip everything that can be skipped: leave optional fields empty, and close each hint, tour and dialog the first way it offers."
+  - "Skip everything that can be skipped: leave optional fields empty, and close each hint, tour and dialog the quickest way that does not agree to something: a Skip, a No or a Close, also when a Yes comes first."
   - Type without a pause, and submit with the Enter key in place of the button.
 finding:
   - Something done twice by two taps (two items, two messages, two payments).
