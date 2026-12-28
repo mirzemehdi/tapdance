@@ -164,6 +164,19 @@ file means the code exists, not that it has been tested on every platform.
   iOS app's container answered `INTERNAL` with the container's path on the host. It now answers a
   usage error that names the path asked for, and another failure of that copy (a path that names
   a folder) keeps its code and names that path and the app, not the host's path.
+- `actions/verify` with `baseline-run: true` on the runner's own emulator: the call released the
+  device, and the call after it, on the pull request, then waited more than five minutes for one.
+  In the test repository, with release 0.15.0, two attempts of one run got the device after 320
+  and 323 seconds and two gave up at 330 seconds, the longest a lease waits. A device of a worker
+  on the runner's own machine now stays leased after the runs on the base commit, and the call
+  after it uses it; the app of each scenario whose run installed one is removed first, so the
+  pull request's build is installed as on a new device, and what else those runs did to the
+  device stays. A Tapdance Cloud device and a device of another machine are released as before.
+  The reason for the wait is read from the worker's code and not yet seen in a run: with room for
+  one device, the worker gives the released device's place to a copy of the image that it boots
+  to save it, for up to five minutes after the copy is ready
+  ([the device between the two calls](docs/guides/pull-request-proof.md#the-device-between-the-two-calls)).
+  Unit-tested with a fake `tapdance` and reports written by hand; not yet run on GitHub.
 
 ### Security
 

@@ -512,8 +512,10 @@ of every scenario. It is off unless you write it: replace the steps of the `veri
 ```
 
 The first call runs the scenario files as they are on the base commit and keeps the runs' folders. It
-gives no verdict and uploads nothing; it releases the device and leaves a Tapdance Cloud machine
-running. The second call runs the scenarios again and compares each one with the run that has the
+gives no verdict and uploads nothing. It releases a Tapdance Cloud device and leaves the machine
+running; a device of a worker on the runner's own machine, such as the runner's own emulator, it
+[keeps leased for the second call](#the-device-between-the-two-calls). The second call runs the
+scenarios again and compares each one with the run that has the
 same place in the list, so both calls name the same files in the same order. Its artifact holds the
 base commit's runs too, under `base/`. The second checkout removes what the first build left in the
 workspace (`actions/checkout` cleans it by default), so the app is built again.
@@ -539,10 +541,33 @@ What changes in the comment:
   not. It is in the artifact, and with `pictures: true`
   [in the pull request](#pictures-and-recordings-in-the-pull-request).
 
-Between the two calls the device is free: with Tapdance Cloud another pull request's job can take it,
-and the second call then waits for it ([limits](#limits)). Run once on GitHub, on the runner's own
-emulator ([evidence](../testing/evidence/2026-12-24-pictures-on-pull-request.md)); not with a
-Tapdance Cloud device. The input is in release 0.11.0 and later.
+Run once on GitHub, on the runner's own emulator, with release 0.11.0
+([evidence](../testing/evidence/2026-12-24-pictures-on-pull-request.md)); not with a Tapdance Cloud
+device. The input is in release 0.11.0 and later.
+
+### The device between the two calls
+
+With Tapdance Cloud, and with a device of another machine, the device is free between the two calls:
+another pull request's job can take it, and the second call then waits for it ([limits](#limits)).
+
+A device of a worker on the runner's own machine stays leased after the first call, and the second
+call's runs use it. This is the device `actions/android-emulator` gives the job. Before the first
+call ends, the verify action removes the app of each scenario whose run installed one, so the pull
+request's build is installed as on a new device. It undoes nothing else: the data of an app a
+scenario only starts, or a device setting a scenario changed, is as the first call's runs left it.
+A lease that nothing uses for 30 minutes is released (`session.idleReleaseMinutes`), and the second
+call then leases a device again. A job that ends before its second call leaves the lease to end by
+itself.
+
+The device is kept because of a wait. With release 0.15.0 the first call released the runner's own
+emulator, and in the test repository the second call, which asked for a device 12 to 41 seconds
+later, then waited more than five minutes for it: in two attempts of one run it got the device
+after 320 and 323 seconds, and in two its lease gave up at 330 seconds. The reason is read from the
+worker's code and not yet seen in a run: on a worker with room for one device, the place of the
+released device goes to a copy of the image that the worker boots to save it, for up to five
+minutes after that copy is ready, and a lease that arrives in that time waits for it to end.
+Keeping the device is checked by unit tests, with a fake `tapdance` and reports written by hand. It
+is not yet run on GitHub, and it is not in release 0.15.0.
 
 ## Several testers at once
 
