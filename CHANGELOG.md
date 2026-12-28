@@ -81,7 +81,29 @@ file means the code exists, not that it has been tested on every platform.
   the list of those that apply together. Each was built and passes the unit test. None has been run
   on a device or followed by an agent.
 
+- `tapdance worker guard policy --max-sessions <n>` sets the worker guard's `limits.maxSessions`, how
+  many leases remote clients may hold through the guard at once: a whole number from 1 to 16 (the
+  default stays 1). It runs on the host, writes the policy file and prints the old and the new value
+  (`--json`: `maxSessions.from`, `maxSessions.to`, `appliesAt: "guard-start"`). It starts and restarts
+  nothing: a guard reads its policy when it starts, so a running guard keeps its limit until it is
+  restarted. No guard route changes the limit. With the limit above 1 each token still reaches only
+  the leases it allocated, on every guard route and device command that names a lease. Unit-tested
+  with a guard that runs inside the test and a fake Simlock; not run through a real guard and not
+  run on a device. What the guard does not separate between sessions on one host is in
+  [device-only mode](docs/security/device-only-mode.md#several-sessions-at-once).
+
 ### Changed
+
+- A lease through a worker guard whose session limit is reached waits instead of failing at once:
+  `tapdance device lease` (and the MCP tool `lease_device`, and the self-test of `tapdance host up`)
+  asks again every 5 s for as long as the lease may wait in the queue (`--wait`, default
+  `session.leaseWaitSeconds`, at most 330 s) and prints "Waiting for a free session on the host".
+  When the wait ends, or with `--wait 0`, it fails with the guard's refusal, as before. The guard
+  keeps no queue: the order among waiting clients is not kept. Only the session limit is waited
+  for. The guard marks that refusal with `error.data.details.reason: "SESSION_LIMIT"`; a client
+  from before this change ignores the mark, and against a guard from before this change a lease
+  asks once, as before. Tapdance Cloud is unchanged: a second lease on its machine is refused at
+  once. Unit-tested only.
 
 - A tester type's brief and a persona's brief say five things a session that followed one had to
   work out for itself (Y-30;

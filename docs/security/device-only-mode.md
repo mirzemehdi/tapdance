@@ -142,7 +142,8 @@ file. `worker guard tokens` lists each token's scopes; `host status` shows the p
 
 `~/.tapdance/worker/policy.json` on the host. Only the host's owner edits it; the guard refuses it when
 other users can write it, and no remote route can read or change it. `tapdance worker guard policy`
-shows it.
+shows it, and `tapdance worker guard policy --max-sessions <n>` sets `limits.maxSessions`
+([several sessions at once](#several-sessions-at-once)).
 
 | Key | Default | What it allows |
 | --- | --- | --- |
@@ -157,7 +158,7 @@ shows it.
 | `allow.builds` | `false` | [Host builds](../guides/host-builds.md) from allow-listed repositories (`tapdance host builds enable`) |
 | `allow.artifacts` | `false` | Installs from CI (`tapdance host artifacts enable`); a token also needs `install` |
 | `allow.shareLinks` | `false` | [Share links](threat-model.md#share-links-tapdance-view---share): view-only pages at `/view/` for a lease's live screen (`tapdance view --share`). Needs `allow.streaming` too, and a token needs `streaming`. Not a token scope |
-| `limits.maxSessions` | `1` | Leases at once, enforced even when allocate requests arrive together |
+| `limits.maxSessions` | `1` | Leases at once (1–16), over all tokens, enforced even when allocate requests arrive together. See [several sessions at once](#several-sessions-at-once) |
 | `limits.maxLeaseMinutes` | `60` | Lease TTL cap |
 | `limits.maxUploadMB` | `512` | Upload size cap |
 | `limits.tokenDays` | `7` | Token lifetime (1–90) |
@@ -165,6 +166,57 @@ shows it.
 The file also holds `builds` (repositories, protected refs, git auth), `artifacts` (repositories,
 branches, size cap) and `hostStop` (the idle stop on Linux cloud VMs); the `host builds`, `host artifacts`
 and `host up --idle-stop` commands write them.
+
+## Several sessions at once
+
+`limits.maxSessions` is how many leases remote clients may hold through the guard at the same time,
+counted over all tokens. It is 1 unless the host's owner sets it, on the host:
+
+```sh
+tapdance worker guard policy --max-sessions 2
+```
+
+The command takes a whole number from 1 to 16, writes it to the policy file and prints the old and
+the new value (`--json`: `maxSessions.from`, `maxSessions.to` and `appliesAt: "guard-start"`). It
+starts, stops and restarts nothing. A guard reads its policy only when it starts, so a guard that is
+running keeps the limit it started with until it is restarted: `tapdance worker guard uninstall`, then
+`tapdance worker guard install`, for the login service, or stop and start `tapdance worker guard start`.
+Do that when no lease is running. No other limit has an option, and no guard route reads or changes
+the limit: it is set from a shell on the host only.
+
+The limit counts leases. Whether the host can run that many devices is Simlock's capacity and the
+machine's ([dedicated Linux server](../deployment/dedicated-linux-server.md)), which this command does
+not change.
+
+**What each session reaches through the guard.** Every route and device command that names a lease is
+checked against the token that allocated the lease before anything is sent to Simlock. Another
+token's lease answers `404` on a lease route (the device's commands, release, files, stream, input,
+events, builds, installs from CI, crash reports, console, timed taps, share links) and `403` on a
+device command or a renewal. Uploads, artifacts and diagnostics are bound to the token that made
+them, and `/v1/status` shows a token its own leases only. Releasing one lease frees one session.
+
+**What the guard does not separate.** The devices of all sessions run on one host, under one hosting
+account. An app installed on an iOS simulator runs as that account, and code inside an Android
+emulator (the device shell, or an installed app) can reach the host's loopback services, which can
+include the host's own device tools ([threat model](threat-model.md)). The guard's checks are on its own
+routes: how far code on one session's device can reach another session's device through the host was
+not tested. Raise the limit for clients you would let use each other's devices, or turn `allow.install`
+and `allow.deviceShell` off.
+
+**A lease that finds the guard full waits.** `tapdance device lease` and the MCP tool `lease_device`
+ask again every 5 s while the guard answers that its session limit is reached, for as long as the
+lease may wait in the queue: `--wait`, by default `session.leaseWaitSeconds` (330), at most 330 s. A
+progress line says "Waiting for a free session on the host". When the wait ends, or with `--wait 0`,
+the lease fails with the guard's refusal, as before. The guard keeps no queue and no list of who
+waits: the order among waiting clients is not kept, and the session goes to whichever client asks
+first after it is free. Only the session limit is waited for, not a host that is powering off, a build
+that is running or any other refusal. A client older than this, or a guard older than this, behaves as
+before: one ask, and the refusal. Tapdance Cloud's machines are not changed by this: a second lease
+there is refused at once.
+
+Unit-tested with a guard that runs inside the test and a fake Simlock
+([how it was tested](#how-it-was-tested)). Not run through a real guard, and not on a device: no two
+sessions have held leases on one real host at the same time in a test of this.
 
 ## What the guard enforces, on the host
 
@@ -252,7 +304,8 @@ and `host up --idle-stop` commands write them.
 - **Simulators and emulators only, by default.** Physical iPhones and Android phones enrolled with
   Simlock cannot be leased through the guard unless the policy sets `allow.physicalDevices: true`.
 - **Limits.** `limits.maxSessions`, `limits.maxLeaseMinutes` and `limits.maxUploadMB` (see the policy
-  table).
+  table). A lease refused at the session limit carries a mark (`error.data.details.reason`:
+  `SESSION_LIMIT`) that a client waits and asks again for.
 - **Refuses unsafe setups.** It will not start as root, from an administrator account (unless you pass
   `--allow-admin-account`), when the local worker has joined a gateway, when Simlock is not on loopback,
   or when the policy or token files are writable by other users.
@@ -288,6 +341,15 @@ and `host up --idle-stop` commands write them.
   tokens, revocation, build commands, session, upload and TTL limits, conflicting lease ids, physical
   devices, concurrent allocates, filtered status. They run against a recording fake Simlock, so they
   also prove denied requests never reach Simlock.
+- Several sessions at once, in the same file, with the limit at 2 and two tokens that each hold a
+  lease (tests 23 to 26, and 6b): neither token reaches the other's lease on any route or device
+  command that names a lease, and none of those requests reaches the fake Simlock; a third lease is
+  refused with the mark; a lease id taken meanwhile is refused without it; releasing one lease frees
+  one session; no route changes the limit or the policy file; a client at a full guard asks again
+  until its wait ends and then gets the refusal it got before. The client's wait is also tested with a
+  fake device client (`packages/provider-simlock/src/provider.test.ts`), the `--max-sessions` option
+  against the built CLI (`packages/cli/src/cli.test.ts`), and Tapdance Cloud's unchanged refusal in
+  `packages/sdk/src/cloud/cloud.test.ts`. None of it ran through a real guard or on a device.
 - The full MCP agent loop ran through the guard against a real simulator (custom app upload and install,
   interaction, recording, screenshot, logs, release) with nothing denied but a diagnostics fetch
   ([evidence](../testing/evidence/2026-11-01-worker-guard.md)).

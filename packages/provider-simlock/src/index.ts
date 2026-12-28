@@ -23,7 +23,7 @@ export {
   androidSdk,
   type ProfileRecord,
 } from "./profile-provider.js";
-export { BACKEND_SYNTAX, fromAgentDeviceError, installRefusal, installRefusalHint, readerHint, withInstallHintFor, type HintSurface, type InstallRefusal } from "./agent-device-errors.js";
+export { BACKEND_SYNTAX, SESSION_LIMIT_REASON, fromAgentDeviceError, installRefusal, installRefusalHint, readerHint, withInstallHintFor, type HintSurface, type InstallRefusal } from "./agent-device-errors.js";
 export { readApkManifest, parseBinaryManifest, type ApkManifest } from "./apk-manifest.js";
 export { readBuildDeclarations, type BuildDeclarations } from "./build-declarations.js";
 export { settleGuest, parseGuestState, busyBetween, dialogFromDumpsys, dialogInNodes, dialogAdvice, SETTLED_CPU, SETTLED_SAMPLES, READY_BUDGET_MS, DEFAULT_CPU_CHECK_MS, MAX_CPU_CHECK_MS, BUSY_EXIT_CPU, BUSY_EXIT_SAMPLES, busyFromTheStart, fallingTrend, settleAndWarmUp, type GuestSample, type SystemDialog, type SettleResult } from "./guest-settle.js";

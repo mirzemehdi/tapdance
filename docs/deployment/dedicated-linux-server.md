@@ -149,9 +149,11 @@ tapdance worker restart
 Simlock's [capacity docs](https://github.com/callstackincubator/simlock) list the `capacity.*` and
 `warmPool.*` keys. A restart ends agent-device sessions on the worker, so do it when no agent works.
 
-The guard also allows one session at a time by default. Raise `limits.maxSessions` in
-`~/.tapdance/worker/policy.json` to let more leases through
-([device-only mode](../security/device-only-mode.md)).
+The guard also allows one session at a time by default. `tapdance worker guard policy --max-sessions <n>`
+(1 to 16) sets `limits.maxSessions` in `~/.tapdance/worker/policy.json` to let more leases through; a
+running guard uses the new limit after it is restarted
+([device-only mode](../security/device-only-mode.md#several-sessions-at-once)). Unit-tested only: not
+run through a real guard on a device.
 
 ## Firewall
 

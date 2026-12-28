@@ -7,7 +7,7 @@ import { dirname, join, sep } from "node:path";
 import { Readable } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
 import type { SimlockConnection } from "@tapdance/sdk";
-import { checkCiRequest, fetchCiApk, fetchCiApp, installRefusal, installRefusalHint, readApkManifest, type ApkManifest, type CiInstallRequest } from "@tapdance/provider-simlock";
+import { SESSION_LIMIT_REASON, checkCiRequest, fetchCiApk, fetchCiApp, installRefusal, installRefusalHint, readApkManifest, type ApkManifest, type CiInstallRequest } from "@tapdance/provider-simlock";
 import { checkBuildRequest, checkTimedTaps, clearConsole, consolePaths, crashReportsDir, listCrashReports, playTouches, toFramebuffer, viewportFromConfig, type Orientation, parseExecStream, readConsole, readCrashReport, runBuild, type BuildRequest, type BuildSettings, type CommandRunner } from "@tapdance/provider-simlock";
 import { GuardTokens, audit, guardDir, scopedPolicy, type GuardPolicy, type GuardToken } from "./policy.js";
 import { execOf, filesOf, policyOff, routeOf, rpcOf, type FileRequest } from "./rules.js";
@@ -219,9 +219,10 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
 
   /** The token a response answers, so a refusal can say when the token's scopes, not the policy, refused. */
   const tokenOf = new WeakMap<ServerResponse, GuardToken>();
-  const send = (res: ServerResponse, status: number, code: string, message: string, hint?: string) => {
+  const send = (res: ServerResponse, status: number, code: string, message: string, hint?: string, reason?: string) => {
     if (!res.headersSent) res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    res.end(JSON.stringify({ error: { code, message: scopeRefusal(message, tokenOf.get(res), hostPolicy) ?? message, ...(hint ? { hint } : {}) } }));
+    // `data.details` is where the device client reads a refusal's details: a reason there reaches the client's error.
+    res.end(JSON.stringify({ error: { code, message: scopeRefusal(message, tokenOf.get(res), hostPolicy) ?? message, ...(hint ? { hint } : {}), ...(reason ? { data: { details: { reason } } } : {}) } }));
   };
 
   // ---------------------------------------------------------------- cost guard (policy.hostStop)
@@ -1059,8 +1060,11 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
             // Count and reserve with no await in between, so parallel allocates cannot all pass the cap.
             if (owners.size >= policy.limits.maxSessions) await activeLeases();
             if (owners.size >= policy.limits.maxSessions || owners.has(leaseId)) {
+              // The mark a client waits and asks again for: only when every session is taken, never
+              // for a lease id that was taken meanwhile (waiting does not free that).
+              const full = owners.size >= policy.limits.maxSessions && !owners.has(leaseId);
               await decide("deny", { reason: "session limit", leaseId });
-              return send(res, 429, "NO_CAPACITY", `This worker allows ${policy.limits.maxSessions} session(s) at a time; another lease is running (release it first, or the host owner raises limits.maxSessions in ~/.tapdance/worker/policy.json and restarts the guard)`);
+              return send(res, 429, "NO_CAPACITY", `This worker allows ${policy.limits.maxSessions} session(s) at a time; another lease is running (release it first, or the host owner raises limits.maxSessions in ~/.tapdance/worker/policy.json and restarts the guard)`, undefined, full ? SESSION_LIMIT_REASON : undefined);
             }
             owners.set(leaseId, token.id); // reserved while the allocate runs
             allocating.add(leaseId);

@@ -189,7 +189,9 @@ The `device` object is the same summary in all of these.
 Booting a new device can take minutes. If the client's call times out, call `lease_device` again: the
 first request keeps running, and once the device is granted the new call returns it with
 `reused: true`. While it waits, the server sends MCP progress notifications when the client passed a
-`progressToken`.
+`progressToken`. Through a worker guard whose session limit is reached, the lease asks again every 5 s
+for `session.leaseWaitSeconds` and then fails with the guard's refusal
+([several sessions at once](security/device-only-mode.md#several-sessions-at-once)).
 
 ### Apps
 

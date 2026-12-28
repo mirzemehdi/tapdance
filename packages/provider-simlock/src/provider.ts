@@ -44,7 +44,7 @@ import {
   type AppCiInstallResult,
 } from "@tapdance/core";
 import { runDeviceOperation } from "./device-operations.js";
-import { fromAgentDeviceError, readerHint, STALE_CLAIM_REASON, withRefusalAppId } from "./agent-device-errors.js";
+import { fromAgentDeviceError, readerHint, SESSION_LIMIT_REASON, STALE_CLAIM_REASON, withRefusalAppId } from "./agent-device-errors.js";
 import { readApkManifest } from "./apk-manifest.js";
 import { agentDeviceCli, releaseStaleDeviceClaims } from "./stale-claims.js";
 import { crashReportsDir, listCrashReports, readCrashReport, summarizeCrash } from "./crash-reports.js";
@@ -140,6 +140,11 @@ export function describeWaiting(waiting: NonNullable<SimlockStatus["waiting"]>[n
 export interface SimlockProviderOptions {
   iosBackend?: "agent-device" | "axe";
   axePath?: string;
+  /**
+   * False: a lease refused by a worker guard at its session limit fails at once instead of waiting
+   * and asking again (Tapdance Cloud, whose machine runs one lease).
+   */
+  waitForSession?: boolean;
 }
 
 /** What this provider keeps in `LeaseHandle.providerData`. */
@@ -617,6 +622,8 @@ export class SimlockProvider implements DeviceProvider {
   protected staleRecordRetryMs = 10_000;
   /** How often to ask Simlock where a waiting lease request stands (#92). */
   protected queuePollMs = 5_000;
+  /** How long to wait before asking a worker guard at its session limit again. */
+  protected sessionLimitRetryMs = 5_000;
   /** Time between guest probes while a lease waits for the device to settle (#79, #101). */
   protected settleIntervalMs = SETTLE_INTERVAL_MS;
   /**
@@ -679,7 +686,7 @@ export class SimlockProvider implements DeviceProvider {
     const stopWatching = options.onProgress ? this.watchRequest(leaseId, options.onProgress) : () => undefined;
     let lease;
     try {
-      lease = await client.leases.allocate({
+      const allocate = () => client.leases.allocate({
         tenant: base.tenant,
         runId: base.runId,
         clientId: base.clientId,
@@ -692,6 +699,7 @@ export class SimlockProvider implements DeviceProvider {
         ttlMs: request.ttlMs,
         ...(signal ? { signal } : {}),
       });
+      lease = await this.whenSessionFree(allocate, waitMs, signal, options.onProgress);
     } catch (error) {
       // No lease, so no release will drop this attempt's cached client (review).
       this.clients.delete(agentDeviceSession);
@@ -756,6 +764,32 @@ export class SimlockProvider implements DeviceProvider {
       if (settled.notices.length > 0) handle.notices = settled.notices;
     }
     return handle;
+  }
+
+  /**
+   * Runs a lease request and, while a worker guard answers that its session limit is reached, asks
+   * again every `sessionLimitRetryMs` for as long as the request may wait (`waitMs`, the queue wait).
+   * The guard keeps no queue, so whoever asks first after a session ends gets it. When the wait runs
+   * out, or there is none, the guard's refusal is thrown as it came. Any other refusal is never asked
+   * again, and a guard that does not mark its refusal (see SESSION_LIMIT_REASON) is asked once.
+   */
+  private async whenSessionFree<T>(allocate: () => Promise<T>, waitMs: number | undefined, signal: AbortSignal | undefined, onProgress?: (message: string) => void): Promise<T> {
+    const started = Date.now();
+    let saidAt: number | undefined;
+    for (;;) {
+      try {
+        return await allocate();
+      } catch (error) {
+        const waited = Date.now() - started;
+        const full = this.options.waitForSession !== false && fromAgentDeviceError(error, "lease").details?.["reason"] === SESSION_LIMIT_REASON;
+        if (!full || signal?.aborted || waited + this.sessionLimitRetryMs >= (waitMs ?? 0)) throw error;
+        if (saidAt === undefined || Date.now() - saidAt >= 15_000) {
+          onProgress?.(`Waiting for a free session on the host (its session limit is reached); asking again every ${Math.round(this.sessionLimitRetryMs / 1000)} s (${Math.round(waited / 1000)} s)`);
+          saidAt = Date.now();
+        }
+        await new Promise((r) => setTimeout(r, this.sessionLimitRetryMs));
+      }
+    }
   }
 
   /**

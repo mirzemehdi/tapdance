@@ -494,6 +494,37 @@ describe("a session lease this computer has no guard token for any more (mocked 
     await expect(t.lease({ platform: "android", waitSeconds: 0, settleSeconds: 0 })).rejects.toBe(other);
   });
 
+  // The real SimlockProvider.lease and device client against a FAKE guard that answers as a worker
+  // guard at its session limit does, with the mark a self-hosted lease waits and asks again for.
+  it("refuses a second lease on the machine at once, as before: it asks the guard once and does not wait, whatever the wait", async () => {
+    const asks: string[] = [];
+    const json = { "content-type": "application/json" };
+    const guardUrl = await listen((req, body, res) => {
+      if (req.url === "/v1/identity") return res.writeHead(200, json).end(JSON.stringify({ principal: "cloud-x", role: "agent" }));
+      if (req.url !== "/v1/agent-device/rpc") return res.writeHead(404, json).end("{}");
+      asks.push(body);
+      res.writeHead(429, json).end(
+        JSON.stringify({
+          error: {
+            code: "NO_CAPACITY",
+            message: "This worker allows 1 session(s) at a time; another lease is running (release it first, or the host owner raises limits.maxSessions in ~/.tapdance/worker/policy.json and restarts the guard)",
+            data: { details: { reason: "SESSION_LIMIT" } },
+          },
+        }),
+      );
+    });
+    const { t } = await stuck([ready(guardUrl)]);
+    const e = (await t.lease({ platform: "android", waitSeconds: 60, settleSeconds: 0 }).catch((x: unknown) => x)) as TapdanceError;
+    expect({ code: e.code, message: e.message, hint: e.hint, retryable: e.retryable }).toEqual({
+      code: "NO_CAPACITY",
+      message: "The Tapdance Cloud machine runs one lease at a time, and another lease is still running on it",
+      hint: "Release it in the session that holds it with `tapdance device release`, or wait until it ends, then lease again.",
+      retryable: true,
+    });
+    expect(asks).toHaveLength(1);
+    expect(asks[0]).toContain("lease.allocate");
+  });
+
   it("release forgets the lease and says it ends on its own; status says so with a lease hint that works", async () => {
     const { t, api } = await stuck([machine("creating")]);
     const status = (await t.status().catch((x: unknown) => x)) as TapdanceError;
