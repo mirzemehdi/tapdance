@@ -374,6 +374,9 @@ export function execOf(body: unknown, policy: GuardPolicy, lease: { physical?: b
       return deny("only the device language can be written");
     }
     if (a.length === 5 && a[0] === "spawn" && a[1] === "defaults" && a[2] === "read" && a[3] === "-g" && a[4] === "AppleLanguages") return plain("inspection");
+    // Reduce Motion (`setting animations` on a simulator): that one accessibility default, read, or written as a boolean.
+    if (a.length === 5 && a[0] === "spawn" && a[1] === "defaults" && a[2] === "read" && a[3] === "com.apple.Accessibility" && a[4] === "ReduceMotionEnabled") return plain("inspection");
+    if (a.length === 7 && a[0] === "spawn" && a[1] === "defaults" && a[2] === "write" && a[3] === "com.apple.Accessibility" && a[4] === "ReduceMotionEnabled" && a[5] === "-bool" && (a[6] === "true" || a[6] === "false")) return plain("settings");
     if (a.length === 1 && a[0] === "listapps") return plain("inspection");
     return deny(`simctl ${String(a[0] ?? "")} is not part of the device API`);
   }

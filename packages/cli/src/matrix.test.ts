@@ -165,6 +165,9 @@ describe("tapdance matrix (MOCKED provider)", () => {
     let help = "";
     program.commands[0]!.configureOutput({ writeOut: (text) => (help += text) }).outputHelp();
     for (const word of ["high-contrast", "high contrast text", "Increase Contrast", "shows the same screen"]) expect(help, word).toContain(word);
+    // reduced-motion runs on both platforms: animations off is Reduce Motion on an iOS simulator.
+    expect(help).toContain("Reduce Motion");
+    expect(help).not.toContain("Android only: animations off");
     await t.close();
   });
 

@@ -29,6 +29,7 @@ interface VariantSettings {
   appearance: MatrixAppearance;
   textSize: string;
   orientation?: "landscape";
+  /** The device's `animations` setting: the animation scales on Android, Reduce Motion on the iOS simulator. */
   animations?: "off";
   /** The device's `high-contrast` setting: high contrast text on Android, Increase Contrast on the iOS simulator. */
   highContrast?: "on";
@@ -339,7 +340,7 @@ async function readAppearance(tapdance: Tapdance): Promise<MatrixAppearance | un
   }
 }
 
-/** Best effort: the screen's shape, whether high contrast is on, and on Android the animator scale the emulator's shell prints (0 is off). A refusal or another answer is "not known"; a device that has no high-contrast setting refuses the variant. */
+/** Best effort: the screen's shape, whether high contrast is on, and the animations: on Android the animator scale the emulator's shell prints (0 is off), on an iOS simulator what the setting reads (Reduce Motion on is off). A refusal or another answer is "not known"; a device that has no high-contrast setting refuses the variant. */
 async function readExtra(tapdance: Tapdance, name: Extra): Promise<string | undefined> {
   try {
     if (name === "orientation") {
@@ -348,6 +349,10 @@ async function readExtra(tapdance: Tapdance, name: Extra): Promise<string | unde
     }
     if (name === "highContrast") {
       const said = (await tapdance.device({ kind: "setting", change: { name: "high-contrast" } })).data?.["highContrast"];
+      return said === "on" || said === "off" ? said : undefined;
+    }
+    if ((await tapdance.current())?.handle.platform === "ios") {
+      const said = (await tapdance.device({ kind: "setting", change: { name } })).data?.["animations"];
       return said === "on" || said === "off" ? said : undefined;
     }
     const scale = Number.parseFloat(String((await tapdance.device({ kind: "shell", command: "settings get global animator_duration_scale" })).data?.["stdout"] ?? ""));
@@ -393,7 +398,7 @@ async function captureLast(tapdance: Tapdance, dir: string, name: string): Promi
 /**
  * Runs the scenario once per variant on one kept device and writes the matrix folder: a run folder
  * per variant, `matrix.png`, `matrix.html` and `matrix.json`. `variants` names the variants; a name
- * that is none, a name given twice, an empty list, and `reduced-motion` on iOS are refused before a
+ * that is none, a name given twice and an empty list are refused before a
  * device is leased. Appearance and text size are set before each run's first step and put back at
  * the end, also when a run throws; so are orientation, animations and high contrast when a variant changes them
  * (landscape after each `launch_app` step that passed, when the scenario has one),
@@ -433,9 +438,6 @@ export async function runMatrix(tapdance: Tapdance, scenario: Scenario, options:
   // Android drops a landscape lock when the Home Screen shows, as it does while an app is installed or started again:
   // a scenario that starts its app is turned to landscape after each launch_app, another one before its first step.
   const launches = scenario.steps.some((step) => step.action === "launch_app");
-  if (extras.includes("animations") && ((await tapdance.current())?.handle.platform ?? scenario.device?.platform) === "ios") {
-    throw new TapdanceError("NOT_SUPPORTED", "The variant reduced-motion needs an Android emulator: the iOS simulator has no switch for animations", { hint: "Leave reduced-motion out of the variants on iOS." });
-  }
   // A variant that sets a language: `platform` is the device's, known before a lease from the device the session holds or the one the scenario names.
   const language = variantsToRun.find((v) => v.language)?.name;
   const platform = language ? ((await tapdance.current())?.handle.platform ?? scenario.device?.platform) : undefined;

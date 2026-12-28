@@ -957,7 +957,7 @@ describe("iOS gaps (#48-#50)", () => {
     await expect(runDeviceOperation(ctx, handle, { kind: "uninstall", appId: "com.apple.Maps" })).rejects.toThrow(/system app/);
   });
   // MOCKED: a fake lease exec and a fake agent-device client. No device.
-  it("reads the animations on Android from the animator duration scale; iOS keeps agent-device's refusal", async () => {
+  it("reads the animations on Android from the animator duration scale", async () => {
     const { runDeviceOperation } = await import("./device-operations.js");
     const android = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "android", deviceId: "emulator-5554" } as never;
     const sent: unknown[] = [];
@@ -970,11 +970,47 @@ describe("iOS gaps (#48-#50)", () => {
       expect(await read(none)).toMatchObject({ ok: true, message: "Animations are on (the device gave no animator duration scale, so it uses its default)", data: { animations: "on", scale: null } });
     }
     expect(sent[0]).toEqual({ tool: "adb", args: ["shell", "settings", "get", "global", "animator_duration_scale"] });
-    const ios = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "ios", deviceId: "U" } as never;
-    const refuses = { settings: { update: async () => { throw { code: "INVALID_ARGS", message: "settings animations requires a state: on|off." }; } } };
-    let execs = 0;
-    await expect(runDeviceOperation({ client: refuses as never, scope: {}, exec: (async () => (execs++, { exitCode: 0, stdout: "", stderr: "" })) as never, local: true }, ios, { kind: "setting", change: { name: "animations" } })).rejects.toThrow(/requires a state/);
-    expect(execs).toBe(0);
+  });
+  // MOCKED: a fake lease exec, and an agent-device client that fails the test when it is called. No device.
+  it("animations on an iOS simulator sets and reads Reduce Motion: off is Reduce Motion on", async () => {
+    const { runDeviceOperation } = await import("./device-operations.js");
+    const handle = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "ios", deviceId: "U" } as never;
+    const client = { settings: { update: async () => { throw new Error("agent-device has no animations setting on iOS and must not be asked"); } } };
+    const on = (answer: { exitCode?: number; stdout?: string; stderr?: string }, value?: string) => {
+      const sent: unknown[] = [];
+      const exec = async (c: unknown) => (sent.push(c), { exitCode: 0, stdout: "", stderr: "", ...answer });
+      return { sent, result: runDeviceOperation({ client: client as never, scope: {}, exec: exec as never, local: true }, handle, { kind: "setting", change: { name: "animations", ...(value !== undefined ? { value } : {}) } }) };
+    };
+    const off = on({}, "off");
+    expect(await off.result).toMatchObject({ ok: true, message: "animations → off (the simulator's Reduce Motion is on)" });
+    expect(off.sent).toEqual([{ tool: "simctl", args: ["spawn", "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "true"] }]);
+    const back = on({}, "on");
+    expect(await back.result).toMatchObject({ ok: true, message: "animations → on (the simulator's Reduce Motion is off)" });
+    expect(back.sent).toEqual([{ tool: "simctl", args: ["spawn", "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "false"] }]);
+    const read = on({ stdout: "1\n" });
+    expect(await read.result).toMatchObject({ ok: true, message: "Animations are off (the simulator's Reduce Motion is on)", data: { animations: "off" } });
+    expect(read.sent).toEqual([{ tool: "simctl", args: ["spawn", "defaults", "read", "com.apple.Accessibility", "ReduceMotionEnabled"] }]);
+    expect(await on({ stdout: "0\n" }).result).toMatchObject({ ok: true, message: "Animations are on (the simulator's Reduce Motion is off)", data: { animations: "on" } });
+    // A simulator whose switch was never touched has no such default: `defaults` exits 1 and says so.
+    const never = "\nThe domain/default pair of (com.apple.Accessibility, ReduceMotionEnabled) does not exist\n";
+    expect(await on({ exitCode: 1, stderr: never }).result).toMatchObject({ ok: true, message: "Animations are on (the simulator's Reduce Motion was never set)", data: { animations: "on" } });
+    // Another answer, or another failure, is no on or off.
+    await expect(on({ stdout: "yes\n" }).result).rejects.toMatchObject({ code: "DEVICE_ERROR", message: 'The simulator did not say whether Reduce Motion is on (it answered "yes")' });
+    await expect(on({ stdout: "" }).result).rejects.toMatchObject({ code: "DEVICE_ERROR" });
+    await expect(on({ exitCode: 1, stderr: "Invalid device: U\n" }).result).rejects.toMatchObject({ code: "DEVICE_ERROR", message: 'The simulator did not say whether Reduce Motion is on (it answered "Invalid device: U")' });
+    await expect(on({ exitCode: 1, stderr: "boom\n" }, "off").result).rejects.toMatchObject({ code: "DEVICE_ERROR" });
+    // Only `defaults`' own words for that pair mean "never set": another thing that does not exist is a failure.
+    for (const answer of [
+      { exitCode: 72, stderr: 'The file "defaults" does not exist.\n' },
+      { exitCode: 1, stderr: "The device AAAA does not exist\n" },
+      { exitCode: 1, stderr: "The domain/default pair of (com.apple.Accessibility, VoiceOverTouchEnabled) does not exist\n" },
+      { exitCode: 1, stderr: "Domain com.apple.Accessibility does not exist\n" },
+      { exitCode: 0, stdout: "The domain/default pair of (com.apple.Accessibility, ReduceMotionEnabled) does not exist\n" },
+    ]) await expect(on(answer).result, JSON.stringify(answer)).rejects.toMatchObject({ code: "DEVICE_ERROR" });
+    // Only on and off are values, and nothing is sent for another.
+    const bad = on({}, "reduced");
+    await expect(bad.result).rejects.toMatchObject({ code: "USAGE", message: "animations takes on or off" });
+    expect(bad.sent).toEqual([]);
   });
   // MOCKED: a fake lease exec and a fake agent-device client that reads only what agent-device's own table calls readable. No device.
   it("DEVICE_SETTING_READS names the settings a call with no value reads, on each platform, and no other", async () => {
@@ -1009,7 +1045,8 @@ describe("iOS gaps (#48-#50)", () => {
           },
           capture: { snapshot: async () => ({ viewport: { width: 400, height: 800 } }) },
         };
-        const exec = async () => ({ exitCode: 0, stdout: platform === "android" ? "1" : "enabled", stderr: "" });
+        // What each read's own command answers: the simulator's Reduce Motion default a 1, like Android's settings, and the simulator's other reads `enabled`.
+        const exec = async (c: { args: string[] }) => ({ exitCode: 0, stdout: platform === "android" || c.args.includes("ReduceMotionEnabled") ? "1" : "enabled", stderr: "" });
         const handle = { provider: "simlock", leaseId: "l", sessionId: "s", platform, deviceId: "D" } as never;
         const read = await runDeviceOperation({ client: client as never, scope: {}, exec: exec as never, local: true }, handle, { kind: "setting", change: { name } }).then((r) => r.ok && !changed, () => false);
         if (read) reads.push(`${name} ${platform}`);

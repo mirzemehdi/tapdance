@@ -232,6 +232,23 @@ async function setting(ctx: DeviceOperationContext, handle: LeaseHandle, change:
     const animations = scale !== null && Number.parseFloat(scale) === 0 ? "off" : "on";
     return { ok: true, message: `Animations are ${animations} (${scale === null ? "the device gave no animator duration scale, so it uses its default" : `animator duration scale ${scale}`})`, data: { animations, scale } };
   }
+  // The iOS simulator has no animation scales: its Reduce Motion is the switch, and `animations off` turns it on.
+  if (!isAndroid && name === "animations") {
+    if (value === undefined) {
+      const r = await ctx.exec(ios.reduceMotion());
+      const said = (r.exitCode === 0 ? r.stdout : r.stderr || r.stdout).trim();
+      // A simulator that has no such default: `defaults` exits 1 and says that this pair does not exist.
+      const never = r.exitCode !== 0 && /The domain\/default pair of \(com\.apple\.Accessibility, ReduceMotionEnabled\) does not exist\s*$/m.test(said);
+      if (!never && (r.exitCode !== 0 || (said !== "0" && said !== "1"))) {
+        throw new TapdanceError("DEVICE_ERROR", `The simulator did not say whether Reduce Motion is on (it answered "${said.split("\n").slice(-3).join(" ")}")`);
+      }
+      const animations = said === "1" ? "off" : "on";
+      return { ok: true, message: `Animations are ${animations} (the simulator's Reduce Motion ${never ? "was never set" : `is ${said === "1" ? "on" : "off"}`})`, data: { animations } };
+    }
+    if (value !== "on" && value !== "off") throw new TapdanceError("USAGE", "animations takes on or off");
+    await run(ctx, ios.reduceMotion(value === "off"), "set animations");
+    return { ok: true, message: `animations → ${value} (the simulator's Reduce Motion is ${value === "off" ? "on" : "off"})` };
+  }
   if (AGENT_DEVICE_SETTINGS.has(name)) {
     if (name === "location" && change.latitude !== undefined && change.longitude !== undefined) {
       const r = await update({ setting: "location", state: "set", latitude: change.latitude, longitude: change.longitude, ...(change.appId ? { app: change.appId } : {}) });

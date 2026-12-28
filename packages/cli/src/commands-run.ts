@@ -109,9 +109,10 @@ Writes matrix.png (the last screens), matrix.html (the same as a page, with each
 and the texts that may be clipped) and matrix.json, and a run folder per variant. Appearance and text
 size are put back at the end. The scenario should start with a fresh launch of the app
 (launch_app with relaunch: true): a running app can keep its old text size.
-landscape and reduced-motion (Android only: animations off) are light at the default text size with
-that one setting more. When one is named, the other variants run with the orientation and the
-animations the device had, and both are put back at the end.
+landscape and reduced-motion (animations off: Android's animation scales, the iOS simulator's
+Reduce Motion) are light at the default text size with that one setting more. When one is named,
+the other variants run with the orientation and the animations the device had, and both are put
+back at the end.
 right-to-left (the app in Arabic) and long-words (the app in German) are light at the default text
 size in that language, and need a launch_app step with relaunch: true: an app takes a new language
 when it starts. iOS: the device's language is set, and put back at the end; an app with no Arabic

@@ -36,6 +36,18 @@ file means the code exists, not that it has been tested on every platform.
   use the blocks; a block for a platform that the type's `platforms` leaves out is refused when
   the file is read. The other ten built-in types print what they printed.
 
+- `tapdance device setting animations` (MCP `set_device_setting`) on the iOS simulator: `off` turns
+  the simulator's Reduce Motion on and `on` turns it off, through the accessibility default
+  `ReduceMotionEnabled`; with no value it reads `on` or `off`. The matrix variant `reduced-motion`
+  therefore runs on an iOS simulator too, where it was refused, and a tester type or a persona on
+  that variant is no longer refused for iOS. With the code as it is, from the command line on an
+  iOS simulator ([evidence](docs/testing/evidence/2026-12-28-reduce-motion-ios.md)): the setting was read,
+  set `off`, read, set `on` and read, and `tapdance matrix --variants light-default,reduced-motion`
+  passed and put the animations back; a first set of runs was made with the code before its review
+  fixes. Not seen: that an app draws with less motion, whether an app that is running takes the
+  change without a restart, and a simulator that has no such default. The MCP tools and a tester
+  type's brief on iOS were not run.
+
 ### Changed
 
 - A tester type's brief and a persona's brief say five things a session that followed one had to
@@ -72,6 +84,17 @@ file means the code exists, not that it has been tested on every platform.
   iOS app's container answered `INTERNAL` with the container's path on the host. It now answers a
   usage error that names the path asked for, and another failure of that copy (a path that names
   a folder) keeps its code and names that path and the app, not the host's path.
+
+### Security
+
+- A worker guard passes two more exact argument lists: the read and the boolean write of the iOS
+  simulator's `ReduceMotionEnabled` default (`simctl spawn … defaults read|write
+  com.apple.Accessibility ReduceMotionEnabled`, the write with `-bool true` or `-bool false`), and no
+  other domain, key, type or value. The read is under `allow.inspection` and the write under
+  `allow.settings`. Both switches are on by default: after the upgrade a guarded host lets these two
+  lists through, where it refused them before, for every policy that leaves the switches on, the
+  write for every token scoped `settings` and the read for every token scoped `inspection`.
+  Turning the `settings` switch off refuses the write again.
 
 ## [0.15.0] - 2026-12-28
 

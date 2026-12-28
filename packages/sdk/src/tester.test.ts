@@ -146,10 +146,8 @@ describe("text of a tester type file cannot pass as Tapdance's own", () => {
 });
 
 describe("a variant and the platforms of one file", () => {
-  it("a variant that none of the type's platforms can set is refused in the file, with the reason", () => {
-    const bad = refusal(yaml("variant: reduced-motion\nplatforms: [ios]"));
-    expect(bad.code).toBe("USAGE");
-    expect(bad.message).toContain('platforms: The variant "reduced-motion" needs an Android emulator (the iOS simulator has no switch for animations), and this type is written for ios only');
+  it("a type for one platform can name every variant a type can name: the animations have a switch on both (Reduce Motion on the iOS simulator)", () => {
+    expect(parseTesterType(yaml("variant: reduced-motion\nplatforms: [ios]")).variant).toBe("reduced-motion");
     expect(parseTesterType(yaml("variant: reduced-motion\nplatforms: [android]")).variant).toBe("reduced-motion");
     expect(parseTesterType(yaml("variant: reduced-motion\nplatforms: [ios, android]")).variant).toBe("reduced-motion");
     expect(parseTesterType(yaml("variant: reduced-motion")).platforms).toBeUndefined();
@@ -496,7 +494,7 @@ describe("a tester type's brief", () => {
       expect(Object.keys(row).filter((key) => !known.has(key)), name).toEqual([]);
       // A variant that needs a device of its own is no setting: a type cannot name it (tested above).
       if (row["ownDevice"] !== undefined) continue;
-      const platform = row["animations"] ? "android" : "ios";
+      const platform = "ios";
       const brief = testerBrief({ ...TYPE, variant: name }, { appId: "dev.tapdance.demo", platform });
       expect(brief).toContain(`The device variant of this type is ${name}`);
       for (const { key, setting } of VARIANT_SETTINGS) {
@@ -570,8 +568,15 @@ describe("a tester type's brief", () => {
 
   it("refuses a platform the type or its variant cannot run on, and says both ways when no platform is given", () => {
     expect(() => testerBrief({ ...TYPE, platforms: ["android"] }, { platform: "ios" })).toThrow(expect.objectContaining({ code: "NOT_SUPPORTED", message: expect.stringContaining("shopper") }));
-    expect(() => testerBrief({ ...TYPE, variant: "reduced-motion" }, { platform: "ios" })).toThrow(expect.objectContaining({ code: "NOT_SUPPORTED", message: expect.stringContaining("reduced-motion") }));
-    expect(testerBrief({ ...TYPE, variant: "reduced-motion" })).toContain("Android only");
+    // reduced-motion runs on both: the brief reads, sets and puts back the animations, and none says Android only.
+    for (const platform of ["ios", "android", undefined] as const) {
+      const still = testerBrief({ ...TYPE, variant: "reduced-motion" }, platform ? { platform } : {});
+      expect(still, platform).toContain("  animations (Android: the animation scales; iOS simulator: Reduce Motion, which is on when the animations are off):");
+      expect(still, platform).toContain('read  set_device_setting {"name":"animations"}  (shell: tapdance device setting animations)');
+      expect(still, platform).toContain('set   set_device_setting {"name":"animations","value":"off"}  (shell: tapdance device setting animations off)');
+      expect(still.slice(still.indexOf("At the end, put back")), platform).toContain(`set_device_setting {"name":"animations","value":"<what the read said>"}`);
+      expect(still, platform).not.toMatch(/Android only|no switch for/);
+    }
     const language = testerBrief({ ...TYPE, variant: "right-to-left" });
     expect(language).toContain("On iOS");
     expect(language).toContain("On Android");
@@ -615,10 +620,11 @@ describe("a tester type's brief", () => {
       expect(brief, platform).toContain(`  set_device_setting (tapdance device setting): a device setting. The same call with no value reads it, for the settings that have a read: ${names(platform).join(", ")}. The others have no read, airplane and appearance among them: give them a value.`);
       expect(brief, platform).not.toContain("read when no value is given");
     }
-    expect(names()).toEqual(expect.arrayContaining(["text-size", "high-contrast", "orientation", "animations (Android)", "language (iOS)"]));
+    expect(names()).toEqual(expect.arrayContaining(["text-size", "high-contrast", "orientation", "animations", "language (iOS)"]));
     expect(DEVICE_SETTING_READS.map((s) => s.name as string)).not.toContain("airplane");
     expect(DEVICE_SETTING_READS.map((s) => s.name as string)).not.toContain("appearance");
-    expect(names("ios")).not.toContain("animations");
+    // The animations have a read on both platforms: on an iOS simulator it is Reduce Motion.
+    expect(names("ios")).toContain("animations");
   });
 
   it("the interrupted type gives both forms of the call that turns the device and turns it back", async () => {

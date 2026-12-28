@@ -654,7 +654,7 @@ the default text size with one more setting:
 | Variant | The one more setting | Devices |
 | --- | --- | --- |
 | `landscape` | the orientation `landscape` | Android, iOS |
-| `reduced-motion` | animations `off`: by the code, Android's three animation scales set to 0 | Android |
+| `reduced-motion` | animations `off`: by the code, Android's three animation scales set to 0, and the iOS simulator's Reduce Motion switched on | Android, iOS |
 | `right-to-left` | the app in Arabic (`ar`) | Android 13 or later, iOS |
 | `long-words` | the app in German (`de`) | Android 13 or later, iOS |
 | `high-contrast` | the device's `high-contrast` setting `on`: high contrast text on Android, Increase Contrast on the iOS simulator | Android, iOS |
@@ -663,7 +663,11 @@ the default text size with one more setting:
 emulator ([evidence](testing/evidence/2026-12-27-matrix-variants-android.md)). `landscape` also ran
 on an iOS simulator, from the command line and through the MCP tool
 ([evidence](testing/evidence/2026-12-27-matrix-variants-ios-and-locked-apps.md); [STATUS](../STATUS.md)
-Y-27). They are in release 0.14.0 and later. `right-to-left` and `long-words` are unit-tested with a fake
+Y-27). They are in release 0.14.0 and later. `reduced-motion` also ran on an iOS simulator, from the
+command line, with the code as it is: `--variants light-default,reduced-motion` passed, and the
+animations were read `on` before and after ([evidence](testing/evidence/2026-12-28-reduce-motion-ios.md)). Not seen there: that an app
+draws with less motion, and whether an app that is running takes Reduce Motion without a restart;
+`reduced-motion` on iOS is in no release yet. `right-to-left` and `long-words` are unit-tested with a fake
 provider, and both ran from the command line on an Android emulator (API 34) and on an iOS
 simulator, with the demo apps
 ([evidence](testing/evidence/2026-12-27-matrix-variants-language.md)). The demo apps have no Arabic
@@ -680,14 +684,16 @@ and its welcome line were drawn in black where the default picture has them in g
 run on a device: the refusal on a device that has no such setting, the MCP tool with this variant,
 and `high-contrast` in one matrix with `landscape` or a language variant.
 
-- A name that is no variant, a name given twice, and `reduced-motion` on iOS (the simulator has no
-  switch for animations) are refused before a device is leased.
+- A name that is no variant and a name given twice are refused before a device is leased.
 - The orientation and the animations are touched only when `landscape` or `reduced-motion` is among
   the variants. The other variants then run with what the device had before the first change:
   the orientation as the screen's shape says it, and on Android the animations as the emulator's
   shell answers them (`settings get global animator_duration_scale`; through a worker guard that
-  read needs `allow.deviceShell`). `portrait` and `on` are assumed when the device does not answer.
-- The animations are read from one of Android's three animation scales, the animator duration: any
+  read needs `allow.deviceShell`). On an iOS simulator the animations are what
+  `tapdance device setting animations` reads: `off` when Reduce Motion is on (through a worker
+  guard that read is inspection, and the change needs `allow.settings`).
+  `portrait` and `on` are assumed when the device does not answer.
+- On Android the animations are read from one of the three animation scales, the animator duration: any
   value but 0 counts as `on`, and all three are set to 1 or to 0. A device with other scales (half
   speed, or only one scale at 0) is therefore not left as it was.
 - `landscape` is set after each `launch_app` step that passed, not before the first step: Android
@@ -947,7 +953,9 @@ On Android the text size that is read is the nearest category, so a custom font 
 that category, and a device in automatic night mode is put back to `light`.
 When a variant changed the orientation or the animations, they are put back the same way, to what
 was read before the first change (`portrait` or `landscape`, `on` or `off`), else to `portrait` and
-`on`; `restored` then also has `orientation` or `animations`.
+`on`; `restored` then also has `orientation` or `animations`. On an iOS simulator that had no
+Reduce Motion default at all, the put-back of `on` writes the default as `false`, which the
+simulator keeps until the lease ends (by the code; not seen, since the simulators that ran had one).
 Then a device the first run leased is released, unless `--keep-lease`.
 
 Two things to know when you write the scenario:

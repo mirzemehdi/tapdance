@@ -164,8 +164,7 @@ The rules, each the smallest one that is true:
   its start of the app, with the lines a tester type's brief has for it. A type with no variant
   starts the app once.
 - **Platforms.** A persona runs where all of its types run. Whether a type runs on a platform is
-  decided by that type's own brief: its `platforms`, and a variant the platform cannot set
-  (`reduced-motion` on iOS). A persona of the project whose types share no platform is refused
+  decided by that type's own brief: its `platforms`. A persona of the project whose types share no platform is refused
   when it is loaded (exit code 2); a built-in one that a project's type leaves with none is listed,
   and only its brief is refused ([your own personas](#your-own-personas)). With `--platform`, a platform one of the types cannot be done on is refused (exit
   code 8, `NOT_SUPPORTED`) and the message names the type: no type is left out of a brief. A

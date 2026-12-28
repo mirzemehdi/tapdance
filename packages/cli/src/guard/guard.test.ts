@@ -676,6 +676,9 @@ describe("worker guard: hardening", () => {
       dc.ios.increaseContrast(),
       dc.ios.increaseContrast("enabled"),
       dc.ios.increaseContrast("disabled"),
+      dc.ios.reduceMotion(),
+      dc.ios.reduceMotion(true),
+      dc.ios.reduceMotion(false),
       dc.android.appLocale("com.example", "de-DE"),
       dc.android.appLocale("com.example"),
       dc.android.shade(true),
@@ -815,6 +818,106 @@ describe("worker guard: hardening", () => {
     // The builders refuse what they cannot quote.
     expect(() => dc.android.startIntent({ data: "it's" })).toThrow(/single quote/);
     expect(() => dc.android.pushShared("/sdcard/Download/../x", "")).toThrow();
+  });
+
+  it("14e. a simulator's defaults pass only as the device language and Reduce Motion (malicious client)", async () => {
+    const { deviceCommands: dc } = await import("@tapdance/provider-simlock");
+    const all = GuardPolicySchema.parse({ allow: { notifications: true } });
+    expect(dc.ios.reduceMotion()).toEqual({ tool: "simctl", args: ["spawn", "defaults", "read", "com.apple.Accessibility", "ReduceMotionEnabled"] });
+    expect(dc.ios.reduceMotion(true)).toEqual({ tool: "simctl", args: ["spawn", "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "true"] });
+    expect(dc.ios.reduceMotion(false)).toEqual({ tool: "simctl", args: ["spawn", "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "false"] });
+    for (const cmd of [dc.ios.reduceMotion(), dc.ios.reduceMotion(true), dc.ios.reduceMotion(false)]) expect(execOf(cmd, all), cmd.args.join(" ")).toEqual({ ok: true, value: cmd });
+    const write = (...rest: string[]) => ["spawn", "defaults", "write", ...rest];
+    const read = (...rest: string[]) => ["spawn", "defaults", "read", ...rest];
+    const refused: string[][] = [
+      // Another key of that domain, another domain, another type, another value.
+      write("com.apple.Accessibility", "VoiceOverTouchEnabled", "-bool", "true"),
+      write("com.apple.Accessibility", "ReduceMotionEnabled", "-string", "true"),
+      write("com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "YES"),
+      write("com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "1"),
+      write("com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "True"),
+      write("com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "true; rm"),
+      write("com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "true", "x"),
+      write("com.apple.Accessibility", "ReduceMotionEnabled", "-bool"),
+      write("com.apple.Accessibility", "ReduceMotionEnabled"),
+      write("com.apple.accessibility", "ReduceMotionEnabled", "-bool", "true"),
+      write("com.apple.Accessibility", "reducemotionenabled", "-bool", "true"),
+      write("com.apple.Accessibility.x", "ReduceMotionEnabled", "-bool", "true"),
+      write("com.apple.springboard", "ReduceMotionEnabled", "-bool", "true"),
+      write("-g", "ReduceMotionEnabled", "-bool", "true"),
+      write("/Users/owner/Library/Preferences/com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "true"),
+      ["spawn", "defaults", "delete", "com.apple.Accessibility", "ReduceMotionEnabled"],
+      ["spawn", "defaults", "import", "com.apple.Accessibility", "/Users/owner/x.plist"],
+      ["spawn", "defaults", "export", "com.apple.Accessibility", "/Users/owner/x.plist"],
+      ["spawn", "booted", "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "true"],
+      ["spawn", "sh", "-c", "defaults write com.apple.Accessibility ReduceMotionEnabled -bool true"],
+      ["spawn", "defaults write com.apple.Accessibility ReduceMotionEnabled -bool true"],
+      // The read is that one key: not the whole domain, not another key or domain.
+      read("com.apple.Accessibility"),
+      read("com.apple.Accessibility", "ReduceMotionEnabled", "x"),
+      read("com.apple.Accessibility", "VoiceOverTouchEnabled"),
+      read("com.apple.Preferences", "ReduceMotionEnabled"),
+      read("com.apple.Accessibility", "ReduceMotionEnabled; rm"),
+      read(),
+      ["spawn", "defaults", "read-type", "com.apple.Accessibility", "ReduceMotionEnabled"],
+      ["spawn", "defaults", "domains"],
+    ];
+    for (const args of refused) expect(execOf({ tool: "simctl", args }, all).ok, JSON.stringify(args)).toBe(false);
+    for (const cmd of [dc.ios.reduceMotion(), dc.ios.reduceMotion(true)]) {
+      expect(execOf({ ...cmd, stdin: "x" }, all).ok, cmd.args.join(" ")).toBe(false);
+      // Not as adb: there it would be nothing the device API knows.
+      expect(execOf({ tool: "adb", args: cmd.args }, GuardPolicySchema.parse({ allow: { deviceShell: false } })).ok, cmd.args.join(" ")).toBe(false);
+    }
+    // The read is inspection and the change a setting; with both switches off nothing passes.
+    const noSettings = GuardPolicySchema.parse({ allow: { settings: false } });
+    const noInspection = GuardPolicySchema.parse({ allow: { inspection: false } });
+    const neither = GuardPolicySchema.parse({ allow: { settings: false, inspection: false } });
+    expect(execOf(dc.ios.reduceMotion(), noSettings).ok).toBe(true);
+    expect(execOf(dc.ios.reduceMotion(), noInspection)).toEqual({ ok: false, reason: expect.stringContaining("allow.inspection") });
+    for (const on of [true, false]) {
+      expect(execOf(dc.ios.reduceMotion(on), noInspection).ok).toBe(true);
+      expect(execOf(dc.ios.reduceMotion(on), noSettings)).toEqual({ ok: false, reason: expect.stringContaining("allow.settings") });
+      expect(execOf(dc.ios.reduceMotion(on), neither).ok).toBe(false);
+    }
+    expect(execOf(dc.ios.reduceMotion(), neither).ok).toBe(false);
+    // The device language beside it passes as before.
+    for (const cmd of [...dc.ios.setLanguage("de-DE"), dc.ios.readLanguage()]) expect(execOf(cmd, all).ok, cmd.args.join(" ")).toBe(true);
+  });
+
+  it("14f. Reduce Motion over HTTP: only tool and args are forwarded, args that are no strings are refused, and the change needs the settings switch (mocked Simlock)", async () => {
+    const t = await setup();
+    await t.allocate(t.alice.secret, A);
+    const post = (body: unknown) => t.call(t.alice.secret, "POST", `/v1/leases/${A}/exec`, body);
+    const lists: Array<{ tool: string; args: string[] }> = [
+      { tool: "simctl", args: ["spawn", "defaults", "read", "com.apple.Accessibility", "ReduceMotionEnabled"] },
+      { tool: "simctl", args: ["spawn", "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "true"] },
+      { tool: "simctl", args: ["spawn", "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "false"] },
+    ];
+    // Whatever else the body carries (a device, flags, an environment, a folder) is dropped: Simlock gets the tool and the words, and picks the lease's simulator itself.
+    for (const cmd of lists) expect((await post({ ...cmd, device: "booted", udid: "AAAA", flags: ["--set", "/Users/owner/sims"], env: { SIMCTL_CHILD_HOME: "/Users/owner" }, timeoutMs: 1, cwd: "/Users/owner" })).status, cmd.args.join(" ")).toBe(200);
+    expect(t.forwardedExecs().map((s) => JSON.parse(s.body) as unknown)).toEqual(lists);
+    // Args that are no strings, or no array, are refused whatever they would join to.
+    for (const args of [
+      ["spawn", "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-bool", true],
+      ["spawn", "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-bool", ["true"]],
+      ["spawn", "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-bool", { toString: "true" }],
+      ["spawn", "defaults", "read", "com.apple.Accessibility", ["ReduceMotionEnabled"]],
+      ["spawn", "defaults", "read", "com.apple.Accessibility", "ReduceMotionEnabled", null],
+      "spawn defaults read com.apple.Accessibility ReduceMotionEnabled",
+      { 0: "spawn", 1: "defaults", 2: "read", 3: "com.apple.Accessibility", 4: "ReduceMotionEnabled", length: 5 },
+    ]) expect((await post({ tool: "simctl", args })).status, JSON.stringify(args)).toBe(403);
+    // With stdin, another key, and for another client's lease, nothing passes either.
+    expect((await post({ ...lists[1], stdin: "x" })).status).toBe(403);
+    expect((await t.exec(t.alice.secret, A, "simctl", ["spawn", "defaults", "write", "com.apple.Accessibility", "VoiceOverTouchEnabled", "-bool", "true"])).status).toBe(403);
+    expect((await t.exec(t.mallory.secret, A, "simctl", lists[0]!.args)).status).toBe(404);
+    expect(t.forwardedExecs()).toHaveLength(lists.length);
+    // With the settings switch off the change is refused, as before this rule existed; the read is inspection.
+    const off = await setup({ allow: { ...GuardPolicySchema.parse({}).allow, settings: false } });
+    await off.allocate(off.alice.secret, A);
+    expect(await Promise.all(lists.map(async (cmd) => (await off.exec(off.alice.secret, A, cmd.tool, cmd.args)).status))).toEqual([200, 403, 403]);
+    const blind = await setup({ allow: { ...GuardPolicySchema.parse({}).allow, inspection: false } });
+    await blind.allocate(blind.alice.secret, A);
+    expect(await Promise.all(lists.map(async (cmd) => (await blind.exec(blind.alice.secret, A, cmd.tool, cmd.args)).status))).toEqual([403, 200, 200]);
   });
 
   it("14b. a pulled file may sit one subfolder deep, and no deeper or stranger (malicious client)", async () => {

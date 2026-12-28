@@ -288,7 +288,7 @@ and each checkpoint's screenshot. Notes for the agent:
 - For the same flow in light and dark and at the largest text size, `tapdance matrix <file>` (MCP:
   `run_screen_matrix`) runs it four times and writes `matrix.html` with the four last screens side by
   side: see [a screen matrix](scenarios.md#a-screen-matrix). `--variants` (MCP: `variants`) names
-  the variants to run and adds `landscape` and, on Android, `reduced-motion`; these two are
+  the variants to run and adds `landscape` and `reduced-motion`; these two are
   unit-tested only. `right-to-left` (the app in Arabic) and `long-words` (the app in German) need
   a `launch_app` step with `relaunch: true` and, on Android, `app.id` in the scenario; a scenario
   that finds its elements by visible text needs ids once the app has Arabic or German texts. They

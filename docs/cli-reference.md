@@ -362,7 +362,7 @@ the device is wiped on release.
 
 - `setting`: `wifi`, `bluetooth`, `airplane`, `mobile-data`, `animations` (`on`/`off`; on the iOS
   simulator `wifi`/`airplane` are refused, because it uses the Mac's network and cannot go offline, and
-  `animations` has no switch), `location`
+  `animations` is the simulator's Reduce Motion, which is on when the animations are off), `location`
   (`on`/`off`, or `--lat`/`--lon`), `appearance` (`light`/`dark`/`toggle`), `text-size`,
   `high-contrast` (`on`/`off`; Android: high contrast text, the secure setting
   `high_text_contrast_enabled`; iOS simulator: Increase Contrast; without a value it reads it, and
@@ -378,7 +378,15 @@ notification permission, so on emulator images, which allow it). Other Android s
   (density, locale, time zone, …) go through `device shell`. Without a value it
   reads the setting where the platform can. `animations` without a value answers `on` or `off` on
   Android, from the animator duration scale (`0` is off; a device that gave no value is on, and the
-  answer says so); `--json` has `data.animations` and `data.scale`. The iOS simulator's clock is the Mac's and cannot be
+  answer says so); `--json` has `data.animations` and `data.scale`. On an iOS simulator it answers
+  from the simulator's accessibility default `ReduceMotionEnabled` (`1` is animations `off`);
+  `--json` has `data.animations`. By the code, a simulator that has no such default reads `on`,
+  and the answer says that Reduce Motion was never set; this was not seen on a device: a simulator
+  leased clean answered from a stored value. Read, set `off`, read, set `on` and read on an iOS
+  simulator from the command line with the code as it is, after a first set of runs with the code
+  before its review fixes ([evidence](testing/evidence/2026-12-28-reduce-motion-ios.md)); not seen: that
+  an app draws with less motion, and whether an app that is running takes the change without a
+  restart. The iOS simulator's clock is the Mac's and cannot be
   changed per lease (test "next day" rules on Android with root, or with a debug date in the app). iOS
   notification permission is not in `simctl privacy`: to deny it, drive Settings › Apps › <app> ›
   Notifications (the switch row is tapped at its toggle); for a fresh prompt, `app uninstall` and install
@@ -673,11 +681,12 @@ Runs a scenario file once per variant on one device: light and dark, each at the
 `--variants <names>` runs the variants named, separated by commas, each once and in that order
 (`small-screen`, `tablet` and `oldest-os` run last, each on a device of its own):
 `light-default`, `light-largest`, `dark-default`, `dark-largest`, `landscape` and `reduced-motion`
-(Android only: animations off). The last two are light at the default text size with that one
-setting more; both ran on an Android emulator, and `landscape` on an iOS simulator too. When one of
+(animations off: Android's animation scales, the iOS simulator's Reduce Motion). The last two are
+light at the default text size with that one setting more; both ran on an Android emulator and on
+an iOS simulator (`reduced-motion` on iOS: [evidence](testing/evidence/2026-12-28-reduce-motion-ios.md)). When one of
 them is named, the other variants run with the orientation and the animations the device had, and
 both are put back at the end. `landscape` is set after each `launch_app` step, and an app locked to
-one orientation gets a note, not a failure (on iOS seen for an app locked to portrait only). A name that is no variant, a name given twice and `reduced-motion` on iOS are refused
+one orientation gets a note, not a failure (on iOS seen for an app locked to portrait only). A name that is no variant and a name given twice are refused
 before a device is leased.
 `right-to-left` (the app in Arabic) and `long-words` (the app in German) are light at the default
 text size in that language; both ran on an Android emulator (API 34) and on an iOS simulator, with
@@ -878,8 +887,7 @@ that is not a valid tester type or has the name of another file's type (the mess
 file and what is wrong in it), that is over 64 KB or cannot be read, or whose name has other
 characters than letters, digits, dots, dashes and underscores. A folder and a link in that folder
 are not read. Exit code 8 (`NOT_SUPPORTED`) for a platform the type is not
-written for (`offline` with `--platform ios`) and for a type on the variant `reduced-motion` with
-`--platform ios`. A file that names `reduced-motion` and only `ios` in `platforms` is refused with exit code 2 when it is read, and so is a file with a block of lines (`android`, `ios`) for a platform that its `platforms` leaves out. A line break, another control character or a character that reorders or hides text in the path of the project's folder is printed as `?`; `--json` keeps the path as it is. Unit-tested; four briefs (`reads-everything`, `odd-input`, `offline` and a project's own type on the variant `high-contrast`) were followed from a shell on an Android emulator, each before the last fixes those sessions led to ([evidence](testing/evidence/2026-12-27-tester-types.md)); the brief as it is now, the MCP tools, iOS and the other built-in types have not run on a device. The built-in type `security` ([what it covers and leaves out](tester-types.md#the-security-type)) and the lines for one platform are unit-tested; one agent followed the brief of `security` once on an Android emulator, before the lines that session led to, and none on iOS ([evidence](testing/evidence/2026-12-28-security-type.md)).
+written for (`offline` with `--platform ios`). A file with a block of lines (`android`, `ios`) for a platform that its `platforms` leaves out is refused with exit code 2 when it is read. A line break, another control character or a character that reorders or hides text in the path of the project's folder is printed as `?`; `--json` keeps the path as it is. Unit-tested; four briefs (`reads-everything`, `odd-input`, `offline` and a project's own type on the variant `high-contrast`) were followed from a shell on an Android emulator, each before the last fixes those sessions led to ([evidence](testing/evidence/2026-12-27-tester-types.md)); the brief as it is now, the MCP tools, iOS and the other built-in types have not run on a device. The built-in type `security` ([what it covers and leaves out](tester-types.md#the-security-type)) and the lines for one platform are unit-tested; one agent followed the brief of `security` once on an Android emulator, before the lines that session led to, and none on iOS ([evidence](testing/evidence/2026-12-28-security-type.md)).
 
 ### `persona`
 
@@ -2825,9 +2833,10 @@ Writes matrix.png (the last screens), matrix.html (the same as a page, with each
 and the texts that may be clipped) and matrix.json, and a run folder per variant. Appearance and text
 size are put back at the end. The scenario should start with a fresh launch of the app
 (launch_app with relaunch: true): a running app can keep its old text size.
-landscape and reduced-motion (Android only: animations off) are light at the default text size with
-that one setting more. When one is named, the other variants run with the orientation and the
-animations the device had, and both are put back at the end.
+landscape and reduced-motion (animations off: Android's animation scales, the iOS simulator's
+Reduce Motion) are light at the default text size with that one setting more. When one is named,
+the other variants run with the orientation and the animations the device had, and both are put
+back at the end.
 right-to-left (the app in Arabic) and long-words (the app in German) are light at the default text
 size in that language, and need a launch_app step with relaunch: true: an app takes a new language
 when it starts. iOS: the device's language is set, and put back at the end; an app with no Arabic
