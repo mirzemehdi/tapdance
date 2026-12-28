@@ -419,14 +419,16 @@ agent does the testing on its own key, which Tapdance never sees or stores, and 
 nothing of the brief but the device settings its calls set.
 
 The built-in type `security` has the agent try to get at what the app should keep from a person
-who has not signed in (unit-tested; its brief was followed once on an Android emulator, before the lines that session led to, and not on iOS). It is for your
+who has not signed in (unit-tested; its brief was followed on an Android emulator, the first time before the lines that session led to, and not on iOS). It is for your
 own app on an emulator or a simulator, it is not a penetration test, and a session with no finding
 is no proof that the app is secure: [the security type](tester-types.md#the-security-type) says
 what it covers and what it leaves out.
 
 Testing as a [persona](personas.md), which is several tester types one after another in one session
 (unit-tested, and one brief was followed once from a shell on an Android emulator:
-[evidence](testing/evidence/2026-12-27-personas.md); the two MCP tools answered a script with the
+[evidence](testing/evidence/2026-12-27-personas.md); then each built-in persona's brief once on
+an Android emulator and six on an iOS simulator:
+[evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md); the two MCP tools answered a script with the
 list and two briefs, and no agent has followed a brief it got from them:
 [evidence](testing/evidence/2026-12-28-release-0.15.0.md#the-mcp-tools-for-personas-and-for-a-replay-on-an-android-emulator)):
 

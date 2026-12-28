@@ -56,8 +56,14 @@ screenshot comparison (it passes without a baseline), the crash by the `crashes`
 `breaks/` also holds fourteen patches planted for the [tester types](../../docs/tester-types.md). Each
 puts into the app one thing that a type's list of what counts as a finding names. With each of them
 the app builds and the unit test passes (no patch touches the sign-in rule), and, read step by step, the
-scenario's own steps still pass. **None of the fourteen has been run on a device, and no agent has
-followed a brief against any of them: which type finds which is not known.** A row for `security` is
+scenario's own steps still pass. **They ran on an Android emulator on 2026-12-28: an agent in a
+separate session followed the brief of each of the eleven built-in types once, against the app with
+the set and, for `the-change`, the app with `enter-signs-in` alone. Each of the fifteen patches in
+those two apps was reported by at least one session, and by each type its row names, with one
+exception: `interrupted` did not report `forgets-email-on-return` in its first session, where it
+came back at once, and did in a second, where it stayed away five seconds. That is one run for each
+type, sorted from the sessions' reports: it does not say which type finds which the next time**
+([evidence](../../docs/testing/evidence/2026-12-28-tester-types-and-personas-measured.md)). A row for `security` is
 for a tester type of that name; `tapdance tester list` shows whether your build has it.
 
 | Patch | What it does | Tester type whose list covers it | In the set, or alone |
@@ -90,8 +96,9 @@ twice once the network is back, a screen opened from outside the app with nobody
 neighbouring screen with old data.
 
 `breaks/planted-set.txt` names the patches that apply together, one a line, in the order to apply
-them: none of them ends the session or keeps a sign-in from succeeding. The app with all of them was
-built once, and not installed. To make that app in a copy of this folder outside the repository:
+them: none of them ends the session or keeps a sign-in from succeeding. The app with all of them
+ran on an Android emulator in those sessions. To make that app in a copy of this folder outside the
+repository:
 
 ```bash
 cp -R examples/android-demo /tmp/android-demo-planted && cd /tmp/android-demo-planted

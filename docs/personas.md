@@ -3,14 +3,19 @@
 > **Status:** unit-tested, and one brief (`reads-and-goes-back`) was followed once, from a shell,
 > on an Android emulator, before the fixes that followed the review of its branch
 > ([evidence](testing/evidence/2026-12-27-personas.md)), and before the lines that session led to
-> ([the brief](#the-brief)), which are not released and which no session has followed.
+> ([the brief](#the-brief)), which are not released. With those lines, and a client built from
+> this repository, the brief of each of the seven built-in personas was followed once on an
+> Android emulator and the briefs of six once on an iOS simulator (`on-the-move` is for Android
+> only): thirteen sessions from a shell, an agent in a separate session each, on the two demo apps
+> ([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)).
 > `tapdance-cli` 0.15.0 from npm listed the six built-in personas and printed that brief on a
 > GitHub-hosted runner, and the MCP tools `list_personas` and `get_persona_brief` answered a script
 > with the list and two briefs; no agent followed one
 > ([evidence](testing/evidence/2026-12-28-release-0.15.0.md)). Not seen: an agent following a brief
-> with the released client or one it got from the MCP tools, a persona followed on iOS, and the
-> other six built-in personas followed by an agent. In release 0.15.0 and later;
-> `tries-to-get-in` is not in a release yet.
+> with the released client or one it got from the MCP tools, and a persona followed on an app
+> other than the demo apps. In release 0.15.0 and later;
+> `tries-to-get-in` is not in a release yet: the client from npm lists six personas, and a client
+> built from this repository lists seven and prints the same version, `0.15.0`.
 > [STATUS.md](../STATUS.md), row Y-30.
 
 A persona is a name, one line that says who this is, and the [tester types](tester-types.md) it is
@@ -65,7 +70,10 @@ device variant `light-largest` for its first type and puts it back before the se
 `tries-to-get-in` ends with [the security type](tester-types.md#the-security-type), which has
 lines for one platform only: its brief prints the lines of the platform asked for, or both under a
 heading each when none is given. What that type leaves out and what a session of it does not show
-holds for this persona too.
+holds for this persona too. `checks-a-change` starts with `the-change`, which tests one change.
+With no change under review, say so to the session or in what the project gives it to read: the
+two sessions whose project said so noted `the-change` as not tried and did the other two types
+([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)).
 
 ## The file
 
@@ -190,9 +198,10 @@ type where the brief gives no input, and which way a swipe goes. The line that h
 `reads-everything` take a screenshot before its device variant is set is the first line of that
 type's mission, in a persona as in the type's own brief. In a persona of your own where the type
 before `reads-everything` left the same variant set, that line cannot be followed. What each type
-writes down for the report has each input the agent made up. These lines are unit-tested, and no
-session has followed them; what three of them say was checked by hand on an Android emulator
-([tester types](tester-types.md#the-brief)).
+writes down for the report has each input the agent made up. These lines are unit-tested; what
+three of them say was checked by hand on an Android emulator
+([tester types](tester-types.md#the-brief)), and sessions have since followed briefs that hold
+them ([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)).
 
 `--app <appId>` and `--platform <platform>` (MCP: `app_id`, `platform`) write the app and the
 platform into the calls, as for a tester type.
@@ -338,15 +347,23 @@ list's entry with `task` when the file has one, `app` and `platform` are what wa
 
 ## Several at once on one machine
 
-> **Status:** not run. What this section says about sessions and leases is how every Tapdance
-> session works ([session identity](cli-reference.md#session-identity)). Several sessions that each
-> follow a brief at the same time on one machine have not been recorded, and
-> `tapdance proof summary` has not read a real run's findings ([STATUS.md](../STATUS.md), rows Y-30
-> and Y-32). The count of findings in the summary is not in release 0.15.0.
+> **Status:** run once, with a client built from this repository. Thirteen sessions, the seven
+> built-in personas on Android and six of them on iOS, each with a session id, a scenario file and
+> a run folder of its own, ran three at a time on one Mac (two Android emulators and one iOS
+> simulator) from a shell, on the demo apps. Each finished and released its device, none shared one, and
+> `tapdance proof summary` read the thirteen run folders into one result with their findings
+> counted ([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md);
+> [STATUS.md](../STATUS.md), rows Y-30 and Y-32). Not seen: more than three sessions at a time, a
+> lease that waited in the queue, sessions on MCP servers, a session that left no run folder, and
+> the released client. The count of findings in the summary is not in release 0.15.0; a client
+> built from this repository has it and prints the same version.
 
 One session follows one brief on one device. Tapdance starts no session. For several personas or
 tester types at the same time, your agent starts one session for each, and each session does its
 whole brief by itself: its own lease, its own scenario file, its own run folder, its own release.
+A session is on one device, so on one platform. For an app with an Android and an iOS build,
+"each persona" is therefore one session for each persona on each platform: thirteen for the seven
+built-in personas, since `on-the-move` is for Android only.
 
 **Each session needs a session id of its own.** Tapdance ties a lease to the session id, and reads
 that id from the environment: `TAPDANCE_SESSION_ID` first, then your agent's own session variable,
@@ -379,7 +396,12 @@ that one device. The sessions then change each other's screens.
 `persona-<name>.scenario.yaml` and the run folder `runs/persona-<name>`; a tester type's brief names
 `tester-<name>.scenario.yaml` and `runs/tester-<name>`. Two sessions on different personas or types
 therefore write different files. Two sessions that follow the same persona or type in one project
-folder would write the same files.
+folder would write the same files. One persona on Android and on iOS in one project is that case,
+and a brief has no option for another name. Tell each of the two sessions a scenario file and a
+run folder of its own to use in place of the brief's, with the platform as a suffix:
+`persona-<name>-android.scenario.yaml` and `runs/persona-<name>-android` for the one,
+`persona-<name>-ios.scenario.yaml` and `runs/persona-<name>-ios` for the other. The session then
+names that folder in `tapdance run --out` and in every `tapdance finding add --run`.
 
 **One result for all of them.** When the sessions are done, one command reads their run folders and
 writes `summary.html`, `summary.json` and `summary-message.txt`
@@ -397,7 +419,12 @@ folder is named, and the verdict is then not a pass.
 depends on the machine: an 8 GB machine runs one, 16 GB or more runs several
 ([quick start](quick-start.md)). A lease that finds no free device waits in the queue for one:
 `tapdance device lease --wait <seconds>` says how long (330 seconds by default). After that the
-lease is refused with `NO_CAPACITY` or `TIMEOUT`, and the session can ask again. A machine behind
+lease is refused with `NO_CAPACITY` or `TIMEOUT`, and the session can ask again. More sessions
+than the machine runs devices therefore wait their turn behind the devices: tell each session to
+ask again until it holds one, or start only as many sessions as there are devices and the next
+one when a session is done. Thirteen sessions of the built-in personas, three at a time on the
+one-screen demo apps, took about 55 minutes in all
+([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)). A machine behind
 the [worker guard](security/device-only-mode.md) serves one session at a time until its owner
 raises [`limits.maxSessions`](security/device-only-mode.md#several-sessions-at-once). The budgets add up the same whether the sessions run at once or one
 after another. On iOS the persona `on-the-move` and the tester type `offline` get no brief: they
@@ -427,7 +454,8 @@ machine.
 - It does not run types at the same time, and it does not run one persona on several devices.
   Several personas at the same time on one machine are several sessions of your agent
   ([several at once on one machine](#several-at-once-on-one-machine)): Tapdance has no command
-  that starts them, and no such run was recorded. The run
+  that starts them, and one such run was recorded
+  ([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)). The run
   folders of sessions that are done are read into one result by
   [`tapdance proof summary`](cli-reference.md#proof-summary), and on GitHub the saved sessions can
   be replayed at the same time, as the legs of a job matrix

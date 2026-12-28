@@ -59,8 +59,12 @@ The first two ran on an iPhone 16 simulator on 2026-12-14
 `breaks/` also holds thirteen patches planted for the [tester types](../../docs/tester-types.md). Each
 puts into the app one thing that a type's list of what counts as a finding names. With each of them
 the app builds and the unit test passes (no patch touches the sign-in rule), and, read step by step, the
-scenario's own steps still pass. **None of the thirteen has been run on a simulator, and no agent has
-followed a brief against any of them: which type finds which is not known.** A row for `security` is
+scenario's own steps still pass. **The app with the set ran on an iPhone 16 simulator on
+2026-12-28, where agents followed the briefs of six personas against it, and so eight of the eleven
+built-in types as the parts of a persona (not `interrupted`, `offline` or `the-change`). Their
+reports were not sorted against this table, no type's own brief was followed, and `enter-signs-in`
+was not run: which type finds which is not known**
+([evidence](../../docs/testing/evidence/2026-12-28-tester-types-and-personas-measured.md)). A row for `security` is
 for a tester type of that name; `tapdance tester list` shows whether your build has it.
 
 | Patch | What it does | Tester type whose list covers it | In the set, or alone |
@@ -92,8 +96,9 @@ twice once the network is back, a screen opened from outside the app with nobody
 neighbouring screen with old data.
 
 `breaks/planted-set.txt` names the patches that apply together, one a line, in the order to apply
-them: none of them ends the session or keeps a sign-in from succeeding. The app with all of them was
-built once, and not installed. To make that app in a copy of this folder outside the repository:
+them: none of them ends the session or keeps a sign-in from succeeding. The app with all of them
+ran on an iPhone 16 simulator in those sessions. To make that app in a copy of this folder outside
+the repository:
 
 ```bash
 cp -R examples/ios-demo /tmp/ios-demo-planted && cd /tmp/ios-demo-planted
