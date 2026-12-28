@@ -922,8 +922,47 @@ describe("device file paths", () => {
     expect(folder.code).not.toBe("ENOENT");
     expect(folder.message).toBe(`pull file failed: Library/Preferences could not be read from com.example's container (${folder.code})`);
     expect(folder.message).not.toContain(dir);
+    // Node's own path and dest of the copy are host paths: they are gone from the error too.
+    expect(folder).not.toHaveProperty("path");
+    expect(folder).not.toHaveProperty("dest");
     // A file that is there is still pulled.
     expect(await runDeviceOperation(ctx, handle, { kind: "pull-file", appId: "com.example", relativePath: "Library/Preferences/there.plist", outPath: out } as never)).toMatchObject({ ok: true, path: out });
+  });
+
+  // MOCKED simctl answering with folders this test made as the Files app's storage and the app's data container.
+  it("a failed iOS push, or pull from the Files app, names the file and the place, not a path of the host", async () => {
+    const { runDeviceOperation } = await import("./device-operations.js");
+    const host = await mkdtemp(join(tmpdir(), "td-simulator-"));
+    // A folder where the pushed file would go, and a file where the app's Documents folder would be.
+    await mkdir(join(host, "group", "File Provider Storage", "taken.txt"), { recursive: true });
+    await mkdir(join(host, "container"));
+    await writeFile(join(host, "container", "Documents"), "x");
+    const handle = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "ios", deviceId: "U" } as never;
+    const exec = async (c: { args: string[] }) => ({ exitCode: 0, stdout: c.args.includes("groups") ? `group.com.apple.FileProvider.LocalStorage\t${join(host, "group")}\n` : `${join(host, "container")}\n`, stderr: "" });
+    const ctx = { client: {} as never, scope: {}, exec: exec as never, local: true };
+    const mine = await mkdtemp(join(tmpdir(), "td-mine-"));
+    await writeFile(join(mine, "note.txt"), "x");
+    const failure = async (op: Record<string, unknown>) => (await runDeviceOperation(ctx, handle, op as never).catch((e: unknown) => e)) as NodeJS.ErrnoException;
+
+    const toFiles = await failure({ kind: "push-file", localPath: join(mine, "note.txt"), destination: "files", name: "taken.txt" });
+    expect(toFiles.code).toMatch(/^E[A-Z]+$/);
+    expect(toFiles.message).toBe(`push file failed: taken.txt could not be written to Files › On My iPhone (${toFiles.code})`);
+    const toApp = await failure({ kind: "push-file", localPath: join(mine, "note.txt"), destination: "documents", appId: "com.example" });
+    expect(toApp.code).toMatch(/^E[A-Z]+$/);
+    expect(toApp.message).toBe(`push file failed: note.txt could not be written to com.example's container (${toApp.code})`);
+    const missing = await failure({ kind: "pull-file", filesName: "missing.txt", outPath: join(mine, "out.txt") });
+    expect(missing).toMatchObject({ code: "USAGE", message: "pull file failed: missing.txt does not exist in Files › On My iPhone" });
+    const folder = await failure({ kind: "pull-file", filesName: "taken.txt", outPath: join(mine, "out.txt") });
+    expect(folder).not.toBeInstanceOf(TapdanceError);
+    expect(folder.code).not.toBe("ENOENT");
+    expect(folder.message).toBe(`pull file failed: taken.txt could not be read from Files › On My iPhone (${folder.code})`);
+    for (const e of [toFiles, toApp, missing, folder]) expect(`${e.message} ${(e as { hint?: string }).hint ?? ""}`).not.toContain(host);
+    // Node's own path and dest of the failed call are host paths: no property of the error holds one.
+    for (const e of [toFiles, toApp, folder]) {
+      expect(e).not.toHaveProperty("path");
+      expect(e).not.toHaveProperty("dest");
+      expect(JSON.stringify({ ...e })).not.toContain(host);
+    }
   });
 });
 

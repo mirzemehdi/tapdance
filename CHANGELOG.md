@@ -58,6 +58,17 @@ file means the code exists, not that it has been tested on every platform.
   `interrupted` has its app switcher line for Android only and, for iOS, a line that presses Home,
   stays away and starts the app again without a relaunch. A brief with no platform prints both,
   each under its heading (unit-tested; no session has followed the iOS line).
+- On a local iOS simulator, a failed `tapdance device push` to the Files app or into an app's
+  container (MCP `push_file`) and a failed `tapdance device pull --files-name` (MCP `pull_file`)
+  no longer answer with the copy's own words, which name the simulator's folders on the host.
+  The answer names the file and the place ("Files › On My iPhone" or the app's container) and
+  keeps the error's code, and a file that is not in the Files app is a usage error
+  ("… does not exist in Files › On My iPhone"), as a pull from an app's container already was.
+  The error an SDK caller gets no longer has Node's `path` and `dest`, which held the same
+  paths; that holds for a pull from an app's container too. On a worker guard, a photo the
+  simulator refuses is named by its file name where simctl's words name the guard's staging
+  folder, as a path, as a file URL or alone. Unit-tested with a mocked simctl only: simctl's
+  real words for a refused photo were not seen.
 
 ## [0.16.0] - 2026-12-28
 

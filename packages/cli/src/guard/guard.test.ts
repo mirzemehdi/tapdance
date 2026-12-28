@@ -65,6 +65,8 @@ interface FakeOptions {
   crashDir?: string;
   /** What adb/simctl `install` prints on stderr when the fake device refuses it (exit 1). */
   installFails?: string;
+  /** What simctl `addmedia` prints on stderr, from the path it was given, when the fake device refuses the file (exit 1). */
+  addmediaFails?: (path: string) => string;
 }
 
 /**
@@ -132,6 +134,10 @@ async function fakeSimlock(options: FakeOptions = {}): Promise<Upstream> {
       const args = (JSON.parse(body || "{}") as { args?: string[] }).args ?? [];
       if (args[0] === "install" && options.installFails !== undefined) {
         res.writeHead(200, { "content-type": "text/event-stream" }).end(`event: output\ndata: ${JSON.stringify({ stream: "stderr", chunk: options.installFails })}\n\nevent: exit\ndata: {"exitCode":1}\n\n`);
+        return;
+      }
+      if (args[0] === "addmedia" && options.addmediaFails !== undefined) {
+        res.writeHead(200, { "content-type": "text/event-stream" }).end(`event: output\ndata: ${JSON.stringify({ stream: "stderr", chunk: options.addmediaFails(args.at(-1)!) })}\n\nevent: exit\ndata: {"exitCode":1}\n\n`);
         return;
       }
       const printed =
@@ -1458,6 +1464,26 @@ describe("worker guard: hardening", () => {
     const off = await setup({ allow: { ...GuardPolicySchema.parse({}).allow, files: false } }, { container: root });
     await off.allocate(off.alice.secret, A);
     expect((await off.call(off.alice.secret, "GET", `/v1/leases/${A}/files?app=com.example&path=Documents%2Fexport.json`)).status).toBe(403);
+  });
+
+  // MOCKED simctl: the fake refuses the file and names the path it was given, that path's folder, or the path as a file URL.
+  it("a photo the simulator refuses is named by its file name, not by where the guard staged it", async () => {
+    const { dirname } = await import("node:path");
+    const { pathToFileURL } = await import("node:url");
+    const refused = async (says: (path: string) => string, name = "cat.png") => {
+      const t = await setup({}, { addmediaFails: says });
+      await t.allocate(t.alice.secret, A);
+      const r = await t.call(t.alice.secret, "POST", `/v1/leases/${A}/files?destination=photos&name=${encodeURIComponent(name)}`, "PNG", { "content-type": "application/octet-stream" });
+      expect(r.status).toBe(400);
+      const message = ((await r.json()) as { error: { message: string } }).error.message;
+      expect(message).not.toContain(t.home);
+      expect(message).not.toContain("staging");
+      expect(message).not.toMatch(/\/[^/ ]+\//);
+      return message;
+    };
+    expect(await refused((path) => `Could not import ${path}`)).toBe("simctl addmedia failed: Could not import cat.png");
+    expect(await refused((path) => `Nothing to import in ${dirname(path)}`)).toBe("simctl addmedia failed: Nothing to import in the folder of cat.png");
+    expect(await refused((path) => `Could not import ${pathToFileURL(path).href}`, "my cat.png")).toBe("simctl addmedia failed: Could not import file://my%20cat.png");
   });
 
   it("17. uploads keep agent-device's artifact and resume headers (#23)", async () => {

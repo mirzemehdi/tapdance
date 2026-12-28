@@ -424,16 +424,18 @@ async function pushFile(ctx: DeviceOperationContext, handle: LeaseHandle, op: Ex
   if (op.destination === "files") {
     if (!PLAIN_NAME.test(name)) throw new TapdanceError("USAGE", "name must be a plain file name");
     const root = await filesStorage(ctx);
-    await mkdir(root, { recursive: true });
-    await copyFile(local, join(root, name));
+    await mkdir(root, { recursive: true })
+      .then(() => copyFile(local, join(root, name)))
+      .catch((error: unknown) => withoutHostPath(error, `push file failed: ${name} could not be written to Files › On My iPhone`));
     return { ok: true, message: `Put ${name} in Files › On My iPhone`, devicePath: `On My iPhone/${name}` };
   }
   if (op.destination === "downloads") throw notSupported("iOS has no shared Downloads folder", "Use files (the Files app's On My iPhone, seen by document pickers), pictures, or documents with app_id.");
   const container = await appContainer(ctx, needApp(op.appId, "Files on iOS"));
   const target = join(container, op.destination === "app_sandbox" && name.includes("/") ? name : join("Documents", name));
   if (!resolve(target).startsWith(container)) throw new TapdanceError("USAGE", "The path must stay inside the app's container");
-  await mkdir(dirname(target), { recursive: true });
-  await copyFile(local, target);
+  await mkdir(dirname(target), { recursive: true })
+    .then(() => copyFile(local, target))
+    .catch((error: unknown) => withoutHostPath(error, `push file failed: ${name} could not be written to ${op.appId}'s container`));
   return { ok: true, message: `Copied ${name} into ${op.appId}'s container`, devicePath: target.slice(container.length + 1) };
 }
 
@@ -461,21 +463,29 @@ async function pullFile(ctx: DeviceOperationContext, handle: LeaseHandle, op: Ex
   if (op.filesName) {
     if (!PLAIN_NAME.test(op.filesName)) throw new TapdanceError("USAGE", "files_name must be a plain file name");
     await mkdir(dirname(op.outPath), { recursive: true });
-    await copyFile(join(await filesStorage(ctx), op.filesName), op.outPath);
+    await copyFile(join(await filesStorage(ctx), op.filesName), op.outPath).catch((error: unknown) =>
+      withoutHostPath(error, `pull file failed: ${op.filesName} could not be read from Files › On My iPhone`, `pull file failed: ${op.filesName} does not exist in Files › On My iPhone`),
+    );
     return { ok: true, message: `Pulled ${op.filesName} from Files › On My iPhone`, path: op.outPath };
   }
   const container = await appContainer(ctx, needApp(op.appId, "pull_file on iOS"));
   const source = resolve(container, op.relativePath ?? "");
   if (!source.startsWith(`${container}/`)) throw new TapdanceError("USAGE", "relative_path must stay inside the app's container (for example Documents/export.json)");
   await mkdir(dirname(op.outPath), { recursive: true });
-  await copyFile(source, op.outPath).catch((error: unknown) => {
-    // The copy's own words name the container's path on the host.
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") throw new TapdanceError("USAGE", `pull file failed: ${op.relativePath} does not exist in ${op.appId}'s container`);
-    // Any other failure stays what it was, with its code; only its words change.
-    throw Object.assign(error as Error, { message: `pull file failed: ${op.relativePath} could not be read from ${op.appId}'s container (${code ?? "no code"})` });
-  });
+  await copyFile(source, op.outPath).catch((error: unknown) =>
+    withoutHostPath(error, `pull file failed: ${op.relativePath} could not be read from ${op.appId}'s container`, `pull file failed: ${op.relativePath} does not exist in ${op.appId}'s container`),
+  );
   return { ok: true, message: `Pulled ${basename(source)}`, path: op.outPath };
+}
+
+/** A failed copy's own words name a path on the host: `failed` (and `missing` for a file that is not there) say the file and the place instead. */
+function withoutHostPath(error: unknown, failed: string, missing?: string): never {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (missing !== undefined && code === "ENOENT") throw new TapdanceError("USAGE", missing);
+  // Any other failure stays what it was, with its code; its words change, and Node's own path and dest, which are host paths, go.
+  delete (error as NodeJS.ErrnoException).path;
+  delete (error as { dest?: string }).dest;
+  throw Object.assign(error as Error, { message: `${failed} (${code ?? "no code"})` });
 }
 
 const PLAIN_NAME = /^(?!\.)[A-Za-z0-9 _.()+-]{1,128}$/;
