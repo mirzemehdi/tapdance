@@ -35,6 +35,11 @@ export const plain = (text: string): string => text.replace(CONTROL, "?");
 
 export const line = (max: number) => z.string().min(1).max(max).regex(/^[^\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C\uFEFF\u{E0000}-\u{E007F}]*$/u, "one line, with no line break, no control character and no character that reorders or hides text");
 export const lines = z.array(line(300)).min(1).max(12);
+/** Lines for one platform only: more mission lines, more finding lines, or both. */
+const platformLines = z
+  .object({ mission: lines.optional(), finding: lines.optional() })
+  .strict()
+  .refine((b) => b.mission !== undefined || b.finding !== undefined, "Give mission, finding or both");
 const count = (most: number) => z.number("a positive whole number").int("a positive whole number").min(1, "a positive whole number").max(most);
 
 /** A row of the matrix table, read by key: what a variant sets is whatever keys the row has. */
@@ -69,6 +74,10 @@ export const TesterTypeSchema = z
     mission: lines,
     /** What counts as a finding, a few plain lines. */
     finding: lines,
+    /** More mission and finding lines for Android only: a brief for iOS leaves them out. */
+    android: platformLines.optional(),
+    /** The same for iOS only. */
+    ios: platformLines.optional(),
     /** How long the agent goes on. Text for the agent: Tapdance counts neither. */
     budget: z
       .object({ steps: count(10_000).optional(), minutes: count(600).optional() })
@@ -83,6 +92,10 @@ export const TesterTypeSchema = z
     // A variant that sets the animations runs on Android only: a type written for iOS alone could never be shown.
     if (problem === undefined && t.platforms && !t.platforms.includes("android") && ROWS.find((v) => v.name === t.variant)?.["animations"] !== undefined) {
       ctx.addIssue({ code: "custom", path: ["platforms"], message: `The variant "${t.variant}" needs an Android emulator (the iOS simulator has no switch for animations), and this type is written for ios only` });
+    }
+    // Neither could lines for a platform the type is not written for.
+    for (const os of ["android", "ios"] as const) {
+      if (t[os] !== undefined && t.platforms && !t.platforms.includes(os)) ctx.addIssue({ code: "custom", path: [os], message: `This type is written for ${t.platforms.join(" and ")} only, so its lines for ${os} could never be shown` });
     }
   });
 
@@ -208,9 +221,9 @@ export async function withProjectFiles<T extends { name: string }>(builtIn: T[],
   return [...listed.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** A listed type without its mission and finding lines: what a list shows. */
-export function testerTypeSummary(type: ListedTesterType): Omit<ListedTesterType, "mission" | "finding"> {
-  const { mission: _mission, finding: _finding, ...summary } = type;
+/** A listed type without its mission and finding lines, a platform's own among them: what a list shows. */
+export function testerTypeSummary(type: ListedTesterType): Omit<ListedTesterType, "mission" | "finding" | "android" | "ios"> {
+  const { mission: _mission, finding: _finding, android: _android, ios: _ios, ...summary } = type;
   return summary;
 }
 
@@ -310,6 +323,16 @@ export function variantLines(row: VariantRow, app: string, platform: Platform | 
     back.push(`  ${setting("orientation", READ)}  (when the read failed: ${EXTRA.orientation})`);
   }
   return { before, back };
+}
+
+/**
+ * A type's mission or finding lines as a brief has them: its own, then the lines of the brief's
+ * platform. With no platform the lines of each platform follow under a heading of their own.
+ */
+export function typeLines(type: TesterType, list: "mission" | "finding", platform: Platform | undefined): string[] {
+  const of = (os: Platform): string[] => (type[os]?.[list] ?? []).map((l) => `- ${l}`);
+  const heading = (os: Platform): string[] => (of(os).length ? [`On ${os === "ios" ? "iOS" : "Android"} only:`, ...of(os)] : []);
+  return [...type[list].map((l) => `- ${l}`), ...(platform ? of(platform) : [...heading("android"), ...heading("ios")])];
 }
 
 /** A budget as a brief says it: the limits, and that the first one reached ends it. */
@@ -441,12 +464,12 @@ export function testerBrief(type: TesterType & Partial<Pick<ListedTesterType, "s
     say.intro,
     "",
     "1. The mission: what to try",
-    ...type.mission.map((l) => `- ${l}`),
+    ...typeLines(type, "mission", platform),
     say.notTried,
     say.input,
     "",
     "2. What counts as a finding",
-    ...type.finding.map((l) => `- ${l}`),
+    ...typeLines(type, "finding", platform),
     say.noFinding,
     "",
     "3. The device",

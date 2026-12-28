@@ -19,6 +19,7 @@ const BUILT_IN: Record<string, string[]> = {
   "new-with-a-screen-reader": ["first-run", "accessibility-by-tree"],
   "on-the-move": ["interrupted", "offline"],
   "reads-and-goes-back": ["reads-everything", "back-and-forth"],
+  "tries-to-get-in": ["says-no", "security"],
 };
 
 const yaml = (extra = "", types = "[first-run, in-a-hurry]", name = "buyer") => [`name: ${name}`, "title: Someone who buys one thing", `types: ${types}`, extra].join("\n");
@@ -471,5 +472,26 @@ describe("a persona's brief", () => {
         expect(brief, persona.name).not.toMatch(/<the app's id>|<android or ios>/);
       }
     }
+  });
+
+  it("a type's lines for one platform are in the persona's brief as in the type's own: that platform's only, or both under headings when no platform is given", async () => {
+    const { dir, typesDir } = await project();
+    const { persona, testerTypes } = await getPersona(dir, typesDir, "tries-to-get-in");
+    expect(persona).toMatchObject({ types: ["says-no", "security"], budget: { steps: 100, minutes: 40 }, source: "built-in" });
+    expect(persona.platforms).toBeUndefined();
+    const security = testerTypes[1]!;
+    const lines = (block: TesterType["android"]) => [...(block?.mission ?? []), ...(block?.finding ?? [])];
+    for (const platform of ["android", "ios"] as const) {
+      const brief = personaBrief(persona, testerTypes, { appId: "dev.tapdance.demo", platform });
+      for (const line of lines(security[platform])) expect(brief, platform).toContain(`- ${line}`);
+      // A line both platforms have in the same words is in each brief.
+      for (const line of lines(security[platform === "android" ? "ios" : "android"]).filter((l) => !lines(security[platform]).includes(l))) expect(brief, platform).not.toContain(line);
+      expect(brief, platform).not.toMatch(/^On (Android|iOS) only:$/m);
+    }
+    const both = personaBrief(persona, testerTypes).split("\n");
+    for (const line of [...lines(security.android), ...lines(security.ios)]) expect(both).toContain(`- ${line}`);
+    // Once in the mission and once in the findings, each after the type's own lines.
+    expect(both.filter((l) => /^On (Android|iOS) only:$/.test(l))).toEqual(["On Android only:", "On iOS only:", "On Android only:", "On iOS only:"]);
+    expect(both.indexOf("On Android only:")).toBe(both.indexOf(`- ${security.mission.at(-1)}`) + 1);
   });
 });

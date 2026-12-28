@@ -336,7 +336,7 @@ searches the last 3 minutes of the simulator log (10 for `get_crash_logs`). The 
 | Tool | Inputs | Returns |
 | --- | --- | --- |
 | `list_tester_types` | none | `{folder, testerTypes: [{name, title, variant?, platforms?, budget, source, path?, replacesBuiltIn?}]}`: the built-in tester types and the ones of this project's `tapdance-testers` folder (`folder`). `source` is `built-in` or `project`; a project type with a built-in type's name is listed in its place with `replacesBuiltIn: true`. |
-| `get_tester_brief` | `name` (from `list_tester_types`), `app_id?`, `platform?` | `{testerType, brief}`: the type with its `mission` and `finding` lines, and the brief as plain text. `app_id` and `platform` are written into the brief's calls. `USAGE` for a name that is no tester type; `NOT_SUPPORTED` for a platform the type is not written for or one its device variant cannot be set on. |
+| `get_tester_brief` | `name` (from `list_tester_types`), `app_id?`, `platform?` | `{testerType, brief}`: the type with its `mission` and `finding` lines (and `android` and `ios` when the type has lines for one platform only, as the built-in `security` does), and the brief as plain text. `app_id` and `platform` are written into the brief's calls; with a platform the brief has that platform's lines and none of the other's, with none it has both under a heading each. `USAGE` for a name that is no tester type; `NOT_SUPPORTED` for a platform the type is not written for or one its device variant cannot be set on. |
 
 A tester type is one kind of person using an app, and its brief is text the agent follows with the
 other tools: the mission, what counts as a finding, the device variant to set and to put back, the
@@ -345,7 +345,7 @@ are marked `readOnlyHint: true`; they need no device and are no step of
 [the session's scenario](#the-session-as-a-scenario). Tapdance runs no tester and calls no model,
 and it enforces nothing of a brief but what the device calls in it set: it counts no steps and no
 minutes. The same text comes from `tapdance tester show`. See [Tester types](tester-types.md).
-Unit-tested; the tools themselves have not run in an agent's session on a device (four briefs were followed from a shell, each before the last fixes those sessions led to: [evidence](testing/evidence/2026-12-27-tester-types.md)).
+Unit-tested; the tools themselves have not run in an agent's session on a device (four briefs were followed from a shell, each before the last fixes those sessions led to: [evidence](testing/evidence/2026-12-27-tester-types.md)). The brief of the built-in type `security` was followed once from a shell on an Android emulator, before the lines that session led to, and not over MCP; [the security type](tester-types.md#the-security-type) says what its mission covers and what it leaves out.
 
 ### Personas
 

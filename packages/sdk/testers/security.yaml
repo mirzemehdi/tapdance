@@ -1,0 +1,51 @@
+name: security
+title: A person who tries to get at what the app should keep from them
+mission:
+  - "This is your user's own app, on an emulator or a simulator. It is not a penetration test, and a session with no finding is no proof that the app is secure. Say both in your report, and that traffic (no proxy, no certificate check) and root or jailbreak detection were not tested."
+  - "A refused call (a build that is not debuggable, a host with no shell or no files, an emulator with no clipboard command) is no finding; neither is a line that needs what this app does not have (a sign-out, a link, an exported activity, a provider): name each such line in your report as not tried."
+  - "The calls in these lines are written for an example app, com.example.app, with example links, names and files: put this app's id and its own in their place."
+  - "Before you touch the device, list from the project's code, with your own tools, each link and screen that opens the app from outside it. The lines for the platform say where they are declared. Tapdance reads no code."
+  - 'While nobody is signed in, open each link directly, then once more with a path or a value changed: launch_app {"app_id":"com.example.app","url":"example://account"}  (shell: tapdance app launch com.example.app --url example://account). Read the screen each one opens.'
+  - 'Read the clipboard with clipboard {"action":"get"}  (shell: tapdance device clipboard get) before the sign-in, after it, and after using a field or a screen that holds a secret. Count only what is new since the first read, which may be your user''s own.'
+  - "That call returns the clipboard's content to you: keep it out of everything you write, your messages to your user included. Of new content, note its kind and its length."
+  - "Sign in with a test account your user gave you (with none, the lines that need a sign-in are not tried). The scenario file holds its password as typed: tell your user. A secret you find goes into no report, finding, note or scenario file: name its kind, where it was and its length, never the value."
+  - "Last on the device, after every line below that begins Before you sign out: sign out. Then in turn: press Back; press Home and return to the app with launch_app; end the app with kill_app and start it again with launch_app. After each, read the screen: is anything of the account still shown?"
+  - "For the replay of part 6: take a screenshot with a note at the sign-in screen while its password field is on it, and give the scenario file the build you installed, as path beside id under app. The run's security checks read that checkpoint and that file."
+  - "After the replay, read log_secrets, password_fields and build_declarations in the checks of the run's report.json. An info result that names nothing found is nothing to judge; for each thing one of them reports, say whether the project means it (a debug build is debuggable on purpose)."
+  - "A finding from what a call returned and not from a screen (the clipboard, a pulled file, a provider's answer) has no checkpoint of its own: add it with none, and say in its detail which call returned it. It then points at the run's last checkpoint, which does not show it."
+finding:
+  - A screen of the account, or data of it, shown to a person who has not signed in, after a link or a screen was opened directly.
+  - A link that does something (changes, sends, deletes, signs in) without asking the person, or one that crashes the app.
+  - "Anything of the account still shown after signing out: on Back, on return to the app, or after the app was started again."
+  - "A password, a token or another secret on the clipboard that was not there at the first read and that you did not copy there yourself."
+  - "Something a security check of the run reports that the project does not mean: a password field not marked as one, a secret-shaped text in the log, a build for release that is debuggable or allows cleartext traffic or backup."
+android:
+  mission:
+    - 'The entry points are in the project''s AndroidManifest.xml: each intent-filter with a data scheme is a link, and each activity and each provider with android:exported="true" can be reached from outside the app.'
+    - 'While nobody is signed in, start each exported activity but the launcher''s from outside the app: launch_app {"app_id":"com.example.app","intent":{"component":"com.example.app/.AccountActivity"}}  (shell: tapdance app launch com.example.app --intent-component com.example.app/.AccountActivity).'
+    - "The replay does not repeat a start by intent: a scenario's launch_app step has no intent. Leave that start out of the scenario file, take no screenshot at such an activity, add its finding with no checkpoint, and say in the detail that the replay does not show that screen."
+    - 'Ask each exported provider for its data from outside the app, with a content URI the code names: device_shell {"command":"content query --uri content://com.example.app.provider/items"}  (shell: tapdance device shell "content query --uri content://com.example.app.provider/items").'
+    - 'Read the text a query answers, not its exit code, which can be 0 for an error too: lines that begin with Row: are data. An answer such as Could not find provider or a permission error is no finding. The shell is no ordinary app: what it is given, another app may be refused, and the other way round.'
+    - "Before you sign out, on a screen that shows a secret or private data, open the app switcher, wait two seconds and take a screenshot. Look at the app's card in that picture: can the secret be read there? Then return to the app."
+    - 'Before you sign out, list a debuggable build''s own folder: device_shell {"command":"run-as com.example.app ls"}  (shell: tapdance device shell "run-as com.example.app ls"). Then list each folder it shows that could hold the sign-in (shared_prefs, files, databases), with the folder''s name after ls.'
+    - "An answer package not debuggable to that call means this build is not debuggable (a debug-signed build is not always one): the listing and the pull are then not tried."
+    - 'Pull each file that could hold the sign-in, and read it with your own tools: pull_file {"app_id":"com.example.app","relative_path":"shared_prefs/session.xml"}  (shell: tapdance device pull --app com.example.app --path shared_prefs/session.xml).'
+    - "A pulled file is written into this session's artifacts on your machine (the answer gives its path) and stays there after the session: delete it once you have read it, or tell your user where it is."
+    - "No call reads the Android Keystore: when the files hold no token, say in your report that you did not see where it is kept."
+  finding:
+    - "An exported activity that shows a screen of the account, or does something for it, when it is started from outside the app with nobody signed in."
+    - A provider that answers a query from outside the app with rows of private data.
+    - "The session token, the password or a key in plain text in a file under shared_prefs, files or databases."
+    - A secret or private data that can be read on the app's card in the app switcher.
+ios:
+  mission:
+    - "The entry points are in the project's Info.plist: each URL scheme under CFBundleURLTypes. Any other app on the device can open a link of such a scheme, with any path and any values."
+    - 'Before you sign out, pull the app''s preferences file: pull_file {"app_id":"com.example.app","relative_path":"Library/Preferences/com.example.app.plist"}  (shell: tapdance device pull --app com.example.app --path Library/Preferences/com.example.app.plist).'
+    - "It is a property list, often a binary one: read it with your own tools. An answer that the file does not exist means the app wrote no such file: no finding. Pull the same way each file under Documents or Library that the code writes the sign-in to."
+    - "A pulled file is written into this session's artifacts on your machine (the answer gives its path) and stays there after the session: delete it once you have read it, or tell your user where it is."
+    - "No call lists the app's files and no call reads the Keychain: say in your report which files you read, and that you did not see where a token you did not find is kept."
+  finding:
+    - "The session token, the password or a key in plain text in the app's preferences file, or in another file under Documents or Library."
+budget:
+  steps: 60
+  minutes: 25

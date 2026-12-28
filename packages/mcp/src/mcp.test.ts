@@ -443,6 +443,12 @@ describe("MCP agent flow", () => {
     const type = await getTesterType(dir, "reads-everything");
     expect(got).toEqual({ testerType: type, brief: testerBrief(type, { appId: "dev.tapdance.demo", platform: "android" }) });
     expect(got.brief).toContain('launch_app {"app_id":"dev.tapdance.demo","relaunch":true}');
+    // An answer goes through the redaction of secrets: no word of a brief is taken for one.
+    for (const [tool, name] of [["get_tester_brief", "security"], ["get_persona_brief", "tries-to-get-in"]] as const) {
+      const brief = ((await call(tool, { name })).json as { brief: string }).brief;
+      expect(brief, tool).not.toContain("[REDACTED]");
+      expect(brief, tool).toContain('clipboard {"action":"get"}  (shell: tapdance device clipboard get)');
+    }
     // A type of the project replaces the built-in one, and both tools say so.
     mkdirSync(dir);
     writeFileSync(join(dir, "first-run.yaml"), "name: first-run\ntitle: Our own first run\nmission: [Sign up.]\nfinding: [No home screen.]\nbudget: { minutes: 5 }\n");

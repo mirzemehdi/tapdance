@@ -900,6 +900,31 @@ describe("device file paths", () => {
     // Another failure keeps the device's own words.
     expect(await error("base64: files/x: Permission denied\n", { kind: "pull-file", appId: "com.example", relativePath: "files/x", outPath: join(dir, "out") })).toMatchObject({ code: "DEVICE_ERROR", message: "pull file failed: base64: files/x: Permission denied" });
   });
+
+  // MOCKED simctl answering with a folder this test made as the app's data container.
+  it("a file that is not in an iOS app's container is a plain usage error that names the path asked for, not the host's", async () => {
+    const { runDeviceOperation } = await import("./device-operations.js");
+    const dir = await mkdtemp(join(tmpdir(), "td-container-"));
+    await mkdir(join(dir, "Library", "Preferences"), { recursive: true });
+    await writeFile(join(dir, "Library", "Preferences", "there.plist"), "x");
+    const handle = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "ios", deviceId: "U" } as never;
+    const ctx = { client: {} as never, scope: {}, exec: (async () => ({ exitCode: 0, stdout: `${dir}\n`, stderr: "" })) as never, local: true };
+    const out = join(await mkdtemp(join(tmpdir(), "td-pulled-")), "out.plist");
+    const missing = (await runDeviceOperation(ctx, handle, { kind: "pull-file", appId: "com.example", relativePath: "Library/Preferences/com.example.plist", outPath: out } as never).catch((e: unknown) => e)) as TapdanceError;
+    expect(missing).toMatchObject({ code: "USAGE", message: "pull file failed: Library/Preferences/com.example.plist does not exist in com.example's container" });
+    expect(`${missing.message} ${missing.hint ?? ""}`).not.toMatch(/ENOENT|copyfile/);
+    expect(`${missing.message} ${missing.hint ?? ""}`).not.toContain(dir);
+    // Another failure (here: the path names a folder) keeps its code and stays the kind of error it was, and its message names the path asked for, not the host's.
+    const folder = (await runDeviceOperation(ctx, handle, { kind: "pull-file", appId: "com.example", relativePath: "Library/Preferences", outPath: out } as never).catch((e: unknown) => e)) as NodeJS.ErrnoException;
+    expect(folder).toBeInstanceOf(Error);
+    expect(folder).not.toBeInstanceOf(TapdanceError);
+    expect(folder.code).toMatch(/^E[A-Z]+$/);
+    expect(folder.code).not.toBe("ENOENT");
+    expect(folder.message).toBe(`pull file failed: Library/Preferences could not be read from com.example's container (${folder.code})`);
+    expect(folder.message).not.toContain(dir);
+    // A file that is there is still pulled.
+    expect(await runDeviceOperation(ctx, handle, { kind: "pull-file", appId: "com.example", relativePath: "Library/Preferences/there.plist", outPath: out } as never)).toMatchObject({ ok: true, path: out });
+  });
 });
 
 describe("iOS gaps (#48-#50)", () => {

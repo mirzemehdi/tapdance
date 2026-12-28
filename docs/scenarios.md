@@ -355,7 +355,10 @@ has already captured. They read nothing more from the device. Each one is `info`
 never part of the verdict, so a run that passed before these checks existed still passes, and no
 option makes them fail a run. **A run with no finding is not proof of a secure app:** these checks
 read a few things a run happens to hold, and a check that looked and found nothing says so in its
-summary.
+summary. What these checks cannot read, an agent can try: the built-in tester type `security` is a
+mission for it ([the security type](tester-types.md#the-security-type); its brief was followed
+once on an Android emulator, before the lines that session led to), and it has the agent read
+these three results and say whether each is meant.
 
 Run on an Android emulator and an iOS simulator, in the build before the last changes to these
 checks ([evidence](testing/evidence/2026-12-27-security-checks.md)): the three checks reported

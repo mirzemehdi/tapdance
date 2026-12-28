@@ -10,6 +10,32 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Added
+
+- A built-in tester type `security` (Y-31): a mission your agent follows on your own app, on an
+  emulator or a simulator. With nobody signed in it opens each link that opens the app from
+  outside it; it reads the clipboard before the sign-in, after it and after a secret was used;
+  it signs out and then presses Back, presses Home and returns to the app, and ends the app and
+  starts it again; and it reads what the three security checks of the replay reported. On Android
+  it also starts each exported activity from outside the app, asks each exported provider for its
+  data, reads the files a debuggable build keeps and looks at the app's card in the app switcher
+  while a screen shows a secret; on iOS it opens the URL schemes the project declares and reads the app's
+  preferences file. It is not a penetration test, it does not test traffic (no proxy, no
+  certificate check) or root and jailbreak detection, and a session with no finding is no proof
+  that the app is secure. [Tester types](docs/tester-types.md#the-security-type) has the table of
+  its lines with their OWASP MASVS groups, and what it leaves out because no call does it.
+  Unit-tested. Some of the calls it names were made one by one on an Android emulator and an iOS
+  simulator, and one agent followed its brief once on an Android emulator, each before the lines
+  it led to; no brief of it was followed on iOS
+  ([evidence](docs/testing/evidence/2026-12-28-security-type.md)).
+- A built-in persona `tries-to-get-in`, made of `says-no` and `security`.
+- A tester type's file can hold lines for one platform only: a block `android` or `ios` with
+  `mission` lines, `finding` lines or both. `tapdance tester show` and `tapdance persona show`
+  (MCP `get_tester_brief`, `get_persona_brief`) print the type's own lines and those of the
+  platform asked for, and with no platform both, each under a heading. A project's own type can
+  use the blocks; a block for a platform that the type's `platforms` leaves out is refused when
+  the file is read. The other ten built-in types print what they printed.
+
 ### Changed
 
 - A tester type's brief and a persona's brief say five things a session that followed one had to
@@ -42,6 +68,10 @@ file means the code exists, not that it has been tested on every platform.
   Unit-tested with a mocked client, and the answers for `up`, `down` and `left` were seen on an
   Android emulator, on a screen with nothing to scroll
   ([evidence](docs/testing/evidence/2026-12-28-brief-lines.md)).
+- `tapdance device pull --app <id> --path <file>` (MCP `pull_file`) of a file that is not in an
+  iOS app's container answered `INTERNAL` with the container's path on the host. It now answers a
+  usage error that names the path asked for, and another failure of that copy (a path that names
+  a folder) keeps its code and names that path and the app, not the host's path.
 
 ## [0.15.0] - 2026-12-28
 

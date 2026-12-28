@@ -418,6 +418,12 @@ An agent that uses the CLI gets the same brief from
 agent does the testing on its own key, which Tapdance never sees or stores, and Tapdance enforces
 nothing of the brief but the device settings its calls set.
 
+The built-in type `security` has the agent try to get at what the app should keep from a person
+who has not signed in (unit-tested; its brief was followed once on an Android emulator, before the lines that session led to, and not on iOS). It is for your
+own app on an emulator or a simulator, it is not a penetration test, and a session with no finding
+is no proof that the app is secure: [the security type](tester-types.md#the-security-type) says
+what it covers and what it leaves out.
+
 Testing as a [persona](personas.md), which is several tester types one after another in one session
 (unit-tested, and one brief was followed once from a shell on an Android emulator:
 [evidence](testing/evidence/2026-12-27-personas.md); the two MCP tools answered a script with the

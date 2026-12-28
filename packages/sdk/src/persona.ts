@@ -16,6 +16,7 @@ import {
   plain,
   sourceOf,
   testerBrief,
+  typeLines,
   variantLines,
   withProjectFiles,
   type Listed,
@@ -274,14 +275,14 @@ export function personaBrief(persona: Persona & Partial<Listed>, types: Readonly
     // A type's title ends its header's line: text of a file starts no line of a brief but one with a dash.
     ...parts.flatMap((type, i) => {
       const source = sourceOf(type, "type");
-      return [`${head(i)}${source === undefined ? "" : ` (${source})`}. ${type.title}`, ...type.mission.map((l) => `- ${l}`)];
+      return [`${head(i)}${source === undefined ? "" : ` (${source})`}. ${type.title}`, ...typeLines(type, "mission", platform)];
     }),
     say.notTried,
     say.input,
     "",
     "2. What counts as a finding",
     "A finding belongs to the type you were doing when you saw it, and counts by that type's lines.",
-    ...parts.flatMap((type, i) => [head(i), ...type.finding.map((l) => `- ${l}`)]),
+    ...parts.flatMap((type, i) => [head(i), ...typeLines(type, "finding", platform)]),
     say.noFinding,
     "",
     "3. The device",

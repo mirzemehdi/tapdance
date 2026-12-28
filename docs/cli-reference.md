@@ -861,7 +861,10 @@ stdout is `{ folder, testerTypes: [{ name, title, variant?, platforms?, budget, 
 it back), the budget, how to record a finding and how to end. Each call is written as the MCP tool
 with its arguments and as the same `tapdance` command. `--app` writes the app's id (Android
 package or iOS bundle id) into those calls and `--platform` the platform; with a platform the
-brief shows that platform's way to set the variant. With `--json` stdout is
+brief shows that platform's way to set the variant. A type can have mission and finding lines for
+one platform only (the built-in `security` does): with a platform the brief prints that
+platform's lines after the type's own and none of the other's, and with none it prints both, each
+under a heading (`On Android only:`, `On iOS only:`). With `--json` stdout is
 `{ testerType, app?, platform?, brief }`, where `testerType` has every field of the file and
 `source`.
 
@@ -876,7 +879,7 @@ file and what is wrong in it), that is over 64 KB or cannot be read, or whose na
 characters than letters, digits, dots, dashes and underscores. A folder and a link in that folder
 are not read. Exit code 8 (`NOT_SUPPORTED`) for a platform the type is not
 written for (`offline` with `--platform ios`) and for a type on the variant `reduced-motion` with
-`--platform ios`. A file that names `reduced-motion` and only `ios` in `platforms` is refused with exit code 2 when it is read. A line break, another control character or a character that reorders or hides text in the path of the project's folder is printed as `?`; `--json` keeps the path as it is. Unit-tested; four briefs (`reads-everything`, `odd-input`, `offline` and a project's own type on the variant `high-contrast`) were followed from a shell on an Android emulator, each before the last fixes those sessions led to ([evidence](testing/evidence/2026-12-27-tester-types.md)); the brief as it is now, the MCP tools, iOS and the other built-in types have not run on a device.
+`--platform ios`. A file that names `reduced-motion` and only `ios` in `platforms` is refused with exit code 2 when it is read, and so is a file with a block of lines (`android`, `ios`) for a platform that its `platforms` leaves out. A line break, another control character or a character that reorders or hides text in the path of the project's folder is printed as `?`; `--json` keeps the path as it is. Unit-tested; four briefs (`reads-everything`, `odd-input`, `offline` and a project's own type on the variant `high-contrast`) were followed from a shell on an Android emulator, each before the last fixes those sessions led to ([evidence](testing/evidence/2026-12-27-tester-types.md)); the brief as it is now, the MCP tools, iOS and the other built-in types have not run on a device. The built-in type `security` ([what it covers and leaves out](tester-types.md#the-security-type)) and the lines for one platform are unit-tested; one agent followed the brief of `security` once on an Android emulator, before the lines that session led to, and none on iOS ([evidence](testing/evidence/2026-12-28-security-type.md)).
 
 ### `persona`
 
@@ -933,7 +936,8 @@ the folder are read by the rules of the `tapdance-testers` folder: regular files
 shell on an Android emulator, before the fixes that followed its review
 ([evidence](testing/evidence/2026-12-27-personas.md)). `tapdance-cli` 0.15.0 from npm printed the
 list and one brief on a GitHub-hosted runner, and no agent followed it
-([evidence](testing/evidence/2026-12-28-release-0.15.0.md#one-workflow-run-for-what-the-two-releases-added)).
+([evidence](testing/evidence/2026-12-28-release-0.15.0.md#one-workflow-run-for-what-the-two-releases-added)). The built-in persona `tries-to-get-in`,
+made of `says-no` and `security`, is unit-tested only.
 
 ### `proof comment`
 
