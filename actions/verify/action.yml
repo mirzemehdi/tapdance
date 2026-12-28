@@ -22,7 +22,7 @@ inputs:
     description: "In a job matrix: the name of this leg, of letters, digits and `-`. Each leg then has a Tapdance session of its own, and so a device of its own, and uploads an artifact of its own, `<artifact-name>-<leg>`, with its runs under a folder of the leg's name. The comment action reads the legs it is given by these names (its `legs` input)."
     default: ""
   baseline-run:
-    description: "Set to true in a call that runs the scenarios on the base commit, before the call that runs them on the pull request: its runs are kept as the baseline of that call, each scenario's of the scenario with the same place in the list, and a checkpoint that differs from them is undecided, not failed. It gives no verdict, uploads nothing and leaves a Tapdance Cloud machine running."
+    description: "Set to true in a call that runs the scenarios on the base commit, before the call that runs them on the pull request: its runs are kept as the baseline of that call, each scenario's of the scenario with the same place in the list, and a checkpoint that differs from them is undecided, not failed. It gives no verdict and uploads nothing. It leaves a Tapdance Cloud machine running, and on a GitHub-hosted runner a device of this machine's own worker leased for the call after it, without the apps its runs installed."
     default: "false"
   version:
     description: "The tapdance-cli version to install. Default: the version of the release this action comes from."
@@ -150,9 +150,41 @@ runs:
       env:
         STOP_MACHINE: ${{ inputs.stop-machine }}
         BASELINE_RUN: ${{ inputs.baseline-run }}
+        LEG: ${{ inputs.leg }}
       run: |
-        # After the runs on the base commit the machine stays: the next call leases the device again.
-        if [ "${TAPDANCE_PROVIDER:-}" = cloud ] && [ "$STOP_MACHINE" = true ] && [ "$BASELINE_RUN" != true ]; then
+        # After the runs on the base commit a device of this machine's own worker stays leased, and the
+        # next call's runs use it. Released, its place on a worker with room for one device can go to
+        # a copy of the image that the worker boots to save it, and the next call's lease waits behind
+        # it: in one run on GitHub that copy ended at its time limit, about 340 seconds after it
+        # started. The apps the runs installed are removed, so the next call installs its build as on
+        # a new device. Only on a runner GitHub hosts, which is thrown away with its job: on a machine
+        # that stays, a lease kept for a call that never comes would hold the device from other jobs.
+        # The patterns below are ASCII.
+        LC_ALL=C
+        kept=false
+        apps=()
+        if [ "$BASELINE_RUN" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
+          for report in "$RUNNER_TEMP/tapdance-proof/runs${LEG:+/$LEG}/base"/[0-9][0-9]/report.json; do
+            if [ ! -f "$report" ]; then continue; fi
+            # The app's id where the run installed an app before it started one (an app started first may
+            # have been there before), then on a last line whether the device is this machine's: a last
+            # line holds no more than that.
+            found="$(node -p 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); (r.steps?.find((s) => s.action === "install_app" || s.action === "launch_app")?.action === "install_app" ? r.app?.id ?? "" : "") + "\n" + (r.device?.location === "local")' "$report" 2> /dev/null)" || true
+            if [ "${found##*$'\n'}" != true ]; then continue; fi
+            kept=true
+            app="${found%$'\n'*}"
+            # Only what is an app's id, and each app once.
+            case "$app" in "" | [!A-Za-z]* | *[!A-Za-z0-9_.-]*) continue ;; esac
+            if [ "${#app}" -gt 255 ]; then continue; fi
+            case " ${apps[*]} " in *" $app "*) ;; *) apps+=("$app") ;; esac
+          done
+        fi
+        # A Tapdance Cloud machine stays after the runs on the base commit: the next call leases the device again.
+        if [ "$kept" = true ]; then
+          for app in "${apps[@]}"; do
+            tapdance app uninstall "$app" || echo "::warning::Exit code $? from the removal of $app from the device"
+          done
+        elif [ "${TAPDANCE_PROVIDER:-}" = cloud ] && [ "$STOP_MACHINE" = true ] && [ "$BASELINE_RUN" != true ]; then
           tapdance device release --stop-machine || echo "::warning::Exit code $? from the release of the device and the stop of the machine"
         else
           tapdance device release || echo "::warning::Exit code $? from the release of the device"
