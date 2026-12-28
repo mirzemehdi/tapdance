@@ -1309,12 +1309,15 @@ export class SimlockProvider implements DeviceProvider {
   }
 
   /** What a text field shows now, or undefined when it cannot be read (a secure field, no match). */
-  private async fieldValue(handle: LeaseHandle, target: ElementTarget): Promise<string | undefined> {
+  private async fieldValue(handle: LeaseHandle, target: ElementTarget): Promise<{ value: string; secure: boolean } | undefined> {
     if (target.kind === "point") return undefined;
     const { elements } = await this.inspect(handle, { interactiveOnly: false });
     const field = elements.find((e) => matchesTarget(e, target) && /text|field|search|edit/i.test(e.role)) ?? elements.find((e) => matchesTarget(e, target));
     if (!field || /secure|password/i.test(field.role) || /^[•●*]+$/.test(field.value ?? "")) return undefined;
-    return field.value ?? "";
+    // A filled Android password field has its bullets as its label and no value: hidden text, not "".
+    // An empty one has its hint as its label, and is read as the "" it holds.
+    if (field.value === undefined && field.secure === true && /^[•●*]+$/.test(field.label ?? "")) return undefined;
+    return { value: field.value ?? "", secure: field.secure === true };
   }
 
   /**
@@ -1567,6 +1570,7 @@ export class SimlockProvider implements DeviceProvider {
         const delays = options.delayMs !== undefined ? [delay.delayMs!] : [undefined, 80, 150];
         let last: ActionResult | undefined;
         let shows: string | undefined;
+        let secure = false;
         for (const [i, d] of delays.entries()) {
           try {
             last = actionResult((await fill(d === undefined ? {} : { delayMs: d })) as never, `Filled ${describe(target)}`);
@@ -1574,7 +1578,9 @@ export class SimlockProvider implements DeviceProvider {
             if (i === delays.length - 1 || !/mismatch|read.?back|delay-?ms/i.test(`${(error as Error).message} ${JSON.stringify((error as { details?: unknown }).details ?? {})}`)) throw error;
             continue;
           }
-          shows = await this.fieldValue(handle, target).catch(() => undefined);
+          const field = await this.fieldValue(handle, target).catch(() => undefined);
+          shows = field?.value;
+          secure = field?.secure === true;
           if (shows === undefined || sameText(shows, text)) {
             // The field reads back the text: agent-device's "resolved to a TextView" doubt is moot (#82).
             if (shows !== undefined) last = withoutFillTargetDoubt(last);
@@ -1583,7 +1589,8 @@ export class SimlockProvider implements DeviceProvider {
         }
         throw new TapdanceError("DEVICE_ERROR", `The field reads "${shows}", not the ${text.length} characters typed, even at ${delays.at(-1) ?? 0} ms between keystrokes`, {
           hint: "Tap the field, clear it and type in shorter parts, or try a larger --delay-ms. A keyboard tutorial or suggestion bar over the field can eat keystrokes: dismiss it first.",
-          details: { typed: text, fieldNow: shows },
+          // What was typed into a secure field is a password: it stays out of the answer.
+          details: { ...(secure ? {} : { typed: text }), fieldNow: shows },
         });
       }
       const result = await client.interactions.type({ text, ...delay, ...this.scope(handle) } as never);

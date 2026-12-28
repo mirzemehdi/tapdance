@@ -41,6 +41,14 @@ file means the code exists, not that it has been tested on every platform.
   NO RESULT when a run left no report and none failed, as the comment's heading does. It said
   UNSURE. The `--json` output is unchanged: `verdict` is `unsure` there and `noResult` counts the
   runs (unit-tested).
+- `tapdance ui type` with a target (MCP `type_text`), the read-back after the fill: a field the
+  screen marks as a password field, whose label is made of bullets and which gives no value,
+  counts as not readable, like a field whose value is bullets; it was read as `""`, and the type
+  failed with `The field reads ""`. That is how agent-device's Android snapshot describes a
+  filled password field (read in its code). An empty password field, and a field that is not
+  marked as one, are read back as before. When the read-back of a field marked as a password
+  field fails, the error's `details` no longer carry the typed text (`details.typed`); other
+  fields keep it. Unit-tested with a mocked client only: no device run has shown either.
 
 ## [0.16.0] - 2026-12-28
 

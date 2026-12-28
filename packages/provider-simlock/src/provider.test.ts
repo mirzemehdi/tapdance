@@ -1357,6 +1357,57 @@ describe("iOS gaps (#48-#50)", () => {
     expect(unread.warning).toBe(doubt);
   });
 
+  // MOCKED client: a fill that is recorded and a screen with one field.
+  const typedInto = (field: Record<string, unknown>) => {
+    let fills = 0;
+    const p = new (class extends SimlockProvider {
+      protected override agentClient() {
+        return { interactions: { fill: async () => (fills++, { message: "filled" }) } } as never;
+      }
+      override async inspect() {
+        return { elements: [{ ref: "@e4", ...field }], truncated: false, warnings: [] } as never;
+      }
+    })({ kind: "local", baseUrl: "http://x", token: "t", tenant: "local", runId: "r", clientId: "c", source: "test" });
+    return { p, fills: () => fills };
+  };
+
+  it("does not read a password field whose label is its bullets as empty; an empty one, and a plain field labelled with a marker, are still read (MOCKED client)", async () => {
+    // A filled Android password field: its label is its bullets and it gives no value.
+    const bullets = typedInto({ role: "text-field", label: "••••••••", secure: true });
+    expect((await bullets.p.typeText(androidHandle, "hunter2!", { kind: "text", text: "••••••••" })).message).toBe("filled");
+    expect(bullets.fills()).toBe(1);
+    const failure = (made: ReturnType<typeof typedInto>, text: string) =>
+      made.p.typeText(androidHandle, "hunter2!", { kind: "text", text }).then(
+        () => undefined,
+        (e: TapdanceError) => e,
+      );
+    // An empty Android password field that shows its hint: no value either, so the fill did not land.
+    const empty = typedInto({ role: "text-field", label: "Password", secure: true });
+    const notLanded = await failure(empty, "Password");
+    expect(notLanded).toMatchObject({ code: "DEVICE_ERROR", message: expect.stringMatching(/^The field reads "", not the 8 characters typed/), details: { fieldNow: "" } });
+    expect(empty.fills()).toBe(3);
+    expect(JSON.stringify({ ...notLanded, message: notLanded!.message })).not.toContain("hunter2!");
+    // A field that is not a password field and is labelled with a required marker alone.
+    for (const field of [{ role: "text-field", label: "*", secure: false }, { role: "text-field", label: "•" }]) {
+      const marker = typedInto(field);
+      expect((await failure(marker, field.label))?.message, field.label).toMatch(/^The field reads ""/);
+      expect(marker.fills()).toBe(3);
+    }
+  });
+
+  it("keeps the typed text out of the error when the field is secure, and in it otherwise (MOCKED client)", async () => {
+    const failure = (field: Record<string, unknown>) =>
+      typedInto(field).p.typeText(androidHandle, "hunter2!", { kind: "id", id: "field" }).then(
+        () => undefined,
+        (e: TapdanceError) => e,
+      );
+    const secure = await failure({ role: "text-field", identifier: "field", label: "Password", value: "Enter password", secure: true });
+    expect(secure).toMatchObject({ code: "DEVICE_ERROR", message: expect.stringMatching(/^The field reads "Enter password", not the 8 characters typed/), details: { fieldNow: "Enter password" } });
+    expect(JSON.stringify({ ...secure, message: secure!.message })).not.toContain("hunter2!");
+    const plain = await failure({ role: "text-field", identifier: "field", label: "Name", value: "Enter name" });
+    expect(plain!.details).toEqual({ typed: "hunter2!", fieldNow: "Enter name" });
+  });
+
   it("names the timeout that fired when doctor cannot reach Simlock (#82)", () => {
     expect(triesNote("Cannot reach Simlock at https://h:4720: Connect Timeout Error (attempted address: h:4720, timeout: 10000ms)")).toBe("two tries, each gave up connecting after 10 s");
     expect(triesNote("Cannot reach Simlock at https://h:4720: The operation was aborted due to timeout")).toBe("two tries, each given 15 s");
