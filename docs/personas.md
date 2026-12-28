@@ -3,8 +3,13 @@
 > **Status:** unit-tested, and one brief (`reads-and-goes-back`) was followed once, from a shell,
 > on an Android emulator, before the fixes that followed the review of its branch
 > ([evidence](testing/evidence/2026-12-27-personas.md)), and before the lines that session led to
-> ([the brief](#the-brief)), which are not released and which no session has followed. The MCP tools, iOS and
-> the other five built-in personas have not run on a device. In release 0.15.0 and later.
+> ([the brief](#the-brief)), which are not released and which no session has followed.
+> `tapdance-cli` 0.15.0 from npm listed the six built-in personas and printed that brief on a
+> GitHub-hosted runner, and the MCP tools `list_personas` and `get_persona_brief` answered a script
+> with the list and two briefs; no agent followed one
+> ([evidence](testing/evidence/2026-12-28-release-0.15.0.md)). Not seen: an agent following a brief
+> with the released client or one it got from the MCP tools, a persona followed on iOS, and the
+> other five built-in personas followed by an agent. In release 0.15.0 and later.
 > [STATUS.md](../STATUS.md), row Y-30.
 
 A persona is a name, one line that says who this is, and the [tester types](tester-types.md) it is

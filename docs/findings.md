@@ -7,15 +7,22 @@ for it. The run's proof page and its message for a chat list them.
 Unit-tested with a fake provider. Run from the command line on an Android emulator and on an iOS
 simulator ([evidence](testing/evidence/2026-12-27-findings-file.md)): a crash and fault lines as
 findings Tapdance decided on Android, no file from a clean run on both, claims added to those runs,
-and the same fingerprint for the same screen over several runs. Not seen on a device: the MCP tool
-`add_finding`, an accessibility finding, an iOS crash, a run with a baseline or a recording, and
+and the same fingerprint for the same screen over several runs. Not seen on a device: an
+accessibility finding, an iOS crash, a run with a baseline or a recording, and
 everything this page says about notes, about texts cut after their secrets are taken out and about
-files that are refused, which was changed after those runs and is unit-tested only. The
+files that are refused, which was changed after those runs and is unit-tested only. The MCP tool
+`add_finding` was called once on an Android emulator, with a checkpoint and the run's folder, and
+added one finding marked `agent`
+([evidence](testing/evidence/2026-12-28-release-0.15.0.md#the-mcp-tools-for-personas-and-for-a-replay-on-an-android-emulator)). The
 [replay of a finding](#replay-a-finding) and its `replay` key are unit-tested with a fake provider
 and ran from the command line on an Android emulator with the demo app, where the three statuses
-and the refusals were seen ([evidence](testing/evidence/2026-12-27-finding-replay.md)); the MCP
-tool `replay_finding`, iOS, the expectations other than `--expect-visible` with a text, and the
-fixes made after those runs were not run on a device.
+and the refusals were seen ([evidence](testing/evidence/2026-12-27-finding-replay.md)). In release
+0.15.0 the command gave `reproduced` and then `not-reproduced` with `tapdance-cli` from npm on the
+Android emulator of a GitHub-hosted runner and, built from source, on an iOS simulator, and the MCP
+tool `replay_finding` gave the same on an Android emulator with `expect_visible` and `run_now`
+([evidence](testing/evidence/2026-12-28-release-0.15.0.md)). Not seen on a device: `replay_finding`
+on iOS, with `record`, with an inline scenario or without `run_now`, the expectations other than
+`--expect-visible` with a text, and what the fixes made after the first runs changed.
 
 ## Who says so
 

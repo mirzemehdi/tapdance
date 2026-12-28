@@ -363,11 +363,16 @@ checks ([evidence](testing/evidence/2026-12-27-security-checks.md)): the three c
 was reported, and a made-up bearer token in a crash's text was named, masked, and in no file of the
 run's folder. The build after those changes ran once more on the Android emulator: of the 17
 elements of the demo app's sign-in screen only the two text fields carried `secure`, and the run
-was PASS with the three checks `info`. Not seen on a device: any finding on iOS, the other secret
-shapes, a build with debuggable, cleartext traffic or backup declared, an iOS app with App Transport
-Security off, and the build after the changes on iOS. Those, and the other changes made after the
-first runs (the wording of the results, a log file that still holds a value, an `Info.plist` that
-cannot be read), are unit-tested with fake providers.
+was PASS with the three checks `info`. In release 0.15.0
+([evidence](testing/evidence/2026-12-28-release-0.15.0.md)) the demo apps' runs were PASS with the
+three checks `info` on the Android emulator of a GitHub-hosted runner, with `tapdance-cli` from npm,
+and on an iOS simulator, with the release's code built from source; and in the proof run on a pull
+request `build_declarations` named two settings of the debug APK of the pull request's app and
+stayed `info`. Not seen on a device: any finding on iOS, the other secret shapes, a build with
+debuggable, cleartext traffic or backup declared other than those two settings, and an iOS app with
+App Transport Security off. Those, and the other changes made after the first runs (the wording of
+the results, a log file that still holds a value, an `Info.plist` that cannot be read), are
+unit-tested with fake providers.
 
 | Check | What it reports | What it reads | OWASP MASVS group |
 | --- | --- | --- | --- |
