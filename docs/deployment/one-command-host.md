@@ -385,8 +385,10 @@ Each step prints its name.
      `sudo tailscale set --operator=$USER` once.
 7. **Self-test.** Through the guard, with the new token: lists the devices, leases an Android device
    (iOS if there is no Android), takes a screenshot and releases it. `--skip-self-test` keeps only the
-   device list. The first boot of a device can take minutes. The lease waits (up to 5 minutes) while an
-   agent holds the guard's only session (`limits.maxSessions` is 1 by default).
+   device list. The first boot of a device can take minutes. The lease waits (up to 5 minutes) while
+   agents hold every session of the guard (`limits.maxSessions` is 1 by default;
+   `tapdance worker guard policy --max-sessions <n>` sets it,
+   [several sessions at once](../security/device-only-mode.md#several-sessions-at-once)).
 8. **Summary.** Prints the ready block shown in the steps above. On a detected cloud VM it adds a
    `cloud VM:` line, and with a cost guard a `cost guard:` line.
 

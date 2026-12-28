@@ -17,7 +17,7 @@ import {
 } from "./index.js";
 import { BACKEND_SYNTAX, CODE_MAP, readerHint } from "./agent-device-errors.js";
 import { WORKER_OFFLINE_HINT } from "./http.js";
-import { RAW_INPUT_APPS, SimlockProvider, actionResult, appInFront, bundleIdOf, minimumOsVersionOf, describeBadHealth, editableFocus, focusedPackage, frontApp, iosAppPredicate, matchesTarget, parseSimctlApps, summarizeDiff, switchKnobPoint, toLogResult, triesNote, withoutFillTargetDoubt } from "./provider.js";
+import { RAW_INPUT_APPS, SimlockProvider, type SimlockProviderOptions, actionResult, appInFront, bundleIdOf, minimumOsVersionOf, describeBadHealth, editableFocus, focusedPackage, frontApp, iosAppPredicate, matchesTarget, parseSimctlApps, summarizeDiff, switchKnobPoint, toLogResult, triesNote, withoutFillTargetDoubt } from "./provider.js";
 
 describe("exec stream", () => {
   it("collects stdout, stderr and the exit code", () => {
@@ -1532,6 +1532,7 @@ describe("leases on a slow or just-started host (#79, #92, #94, #101, #102; MOCK
     snapshot?: () => Promise<unknown>;
     warmUpTimeoutMs?: number;
     catalog?: unknown;
+    options?: SimlockProviderOptions;
   }) {
     let leaseId: string | undefined;
     const pressed: Array<Record<string, unknown>> = [];
@@ -1566,6 +1567,7 @@ describe("leases on a slow or just-started host (#79, #92, #94, #101, #102; MOCK
     const p = new (class extends SimlockProvider {
       protected override staleRecordRetryMs = 5;
       protected override queuePollMs = 10;
+      protected override sessionLimitRetryMs = 5;
       protected override settleIntervalMs = 5;
       protected override warmUpTimeoutMs = o.warmUpTimeoutMs ?? 20_000;
       protected override leaseClient() {
@@ -1578,7 +1580,7 @@ describe("leases on a slow or just-started host (#79, #92, #94, #101, #102; MOCK
         if (args[1]?.startsWith("getprop")) return (calls.push("probe"), { exitCode: 0, stdout: nextProbe(), stderr: "" });
         return { exitCode: 0, stdout: o.dumpsys ?? "", stderr: "" };
       }
-    })({ kind: "remote", baseUrl: "https://host.example:4720", token: "t", tenant: "t", runId: "r", clientId: "c", source: "test" }, {}, fetchImpl);
+    })({ kind: "remote", baseUrl: "https://host.example:4720", token: "t", tenant: "t", runId: "r", clientId: "c", source: "test" }, o.options ?? {}, fetchImpl);
     return { p, pressed, calls };
   }
   const granted = { leaseId: "x", deviceKey: "android:mobile:emulator-5554", device: { model: "Pixel 8", osVersion: "34" } };
@@ -1612,6 +1614,53 @@ describe("leases on a slow or just-started host (#79, #92, #94, #101, #102; MOCK
     let calls = 0;
     const other = fakeHost({ allocate: async () => (calls++, Promise.reject({ code: "INVALID_ARGS", message: "refused by simlock: unknown model Pixel 99" })) });
     await expect(other.p.lease("s", request)).rejects.toMatchObject({ code: "DEVICE_UNAVAILABLE" });
+    expect(calls).toBe(1);
+  });
+
+  // What a worker guard at its session limit answers, as the device client hands it on: the guard's
+  // sentence, and the mark from the answer's `error.data.details`.
+  const FULL = "This worker allows 1 session(s) at a time; another lease is running (release it first, or the host owner raises limits.maxSessions in ~/.tapdance/worker/policy.json and restarts the guard)";
+  const full = () => Promise.reject({ code: "COMMAND_FAILED", message: FULL, details: { reason: "SESSION_LIMIT" } });
+
+  it("waits for a free session while a worker guard is at its session limit, asking again with the same lease id, then leases", async () => {
+    const asked: string[] = [];
+    const { p } = fakeHost({ allocate: async (a) => (asked.push(a.leaseId), asked.length < 3 ? full() : { ...granted, leaseId: a.leaseId }) });
+    const progress: string[] = [];
+    const handle = await p.lease("s", { ...request, waitTimeoutMs: 5_000 }, { onProgress: (m) => progress.push(m) });
+    expect(handle.deviceId).toBe("emulator-5554");
+    expect(asked).toHaveLength(3);
+    expect(new Set(asked).size).toBe(1);
+    expect(progress.filter((m) => /^Waiting for a free session on the host \(its session limit is reached\); asking again every \d+ s \(\d+ s\)$/.test(m))).toHaveLength(1);
+    // One request line, not one per ask.
+    expect(progress.filter((m) => m.startsWith("Requesting "))).toHaveLength(1);
+  });
+
+  it("when the wait runs out a full guard's refusal is the error it was; no wait, no mark or the option off asks once", async () => {
+    const was = { code: "DEVICE_ERROR", message: `lease failed: ${FULL}`, retryable: false };
+    let calls = 0;
+    const waited = fakeHost({ allocate: async () => (calls++, full()) });
+    await expect(waited.p.lease("s", { ...request, waitTimeoutMs: 60 })).rejects.toMatchObject(was);
+    expect(calls).toBeGreaterThan(1);
+    // `--wait 0` (no waitTimeoutMs): refused at once.
+    calls = 0;
+    await expect(waited.p.lease("s", request)).rejects.toMatchObject(was);
+    expect(calls).toBe(1);
+    // A guard that sends no mark: the same sentence is not waited for.
+    calls = 0;
+    const unmarked = fakeHost({ allocate: async () => (calls++, Promise.reject({ code: "COMMAND_FAILED", message: FULL })) });
+    await expect(unmarked.p.lease("s", { ...request, waitTimeoutMs: 5_000 })).rejects.toMatchObject(was);
+    expect(calls).toBe(1);
+    // The guard's other refusals of a lease are not waited for either.
+    for (const message of ["This host is powering off (its owner's cost guard) and takes no new leases", "Lease id already in use"]) {
+      calls = 0;
+      const other = fakeHost({ allocate: async () => (calls++, Promise.reject({ code: "COMMAND_FAILED", message })) });
+      await expect(other.p.lease("s", { ...request, waitTimeoutMs: 5_000 })).rejects.toMatchObject({ message: `lease failed: ${message}` });
+      expect(calls).toBe(1);
+    }
+    // Tapdance Cloud's provider turns the wait off: one ask, the same error.
+    calls = 0;
+    const off = fakeHost({ allocate: async () => (calls++, full()), options: { waitForSession: false } });
+    await expect(off.p.lease("s", { ...request, waitTimeoutMs: 5_000 })).rejects.toMatchObject(was);
     expect(calls).toBe(1);
   });
 

@@ -6,6 +6,7 @@ import { crc32 } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { WebSocket } from "ws";
 import type { LeaseHandle } from "@tapdance/core";
 import { SimlockProvider } from "@tapdance/provider-simlock";
 import { GuardPolicySchema, GuardTokens, audit, type GuardPolicy } from "./policy.js";
@@ -23,11 +24,14 @@ const A = "a".repeat(32);
 const B = "b".repeat(32);
 const SIM_UDID = "2BAC63C2-803F-4A80-AAA5-457DAF09EC13";
 const C = "c".repeat(32);
+const D = "d".repeat(32);
 
 interface Upstream {
   server: Server;
   url: string;
   seen: Array<{ method: string; path: string; body: string; headers: Record<string, string | string[] | undefined> }>;
+  /** The leases the fake holds. A test deletes one to end it as an expiry does. */
+  live: Set<string>;
 }
 
 interface FakeOptions {
@@ -37,6 +41,18 @@ interface FakeOptions {
   status?: unknown;
   /** Answers lease.allocate with HTTP 200 and this JSON-RPC error instead of granting. */
   allocateError?: { code: number; message: string };
+  /** Answers lease.release with HTTP 200 and this JSON-RPC error, and keeps the lease. */
+  releaseError?: { code: number; message: string };
+  /** The udid in GET /v1/leases/<id>, by lease id (default SIM_UDID). */
+  udids?: Record<string, string>;
+  /** Replaces the whole answer to a `devices` command. */
+  devicesAnswer?: unknown;
+  /** Answers a `devices` command with this body and content type, as it is. */
+  devicesRaw?: { contentType: string; body: string };
+  /** Delay before lease.allocate is granted, in ms: the allocate is still running meanwhile. */
+  allocateDelayMs?: number;
+  /** Delay before a lease.release or a DELETE of a lease is answered, in ms, after it took effect. */
+  releaseAnswerDelayMs?: number;
   /** Platform in GET /v1/leases/<id> (default "ios"). */
   leasePlatform?: string;
   /** What `simctl get_app_container … data` prints (an app's data container on the "Mac"). */
@@ -63,6 +79,7 @@ const REAL_APK = Buffer.from(
 async function fakeSimlock(options: FakeOptions = {}): Promise<Upstream> {
   const seen: Upstream["seen"] = [];
   const live = new Set<string>();
+  const udidOf = (leaseId: string) => options.udids?.[leaseId] ?? SIM_UDID;
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const c of req) body += c;
@@ -74,20 +91,39 @@ async function fakeSimlock(options: FakeOptions = {}): Promise<Upstream> {
         res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: 1, error: options.allocateError }));
         return;
       }
+      if (call.method.endsWith("lease.release") && options.releaseError) {
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: 1, error: options.releaseError }));
+        return;
+      }
+      if (call.method.endsWith("lease.allocate") && options.allocateDelayMs) await new Promise((r) => setTimeout(r, options.allocateDelayMs));
       if (call.method.endsWith("lease.allocate")) live.add(call.params.leaseId);
       if (call.method.endsWith("lease.release")) live.delete(call.params.leaseId);
+      if (call.method.endsWith("lease.release") && options.releaseAnswerDelayMs) await new Promise((r) => setTimeout(r, options.releaseAnswerDelayMs));
+      const command = (call.params as { command?: string }).command;
+      if (command === "devices" && options.devicesRaw !== undefined) {
+        res.writeHead(200, { "content-type": options.devicesRaw.contentType }).end(options.devicesRaw.body);
+        return;
+      }
+      if (command === "devices" && options.devicesAnswer !== undefined) {
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(options.devicesAnswer));
+        return;
+      }
       // A screenshot answers with a downloadable artifact named after the lease, as agent-device does.
-      const artifact = (call.params as { command?: string }).command === "screenshot" ? { artifacts: [{ artifactId: `art-${call.params.leaseId.slice(0, 4)}` }] } : {};
-      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", result: { ok: true, echo: call, ...artifact } }));
+      const artifact = command === "screenshot" ? { artifacts: [{ artifactId: `art-${call.params.leaseId.slice(0, 4)}` }] } : {};
+      // `devices` answers as Simlock's front does: the device of every lease its one principal holds,
+      // and every guard token is that one principal.
+      const devices = command === "devices" ? { data: { devices: [...live].map((l) => ({ id: udidOf(l), name: `device of ${l.slice(0, 4)}` })) } } : {};
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", result: { ok: true, echo: call, ...artifact, ...devices } }));
       return;
     }
     if (lease && req.method === "GET" && !req.url!.includes("/stream")) {
       if (options.leaseDelayMs) await new Promise((r) => setTimeout(r, options.leaseDelayMs));
       res.writeHead(live.has(lease[1]!) ? 200 : 404, { "content-type": "application/json" }).end(
-        JSON.stringify({ lease: { id: lease[1], platform: options.leasePlatform ?? "ios", udid: SIM_UDID, createdAt: new Date(Date.now() - 600_000).toISOString() } }),
+        JSON.stringify({ lease: { id: lease[1], platform: options.leasePlatform ?? "ios", udid: udidOf(lease[1]!), createdAt: new Date(Date.now() - 600_000).toISOString() } }),
       );
       return;
     }
+    if (lease && req.method === "DELETE" && options.releaseAnswerDelayMs) await new Promise((r) => setTimeout(r, options.releaseAnswerDelayMs));
     if (req.url === "/v1/status" && options.status !== undefined) {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(options.status));
       return;
@@ -124,7 +160,7 @@ async function fakeSimlock(options: FakeOptions = {}): Promise<Upstream> {
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const address = server.address() as { port: number };
-  return { server, url: `http://127.0.0.1:${address.port}`, seen };
+  return { server, url: `http://127.0.0.1:${address.port}`, seen, live };
 }
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -163,7 +199,7 @@ async function setup(overrides: Partial<GuardPolicy> = {}, fake: FakeOptions = {
   const allocate = (secret: string, leaseId: string, extra: Record<string, unknown> = {}) => rpc(secret, "agent_device.lease.allocate", { leaseId, platform: "ios", ...extra });
   const exec = (secret: string, leaseId: string, tool: string, args: string[]) => call(secret, "POST", `/v1/leases/${leaseId}/exec`, { tool, args });
   const forwardedExecs = () => upstream.seen.filter((s) => s.path.endsWith("/exec"));
-  return { env, home, upstream, tokens, alice, mallory, call, rpc, allocate, exec, forwardedExecs, policy };
+  return { env, home, url: guard.url, upstream, tokens, alice, mallory, call, rpc, allocate, exec, forwardedExecs, policy };
 }
 
 describe("worker guard vs a malicious remote client", () => {
@@ -233,6 +269,29 @@ describe("worker guard vs a malicious remote client", () => {
     }
     expect(await readFile(t.tokens.path, "utf8")).toBe(before);
     expect(t.upstream.seen.filter((s) => !s.path.startsWith("/v1/leases/"))).toHaveLength(0);
+  });
+
+  it("6b. no route changes limits.maxSessions: the owner's file is untouched and the limit still holds (malicious client, MOCKED Simlock)", async () => {
+    const t = await setup();
+    // The owner's file, as `tapdance worker guard policy --max-sessions` writes it on the host.
+    const file = join(t.home, "worker", "policy.json");
+    await writeFile(file, `${JSON.stringify(t.policy, null, 2)}\n`, { mode: 0o600 });
+    const before = await readFile(file, "utf8");
+    const wanted = { limits: { maxSessions: 16 }, maxSessions: 16 };
+    for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
+      for (const path of ["/v1/policy", "/v1/policy/limits", "/v1/limits", "/v1/limits/maxSessions", "/v1/guard/policy", "/v1/worker/policy", "/v1/worker/policy.json", "/v1/config", "/v1/settings", "/policy", "/worker/policy.json"]) {
+        expect({ method, path, status: (await t.call(t.alice.secret, method, path, method === "GET" ? undefined : wanted)).status }).toEqual({ method, path, status: 404 });
+      }
+    }
+    // Nor through the routes that exist: an RPC method of that name, or a lease request that carries a limit.
+    expect((await t.rpc(t.alice.secret, "agent_device.policy.set", wanted)).status).toBe(403);
+    expect((await t.rpc(t.alice.secret, "policy.set", wanted)).status).toBe(403);
+    expect(t.upstream.seen).toHaveLength(0);
+    expect((await t.allocate(t.alice.secret, A, { ...wanted, policy: wanted, flags: wanted, meta: wanted })).status).toBe(200);
+    expect((await t.allocate(t.mallory.secret, B, { ...wanted, policy: wanted, flags: wanted, meta: wanted })).status).toBe(429);
+    expect((await t.allocate(t.alice.secret, C, wanted)).status).toBe(429);
+    expect(await readFile(file, "utf8")).toBe(before);
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
   });
 
   it("7. a lease only covers its own device; another client cannot use or release it", async () => {
@@ -1537,6 +1596,322 @@ describe("worker guard: hardening", () => {
  * The cost guard (policy.hostStop). Mocked throughout: a fake Simlock, a fake clock and uptime, and a
  * fake stop runner that records the command. Nothing here powers a machine off.
  */
+describe("worker guard: several sessions at once (limits.maxSessions above 1; malicious client, MOCKED Simlock)", () => {
+  // Every switch on, so each refusal below comes from lease ownership and not from a switch that is off.
+  const two = {
+    limits: { maxSessions: 2, maxLeaseMinutes: 60, maxUploadMB: 1, tokenDays: 7 },
+    allow: { ...GuardPolicySchema.parse({}).allow, notifications: true, builds: true, artifacts: true, shareLinks: true },
+  };
+  /** Every route keyed by a lease id in its path, with a body an owner could send. */
+  const leaseRoutes = (lease: string): Array<[method: string, path: string, body?: unknown]> => [
+    ["GET", `/v1/leases/${lease}`],
+    ["DELETE", `/v1/leases/${lease}`],
+    ["POST", `/v1/leases/${lease}/exec`, { tool: "simctl", args: ["terminate", "com.example.app"] }],
+    ["POST", `/v1/leases/${lease}/exec`, { tool: "adb", args: ["shell", "id"] }],
+    ["POST", `/v1/leases/${lease}/exec`, { tool: "adb", args: ["logcat", "-d", "-t", "10"] }],
+    ["GET", `/v1/leases/${lease}/stream`],
+    ["GET", `/v1/leases/${lease}/events`],
+    ["GET", `/v1/leases/${lease}/input`],
+    ["POST", `/v1/leases/${lease}/files?destination=photos&name=a.png`, "bytes"],
+    ["POST", `/v1/leases/${lease}/files?destination=files&name=a.json`, "bytes"],
+    ["POST", `/v1/leases/${lease}/files?destination=documents&app=com.example.app&name=a.json`, "bytes"],
+    ["GET", `/v1/leases/${lease}/files?app=com.example.app&path=Documents/a.json`],
+    ["GET", `/v1/leases/${lease}/files?area=files&path=a.json`],
+    ["POST", `/v1/leases/${lease}/build`, { repo: "https://github.com/acme/app", ref: "main" }],
+    ["POST", `/v1/leases/${lease}/ci-install`, { repo: "acme/app", artifact: "app" }],
+    ["GET", `/v1/leases/${lease}/crashes`],
+    ["GET", `/v1/leases/${lease}/crashes/latest`],
+    ["POST", `/v1/leases/${lease}/console`, { appId: "com.example.app" }],
+    ["GET", `/v1/leases/${lease}/console`],
+    ["POST", `/v1/leases/${lease}/touches`, { steps: [{ x: 10, y: 10, atMs: 0 }] }],
+    ["POST", `/v1/leases/${lease}/shares`, { hash: "0".repeat(64) }],
+    ["GET", `/v1/leases/${lease}/shares`],
+    ["DELETE", `/v1/leases/${lease}/shares`],
+  ];
+  /** Lease calls and one command of every policy area, as the device client sends them. */
+  const rpcCalls = (lease: string): Array<[method: string, params: Record<string, unknown>]> => [
+    ["agent_device.lease.release", { leaseId: lease }],
+    ["agent_device.lease.heartbeat", { leaseId: lease, ttlMs: 60_000 }],
+    ...(
+      [
+        ["open", []],
+        ["close", []],
+        ["snapshot", []],
+        ["apps", []],
+        ["press", []],
+        ["fill", []],
+        ["clipboard", []],
+        ["uninstall", ["com.example.app"]],
+        ["settings", ["wifi", "on"]],
+        ["perf", ["frames"]],
+        ["push", ["com.example.app", "{}"]],
+        ["screenshot", []],
+        ["record", ["start"]],
+        ["logs", []],
+      ] as Array<[string, string[]]>
+    ).map(([command, positionals]): [string, Record<string, unknown>] => ["agent_device.command", { command, positionals, leaseId: lease }]),
+  ];
+  const inputSocket = (url: string, secret: string, lease: string) =>
+    new Promise<"open" | "refused">((resolve) => {
+      const ws = new WebSocket(`${url.replace(/^http/, "ws")}/v1/leases/${lease}/input`, { headers: { authorization: `Bearer ${secret}` } });
+      ws.on("open", () => (ws.close(), resolve("open")));
+      ws.on("error", () => resolve("refused"));
+    });
+
+  it("23. two tokens each hold a lease: neither reaches the other's on any route or call keyed by a lease id, by a lease id in a header or in the answer to `devices` on its own lease, and nothing of it reaches Simlock", async () => {
+    const udids = { [A]: "AAAAAAAA-803F-4A80-AAA5-457DAF09EC13", [B]: "BBBBBBBB-803F-4A80-AAA5-457DAF09EC13" };
+    const t = await setup(two, { udids });
+    expect((await t.allocate(t.alice.secret, A)).status).toBe(200);
+    expect((await t.allocate(t.mallory.secret, B)).status).toBe(200);
+    // Each makes an artifact of its own (the fake names it after the lease), to ask for below.
+    for (const [secret, own] of [[t.alice.secret, A], [t.mallory.secret, B]] as const) expect((await t.rpc(secret, "agent_device.command", { command: "screenshot", leaseId: own })).status).toBe(200);
+    const diagnosticsOf = (lease: string) => `/v1/agent-device/sessions/td-8e267af7a097-${lease.slice(0, 12)}/requests/152ae64bc4d8b38c/diagnostics`;
+    const reached = t.upstream.seen.length;
+    for (const [secret, theirs] of [[t.alice.secret, B], [t.mallory.secret, A]] as const) {
+      for (const [method, path, body] of leaseRoutes(theirs)) {
+        const r = await t.call(secret, method, path, body);
+        expect({ method, path, status: r.status, body: await r.json() }).toEqual({ method, path, status: 404, body: { error: { code: "UNKNOWN_LEASE", message: "No such lease for this token" } } });
+      }
+      for (const [method, params] of rpcCalls(theirs)) {
+        const r = await t.rpc(secret, method, params);
+        expect({ method, command: params["command"], status: r.status, body: await r.json() }).toEqual({ method, command: params["command"], status: 403, body: { error: { code: "FORBIDDEN", message: "refused: lease is not one of yours on this worker" } } });
+      }
+      expect(await inputSocket(t.url, secret, theirs)).toBe("refused");
+      expect((await t.call(secret, "GET", diagnosticsOf(theirs))).status).toBe(404);
+      // Its own artifact and its own session's diagnostics, with the other's lease id in the header
+      // the daemon reads the tenant from: refused, and the header reaches nothing.
+      const own = theirs === A ? B : A;
+      const named = { "x-agent-device-lease-id": theirs };
+      expect((await t.call(secret, "GET", `/v1/agent-device/artifacts/art-${own.slice(0, 4)}`, undefined, named)).status).toBe(403);
+      expect((await t.call(secret, "GET", diagnosticsOf(own), undefined, named)).status).toBe(403);
+      // A lease id that is held cannot be asked for again, by its holder's neighbour or anyone.
+      expect((await t.allocate(secret, theirs)).status).toBe(409);
+    }
+    expect(t.upstream.seen.length).toBe(reached);
+    // Each still holds and drives its own lease, and only that one.
+    for (const [secret, own] of [[t.alice.secret, A], [t.mallory.secret, B]] as const) {
+      const status = (await (await t.call(secret, "GET", "/v1/status")).json()) as { leases: Array<{ id: string }> };
+      expect(status.leases.map((l) => l.id)).toEqual([own]);
+      expect((await t.rpc(secret, "agent_device.command", { command: "press", leaseId: own })).status).toBe(200);
+      expect((await t.exec(secret, own, "simctl", ["terminate", "com.example.app"])).status).toBe(200);
+      expect((await t.rpc(secret, "agent_device.lease.heartbeat", { leaseId: own, ttlMs: 60_000 })).status).toBe(200);
+      expect(await inputSocket(t.url, secret, own)).toBe("open");
+      // `devices` on its own lease: the daemon lists both leases' devices, the guard passes on its own.
+      const listed = (await (await t.rpc(secret, "agent_device.command", { command: "devices", leaseId: own })).json()) as { result: { data: { devices: unknown[] } } };
+      expect(listed.result.data.devices).toEqual([{ id: udids[own], name: `device of ${own.slice(0, 4)}` }]);
+      // With its own lease id in the header, its artifact and its diagnostics are served.
+      const named = { "x-agent-device-lease-id": own };
+      expect((await t.call(secret, "GET", `/v1/agent-device/artifacts/art-${own.slice(0, 4)}`, undefined, named)).status).toBe(200);
+      expect((await t.call(secret, "GET", diagnosticsOf(own), undefined, named)).status).toBe(200);
+    }
+    // The four requests that carried a lease id in that header to Simlock each carried their own.
+    const carried = t.upstream.seen.filter((s) => s.headers["x-agent-device-lease-id"] !== undefined).map((s) => [s.path.includes("aaaa") ? A : B, s.headers["x-agent-device-lease-id"]]);
+    expect(carried).toHaveLength(4);
+    expect(carried.filter(([own, sent]) => own !== sent)).toEqual([]);
+  });
+
+  it("27. `devices` with one session is answered as the daemon answered it; an answer of another shape is an empty list, and a refusal is passed on", async () => {
+    const fake: FakeOptions = {};
+    const t = await setup({}, fake);
+    expect((await t.allocate(t.alice.secret, A)).status).toBe(200);
+    const devices = async () => (await t.rpc(t.alice.secret, "agent_device.command", { command: "devices", leaseId: A })).json();
+    // What the fake answered, whole: its one device, and the rest of the reply.
+    const first = await devices();
+    expect(first).toEqual({ jsonrpc: "2.0", result: { ok: true, echo: JSON.parse(t.upstream.seen.at(-1)!.body), data: { devices: [{ id: SIM_UDID, name: "device of aaaa" }] } } });
+    // A list with entries that are not this lease's device, or not devices at all.
+    fake.devicesAnswer = { jsonrpc: "2.0", id: 1, result: { ok: true, data: { devices: ["emulator-5556", { id: "emulator-5556", name: "another" }, null, { id: SIM_UDID, name: "mine" }] } } };
+    expect(await devices()).toEqual({ jsonrpc: "2.0", id: 1, result: { ok: true, data: { devices: [{ id: SIM_UDID, name: "mine" }] } } });
+    // Any other shape: an empty list, with nothing of the answer in it.
+    for (const other of [{ jsonrpc: "2.0", id: 1, result: { ok: true, data: { devices: "emulator-5556, emulator-5558" } } }, { jsonrpc: "2.0", id: 1, result: [{ id: "emulator-5556" }] }, { jsonrpc: "2.0", id: 1, result: { ok: true, devices: [{ id: "emulator-5556" }] } }, ["emulator-5556"], "emulator-5556"]) {
+      fake.devicesAnswer = other;
+      expect(await devices()).toEqual({ jsonrpc: "2.0", id: 1, result: { ok: true, data: { devices: [] } } });
+    }
+    // A refusal names no device and is passed on, as for any command.
+    fake.devicesAnswer = { jsonrpc: "2.0", id: 1, error: { code: -32000, message: "lease is not active" } };
+    expect(await devices()).toEqual(fake.devicesAnswer);
+    // A lease whose device the guard cannot read lists nothing.
+    fake.devicesAnswer = { jsonrpc: "2.0", id: 1, result: { ok: true, data: { devices: [{ id: SIM_UDID, name: "mine" }] } } };
+    t.upstream.live.delete(A);
+    expect(await devices()).toEqual({ jsonrpc: "2.0", id: 1, result: { ok: true, data: { devices: [] } } });
+  });
+
+  it("28. a release the daemon refuses keeps the session and its owner, at every limit; a lease that ended on the daemon is dropped at the next lease; a release that succeeds frees one session", async () => {
+    const fake: FakeOptions = { releaseError: { code: -32000, message: "lease scope mismatch" } };
+    const t = await setup({}, fake);
+    expect((await t.allocate(t.alice.secret, A)).status).toBe(200);
+    // The daemon answers the release with an error, as HTTP 200: the lease still runs there.
+    const refused = await t.rpc(t.alice.secret, "agent_device.lease.release", { leaseId: A });
+    expect(await refused.json()).toMatchObject({ error: { message: "lease scope mismatch" } });
+    expect([...t.upstream.live]).toEqual([A]);
+    // The session is still taken, for its owner too, and the lease is still its owner's.
+    expect((await t.allocate(t.mallory.secret, B)).status).toBe(429);
+    expect((await t.allocate(t.alice.secret, C)).status).toBe(429);
+    expect((await t.rpc(t.alice.secret, "agent_device.command", { command: "press", leaseId: A })).status).toBe(200);
+    expect((await t.rpc(t.mallory.secret, "agent_device.command", { command: "press", leaseId: A })).status).toBe(403);
+    expect([...t.upstream.live]).toEqual([A]);
+    // The lease ends on the daemon (its TTL, or the `close` a client sends before its release, after
+    // which the daemon answers the release with an error): the next lease finds that out and gets the session.
+    t.upstream.live.delete(A);
+    expect((await t.allocate(t.mallory.secret, B)).status).toBe(200);
+    expect((await t.rpc(t.alice.secret, "agent_device.command", { command: "press", leaseId: A })).status).toBe(403);
+    // A release that succeeds frees the session at once, and only that one.
+    delete fake.releaseError;
+    expect((await t.rpc(t.mallory.secret, "agent_device.lease.release", { leaseId: B })).status).toBe(200);
+    expect((await t.rpc(t.mallory.secret, "agent_device.command", { command: "press", leaseId: B })).status).toBe(403);
+    expect((await t.allocate(t.alice.secret, C)).status).toBe(200);
+    expect((await t.allocate(t.mallory.secret, D)).status).toBe(429);
+    expect([...t.upstream.live]).toEqual([C]);
+  });
+
+  it("29. the limit counts leases, not tokens: one token can hold every session", async () => {
+    const t = await setup(two);
+    expect((await t.allocate(t.mallory.secret, A)).status).toBe(200);
+    expect((await t.allocate(t.mallory.secret, B)).status).toBe(200);
+    expect((await t.allocate(t.alice.secret, C)).status).toBe(429);
+  });
+
+  it("30. a release or a DELETE sent while that lease's allocate still runs is answered as the daemon answered it and frees nothing: the lease the allocate then gets has its owner and is counted", async () => {
+    const fake: FakeOptions = { allocateDelayMs: 300 };
+    const t = await setup({}, fake);
+    const soon = () => new Promise((r) => setTimeout(r, 50));
+    // The release reaches the daemon before the lease exists there; the allocate is granted after it.
+    const first = t.allocate(t.alice.secret, A);
+    await soon();
+    const early = await t.rpc(t.alice.secret, "agent_device.lease.release", { leaseId: A });
+    expect(early.status).toBe(200);
+    expect(await early.json()).toMatchObject({ result: { ok: true, echo: { method: "agent_device.lease.release", params: { leaseId: A } } } });
+    expect((await first).status).toBe(200);
+    expect([...t.upstream.live]).toEqual([A]);
+    // The lease is its owner's and takes the one session, for its owner and for anyone else.
+    expect((await t.rpc(t.alice.secret, "agent_device.command", { command: "press", leaseId: A })).status).toBe(200);
+    expect((await t.rpc(t.mallory.secret, "agent_device.command", { command: "press", leaseId: A })).status).toBe(403);
+    expect((await t.allocate(t.alice.secret, B)).status).toBe(429);
+    expect((await t.allocate(t.mallory.secret, B)).status).toBe(429);
+    expect([...t.upstream.live]).toEqual([A]);
+    // Once the allocate has answered, a release frees the session as before.
+    expect((await t.rpc(t.alice.secret, "agent_device.lease.release", { leaseId: A })).status).toBe(200);
+    // The same through the route that ends a lease.
+    const second = t.allocate(t.alice.secret, C);
+    await soon();
+    expect((await t.call(t.alice.secret, "DELETE", `/v1/leases/${C}`)).status).toBe(200);
+    expect((await second).status).toBe(200);
+    expect((await t.rpc(t.alice.secret, "agent_device.command", { command: "press", leaseId: C })).status).toBe(200);
+    expect((await t.allocate(t.mallory.secret, D)).status).toBe(429);
+    expect([...t.upstream.live]).toEqual([C]);
+    // The same when the daemon answers the release only after it granted the lease: what counts is
+    // that the release was sent while the allocate ran.
+    expect((await t.rpc(t.alice.secret, "agent_device.lease.release", { leaseId: C })).status).toBe(200);
+    fake.releaseAnswerDelayMs = 400;
+    for (const [id, release] of [
+      [D, () => t.rpc(t.alice.secret, "agent_device.lease.release", { leaseId: D })],
+      [B, () => t.call(t.alice.secret, "DELETE", `/v1/leases/${B}`)],
+    ] as const) {
+      const allocate = t.allocate(t.alice.secret, id);
+      await soon();
+      const late = release();
+      expect((await allocate).status).toBe(200);
+      expect((await late).status).toBe(200);
+      expect((await t.rpc(t.alice.secret, "agent_device.command", { command: "press", leaseId: id })).status).toBe(200);
+      expect((await t.allocate(t.mallory.secret, C)).status).toBe(429);
+      expect([...t.upstream.live]).toEqual([id]);
+      delete fake.releaseAnswerDelayMs;
+      expect((await t.rpc(t.alice.secret, "agent_device.lease.release", { leaseId: id })).status).toBe(200);
+      fake.releaseAnswerDelayMs = 400;
+    }
+  });
+
+  it("31. an answer to `devices` that is not JSON, or that says it is and cannot be read, is an empty list or the caller's own device, never what the daemon sent", async () => {
+    const mine = "AAAAAAAA-803F-4A80-AAA5-457DAF09EC13";
+    const theirs = "BBBBBBBB-803F-4A80-AAA5-457DAF09EC13";
+    const fake: FakeOptions = { udids: { [A]: mine, [B]: theirs } };
+    const t = await setup(two, fake);
+    expect((await t.allocate(t.alice.secret, A)).status).toBe(200);
+    expect((await t.allocate(t.mallory.secret, B)).status).toBe(200);
+    const devices = async () => {
+      const answer = await t.rpc(t.alice.secret, "agent_device.command", { command: "devices", leaseId: A });
+      expect(answer.headers.get("content-type")).toBe("application/json");
+      const text = await answer.text();
+      expect(text).not.toContain(theirs);
+      return JSON.parse(text) as unknown;
+    };
+    const empty = { jsonrpc: "2.0", id: 1, result: { ok: true, data: { devices: [] } } };
+    const both = JSON.stringify({ jsonrpc: "2.0", id: 1, result: { ok: true, data: { devices: [{ id: mine }, { id: theirs }] } } });
+    // Text that names the other session's device.
+    fake.devicesRaw = { contentType: "text/plain", body: `${mine}\n${theirs}\n` };
+    expect(await devices()).toEqual(empty);
+    // A device list sent as text is read as one and filtered like any other.
+    fake.devicesRaw = { contentType: "text/plain", body: both };
+    expect(await devices()).toEqual({ jsonrpc: "2.0", id: 1, result: { ok: true, data: { devices: [{ id: mine }] } } });
+    // Called JSON, but two lines of it (a progress line, then the result).
+    fake.devicesRaw = { contentType: "application/x-ndjson", body: `{"progress":1}\n${both}\n` };
+    expect(await devices()).toEqual(empty);
+  });
+
+  it("24. at limit 2 a third lease is refused with the session-limit mark, whoever asks; releasing one frees exactly one slot", async () => {
+    const t = await setup(two);
+    expect((await t.allocate(t.alice.secret, A)).status).toBe(200);
+    expect((await t.allocate(t.mallory.secret, B)).status).toBe(200);
+    const allocates = () => t.upstream.seen.filter((s) => s.body.includes("lease.allocate")).length;
+    for (const secret of [t.mallory.secret, t.alice.secret]) {
+      const third = await t.allocate(secret, C);
+      expect(third.status).toBe(429);
+      expect(await third.json()).toEqual({
+        error: { code: "NO_CAPACITY", message: expect.stringContaining("This worker allows 2 session(s) at a time"), data: { details: { reason: "SESSION_LIMIT" } } },
+      });
+    }
+    expect(allocates()).toBe(2);
+    // A lease id that is held is another refusal, with no mark: waiting does not free it.
+    const taken = await t.allocate(t.mallory.secret, A);
+    expect(taken.status).toBe(409);
+    expect(((await taken.json()) as { error: { data?: unknown } }).error.data).toBeUndefined();
+    // One release (lease.release), one slot.
+    expect((await t.rpc(t.alice.secret, "agent_device.lease.release", { leaseId: A })).status).toBe(200);
+    expect((await t.allocate(t.mallory.secret, C)).status).toBe(200);
+    expect((await t.allocate(t.alice.secret, D)).status).toBe(429);
+    // One release (DELETE), one slot.
+    expect((await t.call(t.mallory.secret, "DELETE", `/v1/leases/${B}`)).status).toBe(200);
+    expect((await t.allocate(t.alice.secret, D)).status).toBe(200);
+    expect((await t.allocate(t.alice.secret, A)).status).toBe(429);
+    expect(allocates()).toBe(4);
+  });
+
+  it("25. a lease id taken while the request was being checked is refused without the mark (fake uptime clock, never powers anything off)", async () => {
+    // With a cost guard the allocate waits for the uptime before it reserves: two requests for one id
+    // both pass the first check, and the later one finds the id taken with a slot still free.
+    const t = await setup({ ...two, hostStop: { idleMinutes: 0, maxUptimeHours: 8 } }, {}, {
+      platform: "linux",
+      uptimeSeconds: async () => (await new Promise((r) => setTimeout(r, 100)), 600),
+      hostStopRunner: async () => ({ ok: false, out: "not run in a test" }),
+    });
+    const answers = await Promise.all([t.allocate(t.alice.secret, A), t.allocate(t.mallory.secret, A)]);
+    expect(answers.map((r) => r.status).sort()).toEqual([200, 429]);
+    const refused = (await answers.find((r) => r.status === 429)!.json()) as { error: { code: string; data?: unknown } };
+    expect(refused.error.code).toBe("NO_CAPACITY");
+    expect(refused.error.data).toBeUndefined();
+  });
+
+  it("26. a client at a full guard asks again until its wait ends, then gets the refusal it got before; the mark reaches it through the real device client", async () => {
+    const t = await setup();
+    expect((await t.allocate(t.alice.secret, A)).status).toBe(200);
+    const provider = new (class extends SimlockProvider {
+      protected override sessionLimitRetryMs = 100;
+    })({ kind: "remote", baseUrl: t.url, token: t.mallory.secret, tenant: "tapdance", runId: "tapdance", clientId: "c", source: "test" });
+    const progress: string[] = [];
+    const refusal = await provider.lease("s", { platform: "ios", ttlMs: 60_000, waitTimeoutMs: 3_000 }, { onProgress: (m) => progress.push(m) }).catch((e: unknown) => e);
+    expect(refusal).toMatchObject({
+      code: "DEVICE_ERROR",
+      message: expect.stringMatching(/^lease failed: This worker allows 1 session\(s\) at a time; another lease is running/),
+      details: expect.objectContaining({ reason: "SESSION_LIMIT" }),
+    });
+    expect(progress.some((m) => m.startsWith("Waiting for a free session on the host"))).toBe(true);
+    const lines = (await readFile(join(t.home, "worker", "audit.log"), "utf8")).trim().split("\n").map((l) => JSON.parse(l) as { client?: string; reason?: string });
+    expect(lines.filter((l) => l.client === t.mallory.token.id && l.reason === "session limit").length).toBeGreaterThan(1);
+    // The guard kept no list of who waits, and none of the asks reached Simlock.
+    expect(t.upstream.seen.filter((s) => s.body.includes("lease.allocate"))).toHaveLength(1);
+    expect((await t.rpc(t.alice.secret, "agent_device.command", { command: "press", leaseId: A })).status).toBe(200);
+  });
+});
+
 describe("cost guard (fake Simlock, fake clock, fake stop runner)", () => {
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const until = async (ok: () => boolean, ms = 2000) => {
@@ -1648,6 +2023,8 @@ describe("cost guard (fake Simlock, fake clock, fake stop runner)", () => {
     expect(body.error.code).toBe("NO_CAPACITY");
     expect(body.error.message).toContain("uptime cap (8 h)");
     expect(body.error.hint).toContain("owner set an uptime cap");
+    // Not the session limit: no mark a waiting client would ask again for.
+    expect((body.error as { data?: unknown }).data).toBeUndefined();
     expect(t.upstream.seen.some((s) => s.body.includes("lease.allocate"))).toBe(false);
     expect(c.calls).toEqual([]);
     status.leases = [];

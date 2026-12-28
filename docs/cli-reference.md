@@ -229,7 +229,7 @@ tapdance device done
 | `--profile <name>` | Boot a [device profile](#device-profiles) from this machine instead of a Simlock device. |
 | `--target <name>` | With several [connect targets](#connect): lease from this one (name or endpoint). See [routing](#routing) for what happens without it. `USAGE` when no targets are configured. |
 | `--ttl <minutes>` | Lease TTL, 1–240. Default `session.defaultTtlMinutes` (30). |
-| `--wait <seconds>` | How long to wait in the queue, 0–3600. Default `session.leaseWaitSeconds` (330). The Simlock provider waits at most 330 s. On Tapdance Cloud the command also waits for the machine to be created or started: 600 s, or this value when it is larger. |
+| `--wait <seconds>` | How long to wait in the queue, 0–3600. Default `session.leaseWaitSeconds` (330). The Simlock provider waits at most 330 s. Through a worker guard whose session limit (`limits.maxSessions`) is reached, the lease asks again every 5 s for the same time and prints "Waiting for a free session on the host"; the guard keeps no queue, so the order among waiting clients is not kept, and when the wait ends the lease fails with the guard's refusal ([several sessions at once](security/device-only-mode.md#several-sessions-at-once); unit-tested, and seen once through a real guard: [evidence](testing/evidence/2026-12-28-guard-two-sessions.md)). On Tapdance Cloud the command also waits for the machine to be created or started: 600 s, or this value when it is larger. |
 | `--settle <seconds>` | Android emulators: how long to check the guest's CPU after it has booted with no dialog in front, 0–300. Default `session.settleSeconds` (15). `0` skips the CPU check. |
 | `--no-keepalive` | Do not renew in the background. The lease ends after its TTL unless you run `device renew`. |
 | `--hold` | Stay in the foreground, renew, and release on Ctrl-C. |
@@ -1205,6 +1205,7 @@ machines ([gateway mode](deployment/gateway-mode.md)).
 | `worker login --accept-gateway-exec --gateway <url> [--label <name>] [--token-stdin] [--no-viewer]` | Join a gateway. `--accept-gateway-exec` is required: without it the command refuses with `FORBIDDEN`, because a joined gateway, and every agent token it issues, can run programs on this machine (Simlock's exec; `simctl spawn` starts any program). Pass it only on a machine you dedicate to being a worker. The worker dials out over an authenticated WebSocket; no inbound port is opened. The URL must be `wss://`, or `ws://` to a private address (loopback, RFC 1918, Tailscale 100.64/10 or `*.ts.net`); `http(s)://` is converted. The join token comes from `TAPDANCE_WORKER_TOKEN`, else stdin when piped (`--token-stdin` documents that), else a hidden prompt. `--no-viewer` leaves stream and input off. |
 | `worker logout` | Leave the gateway, turn the worker's own HTTP API back on, restart. Revoke the join token on the gateway afterwards. |
 | `worker guard start` / `pair [--scope <areas>]` / `tokens` / `revoke` / `policy` / `audit` | Device-only mode (verified on one Mac with a real simulator, and over Tailscale in the field runs with a Mac, a Google Cloud N2 VM and a rented Mac mini as hosts; the dedicated-account script is untested). A local server in front of the Simlock worker that the agent's machine reaches instead of the worker, enforcing a policy file on the host. `pair` must run in a terminal on the host (unless `TAPDANCE_GUARD_PAIR_NONINTERACTIVE` is set) and prints a token once. See [device-only mode](security/device-only-mode.md). |
+| `worker guard policy --max-sessions <n>` | Set `limits.maxSessions`, how many leases remote clients may hold through the guard at once: a whole number from 1 to 16 (default 1; anything else exits 2). Writes the policy file (its mode is kept as it was; Tapdance makes the file with mode 600) and prints the old and the new value; `--json` adds `maxSessions` (`from`, `to`) and `appliesAt: "guard-start"` to the `path` and `policy` that `worker guard policy` prints, and with the limit above 1 `sharedHost`, the line the text output also prints: the devices of every session share the host and its account, where the guard does not keep them apart. It starts and restarts nothing: a guard reads its policy when it starts, so a running guard keeps its limit until it is restarted (`worker guard uninstall`, then `worker guard install`), when no lease is running. Run on the host; no guard route changes the limit. See [several sessions at once](security/device-only-mode.md#several-sessions-at-once). Unit-tested, and run once on a Mac before a guard was started there with the limit at 2 ([evidence](testing/evidence/2026-12-28-guard-two-sessions.md)). |
 | `worker guard trust --hash-stdin --label <name> [--days <n>]` | Trust a token made on another machine by its hash, so the secret never reaches this one. Reads the SHA-256 of the whole secret (`tdg_` prefix included, 64 hex characters) from standard input, never from the command line. The lifetime defaults to and is capped at the policy's `limits.tokenDays`, as with `pair`. Trusting a hash that is already active changes nothing and exits 0 (`--json` prints `"added": false`); a malformed hash exits 2; a hash of a revoked or expired token stays refused (exit 5). `tokens` and `revoke` list and revoke it like a paired token. `scripts/host-setup.sh --public-https` runs it from instance metadata ([one-command host](deployment/one-command-host.md#public-https-instead-of-tailscale)). Unit-tested only. |
 | `worker guard install [--allow-admin-account] [--keep-awake]` / `worker guard uninstall` | Keep the guard running as a login service of this account: a LaunchAgent `dev.tapdance.guard` (`~/Library/LaunchAgents/dev.tapdance.guard.plist`, RunAtLoad + KeepAlive, log `~/Library/Logs/tapdance-guard.log`) on macOS, or `~/.config/systemd/user/tapdance-guard.service` (`Restart=on-failure`, log `~/.tapdance/worker/guard.log`, moved to `guard.log.1` at 5 MB when the service is installed; the user journal is not always kept on cloud VMs) on Linux. Same refusals as `guard start`, and refused while a `guard start` in a terminal holds the port; an unchanged running service is left alone. `--allow-admin-account` is passed on to `guard start`; `--keep-awake` runs it under `caffeinate -i` on macOS (no effect on Linux). Exit 4 if the guard does not answer within 20 s. `uninstall` stops it and removes the file; tokens and policy stay. Refused on Windows (`NOT_SUPPORTED`). `host up` installs the guard this way: it ran on a Google Cloud N2 VM (systemd) and a rented Mac mini (LaunchAgent), and the guard came back after a restart of each. See [device-only mode](security/device-only-mode.md#keep-the-guard-running). |
 | `worker cleanup` | Release device claims left behind by agent-device processes that have gone (a worker restart, the machine going offline mid-lease). Such a claim blocks the next lease of that emulator with "owned by session …". Only claims whose owner process is provably dead are touched; an unfinished screen recording of such a session is set aside (renamed `*.abandoned-<time>`) so its claim can go. `worker start`/`restart` and the worker guard (before each lease) do this on their own. |
@@ -3291,7 +3292,8 @@ Commands:
                      from standard input (this machine never sees the secret)
   tokens             List paired control machines
   revoke <id>        Revoke a paired control machine immediately (or `all`)
-  policy             Show the local policy and its file
+  policy [options]   Show the local policy and its file; --max-sessions sets how
+                     many leases remote clients may hold at once
   audit [options]    Show recent remote requests and decisions
   help [command]     display help for command
 ```
@@ -3397,10 +3399,13 @@ Options:
 ```text
 Usage: tapdance worker guard policy [options]
 
-Show the local policy and its file
+Show the local policy and its file; --max-sessions sets how many leases remote
+clients may hold at once
 
 Options:
-  -h, --help  display help for command
+  --max-sessions <n>  set limits.maxSessions (1-16) in the policy file; starts
+                      and restarts nothing: a guard reads it when it starts
+  -h, --help          display help for command
 ```
 
 ### `tapdance worker guard audit`

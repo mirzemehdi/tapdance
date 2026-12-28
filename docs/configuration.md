@@ -104,7 +104,7 @@ current directory overrides the endpoint.
 | `session.defaultTtlMinutes` | `30` | 1–240 | Lease time to live when `--ttl` / `ttl_minutes` is not given. |
 | `session.keepalive` | `true` | boolean | After `device lease`, renew in a detached background process. |
 | `session.maxSessionMinutes` | `240` | 1–1440 | The keepalive stops renewing after this long; the lease then expires on its own. |
-| `session.leaseWaitSeconds` | `330` | 0–3600 | How long a lease request may wait in the queue. The Simlock provider caps it at 330 s. |
+| `session.leaseWaitSeconds` | `330` | 0–3600 | How long a lease request may wait in the queue. The Simlock provider caps it at 330 s. A lease through a worker guard at its session limit waits the same time, asking again every 5 s. |
 | `session.idleReleaseMinutes` | `30` | 0–1440 | Release a lease nobody has used for this long. `0` never. Enforced by the background keepalive and the MCP server (not by `device lease --hold`). |
 | `session.settleSeconds` | `15` | 0–300 | Android emulators: how long a lease checks the booted guest's CPU before handing it out. `0` skips the check. Details below. |
 

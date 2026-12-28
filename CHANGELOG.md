@@ -81,7 +81,36 @@ file means the code exists, not that it has been tested on every platform.
   the list of those that apply together. Each was built and passes the unit test. None has been run
   on a device or followed by an agent.
 
+- `tapdance worker guard policy --max-sessions <n>` sets the worker guard's `limits.maxSessions`, how
+  many leases remote clients may hold through the guard at once: a whole number from 1 to 16 (the
+  default stays 1). It runs on the host, writes the policy file and prints the old and the new value
+  (`--json`: `maxSessions.from`, `maxSessions.to`, `appliesAt: "guard-start"`, and with the limit
+  above 1 `sharedHost`, a line that says the devices of every session share the host and its
+  account). It starts and restarts nothing: a guard reads its policy when it starts, so a running
+  guard keeps its limit until it is restarted. No guard route changes the limit. With the limit above 1 each token still reaches only
+  the leases it allocated, on every guard route and device command that names a lease. Unit-tested
+  with a guard that runs inside the test and a fake Simlock, and run once through a real guard on a
+  Mac with the limit at 2: two tokens each held an Android emulator at the same time, and one got
+  `404` or `403` for the other's lease
+  ([evidence](docs/testing/evidence/2026-12-28-guard-two-sessions.md)). What the guard does not separate between sessions on one host is in
+  [device-only mode](docs/security/device-only-mode.md#several-sessions-at-once).
+
 ### Changed
+
+- A lease through a worker guard whose session limit is reached waits instead of failing at once:
+  `tapdance device lease` (and the MCP tool `lease_device`, and the self-test of `tapdance host up`)
+  asks again every 5 s for as long as the lease may wait in the queue (`--wait`, default
+  `session.leaseWaitSeconds`, at most 330 s) and prints "Waiting for a free session on the host".
+  When the wait ends, or with `--wait 0`, it fails with the guard's refusal, as before. The guard
+  keeps no queue: the order among waiting clients is not kept. Only the session limit is waited
+  for. The guard marks that refusal with `error.data.details.reason: "SESSION_LIMIT"`; a client
+  from before this change ignores the mark, and against a guard from before this change a lease
+  asks once, as before. Tapdance Cloud is unchanged: a second lease on its machine is refused at
+  once. Unit-tested, and seen once through a real guard at limit 2: a third `tapdance device lease`
+  asked again every 5 s, ended with `DEVICE_ERROR` (exit code 7) and the guard's message when its
+  wait was over, and was granted once another lease was released
+  ([evidence](docs/testing/evidence/2026-12-28-guard-two-sessions.md)). The MCP tool and the self-test of
+  `tapdance host up` were not run there.
 
 - A tester type's brief and a persona's brief say five things a session that followed one had to
   work out for itself (Y-30;
@@ -138,6 +167,39 @@ file means the code exists, not that it has been tested on every platform.
 
 ### Security
 
+- Worker guard: the answer to the `devices` command held the device (id and name) of every lease on
+  the host, whichever token asked, because Simlock lists the devices of all leases of its one local
+  principal and the guard passed the answer on. With `limits.maxSessions` above 1 a token saw the
+  other sessions' devices. The guard now passes on only the device of the caller's own lease, and an
+  answer it cannot read as a device list, JSON or not, becomes an empty list. With one session the
+  answer is what it was.
+- Worker guard: a `lease.release` that Simlock answered with an error still freed the guard's
+  session, while the lease went on running on Simlock. This applied at every limit before this
+  change, at 1 too: a client could hold more live leases than `limits.maxSessions` allows, by
+  releasing each one in a way Simlock refuses and leasing again. The guard now frees the session
+  only for a release Simlock did not refuse (an answer with no error), as it takes one only when
+  Simlock granted the lease. A lease that ended on Simlock without that (its TTL ran out, or the
+  session was closed) is dropped when the next lease finds the guard full, as before.
+- Worker guard: a `lease.release`, or a `DELETE` of the lease, sent while the `lease.allocate` of the
+  same lease id was still running freed the session the guard had reserved for it. When the lease
+  was then granted, the guard had no owner for it and did not count it: a client could hold more
+  live leases than `limits.maxSessions` allows by releasing each lease id while its lease call was
+  still running. This applied at every limit before this change, at 1 too. Such a release is still
+  passed on and answered as Simlock answers it (a client that stopped waiting for a lease withdraws
+  it this way), but it frees nothing on the guard: the session stays reserved until the allocate has
+  answered, and a lease it gets is counted and belongs to the token that asked for it.
+- Worker guard: a request for an artifact or for a failed request's diagnostics passed the client's
+  `x-agent-device-lease-id` header on unchecked, and the device daemon behind the guard reads from
+  it which lease the request is about. The guard now refuses such a request when the header names a lease that is
+  not the caller's (`403`), as it already did for uploads.
+- The four fixes above are unit-tested with a guard that runs inside the test and a fake Simlock
+  (`packages/cli/src/guard/guard.test.ts` 23, 27, 28, 30, 31). Two of them were seen once through
+  a real guard with two Android emulators
+  ([evidence](docs/testing/evidence/2026-12-28-guard-two-sessions.md)): the answer to `devices` held the
+  caller's own device and not the other session's, and an artifact or diagnostics request with the
+  other session's lease id in the header was refused. A release that Simlock refuses, a release
+  sent while the allocate still runs and an answer to `devices` that is not JSON are unit-tested
+  only.
 - A worker guard passes two more exact argument lists: the read and the boolean write of the iOS
   simulator's `ReduceMotionEnabled` default (`simctl spawn … defaults read|write
   com.apple.Accessibility ReduceMotionEnabled`, the write with `-bool true` or `-bool false`), and no

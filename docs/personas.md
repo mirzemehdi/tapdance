@@ -399,7 +399,7 @@ depends on the machine: an 8 GB machine runs one, 16 GB or more runs several
 `tapdance device lease --wait <seconds>` says how long (330 seconds by default). After that the
 lease is refused with `NO_CAPACITY` or `TIMEOUT`, and the session can ask again. A machine behind
 the [worker guard](security/device-only-mode.md) serves one session at a time until its owner
-raises `limits.maxSessions`. The budgets add up the same whether the sessions run at once or one
+raises [`limits.maxSessions`](security/device-only-mode.md#several-sessions-at-once). The budgets add up the same whether the sessions run at once or one
 after another. On iOS the persona `on-the-move` and the tester type `offline` get no brief: they
 are for Android only.
 

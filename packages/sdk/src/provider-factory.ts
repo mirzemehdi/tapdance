@@ -65,7 +65,8 @@ export async function createProvider(
           hint: "Lease a device with `tapdance device lease --platform android`: that creates or starts the machine.",
         });
       }
-      return cloudGuardProvider(new SimlockProvider(remoteConnection({ endpoint, token, sessionId }), { iosBackend: config.ios.uiBackend, ...(config.ios.axePath ? { axePath: config.ios.axePath } : {}) }), endpoint);
+      // The machine runs one lease: a second one is refused at once, as before, not waited for.
+      return cloudGuardProvider(new SimlockProvider(remoteConnection({ endpoint, token, sessionId }), { iosBackend: config.ios.uiBackend, ...(config.ios.axePath ? { axePath: config.ios.axePath } : {}), waitForSession: false }), endpoint);
     }
   }
 }

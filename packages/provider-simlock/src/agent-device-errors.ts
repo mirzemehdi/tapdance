@@ -52,6 +52,12 @@ const DEAD_OWNER = /can no longer release|device release .*--stale/i;
 export const STALE_CLAIM_REASON = "STALE_DEVICE_CLAIM";
 /** `details.reason` when agent-device's daemon on the host did not answer one call (#67). */
 export const DAEMON_UNAVAILABLE_REASON = "DAEMON_UNAVAILABLE";
+/**
+ * `details.reason` of a lease a worker guard refused because its `limits.maxSessions` leases are all
+ * held. The guard sends it in the answer's `error.data.details`, where the device client reads a
+ * refusal's details; a lease waits and asks again for this refusal only.
+ */
+export const SESSION_LIMIT_REASON = "SESSION_LIMIT";
 const STALE_CLAIM_HINT =
   "An earlier session's claim on this device outlived its worker process. Lease again: a worker guard clears such claims before each lease. On the worker machine, `tapdance worker cleanup` clears them by hand.";
 

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import type { Command } from "commander";
@@ -9,7 +9,7 @@ import { releaseStaleDeviceClaims } from "@tapdance/provider-simlock";
 import { readSecret } from "./commands-setup.js";
 import { CLI_ENTRY, output, type GlobalOptions } from "./context.js";
 import { bold, dim, red, table, yellow } from "./output.js";
-import { GuardTokens, guardDir, loadPolicy, scopeNames, type GuardToken } from "./guard/policy.js";
+import { GuardPolicySchema, GuardTokens, guardDir, loadPolicy, scopeNames, type GuardToken } from "./guard/policy.js";
 import { startGuard } from "./guard/server.js";
 import { prepareLinuxUserServices,
   guardServiceEnvironment,
@@ -294,11 +294,36 @@ export function registerGuardCommands(worker: Command, globals: () => GlobalOpti
 
   guard
     .command("policy")
-    .description("Show the local policy and its file")
-    .action(async () => {
+    .description("Show the local policy and its file; --max-sessions sets how many leases remote clients may hold at once")
+    .option("--max-sessions <n>", "set limits.maxSessions (1-16) in the policy file; starts and restarts nothing: a guard reads it when it starts")
+    .action(async (o: { maxSessions?: string }) => {
       const out = output(globals());
       try {
         const { policy, path } = await loadPolicy();
+        if (o.maxSessions !== undefined) {
+          const raw = JSON.parse(await readFile(path, "utf8")) as Record<string, any>;
+          raw["limits"] = { ...(raw["limits"] ?? {}), maxSessions: /^[1-9]\d?$/.test(o.maxSessions) ? Number(o.maxSessions) : o.maxSessions };
+          const next = GuardPolicySchema.safeParse(raw);
+          if (!next.success) throw new TapdanceError("USAGE", `--max-sessions must be a whole number from 1 to 16, not "${o.maxSessions}"`);
+          const from = policy.limits.maxSessions;
+          const to = next.data.limits.maxSessions;
+          if (to !== from) await writeFile(path, `${JSON.stringify(next.data, null, 2)}\n`, { mode: 0o600 });
+          // Said wherever the limit is above 1: this output is what every owner who raises it reads.
+          const sharedHost =
+            to > 1
+              ? 'With more than one session, the devices of every session run on this one host under this one account, and the guard does not keep them apart there: read "Several sessions at once" in docs/security/device-only-mode.md.'
+              : undefined;
+          out.result({ path, policy: next.data, maxSessions: { from, to }, appliesAt: "guard-start", ...(sharedHost ? { sharedHost } : {}) }, () =>
+            [
+              path,
+              to === from ? `limits.maxSessions is already ${to}; nothing changed.` : `limits.maxSessions: ${from} → ${to}`,
+              ...(sharedHost ? [sharedHost] : []),
+              "A guard reads its policy only when it starts: one that is running keeps the limit it started with until it is restarted.",
+              dim("This command restarts nothing. When no lease is running: `tapdance worker guard uninstall`, then `tapdance worker guard install` (or stop and start `tapdance worker guard start`)."),
+            ].join("\n"),
+          );
+          return;
+        }
         out.result({ path, policy }, () => `${path}\n${JSON.stringify(policy, null, 2)}`);
       } catch (error) {
         process.exitCode = out.error(error);
