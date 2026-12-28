@@ -172,11 +172,17 @@ file means the code exists, not that it has been tested on every platform.
   after it uses it; the app of each scenario whose run installed one is removed first, so the
   pull request's build is installed as on a new device, and what else those runs did to the
   device stays. A Tapdance Cloud device and a device of another machine are released as before.
-  The reason for the wait is read from the worker's code and not yet seen in a run: with room for
-  one device, the worker gives the released device's place to a copy of the image that it boots
-  to save it, for up to five minutes after the copy is ready
-  ([the device between the two calls](docs/guides/pull-request-proof.md#the-device-between-the-two-calls)).
-  Unit-tested with a fake `tapdance` and reports written by hand; not yet run on GitHub.
+  The reason for the wait: with room for one device, the worker gives the released device's
+  place to a copy of the image that it boots to save it, for up to five minutes after the copy is
+  ready ([the device between the two calls](docs/guides/pull-request-proof.md#the-device-between-the-two-calls)).
+  That wait is the worker's behaviour and is not changed. Run on GitHub, on the runner's own
+  emulator, in four runs started by hand
+  ([evidence](docs/testing/evidence/2026-12-28-proof-base-then-pr-wait.md)): with the actions
+  before the change (v0.15.0), once, the second call's run waited 323 seconds behind such a copy
+  and the call took 382 seconds; with the actions with the change, three runs in a row, the
+  second call's run used the kept device and the call took 52, 53 and 44 seconds. A removal that
+  fails, more than one app, a job matrix and a workflow started by a pull request are
+  unit-tested only, with a fake `tapdance` and reports written by hand.
 
 ### Security
 
