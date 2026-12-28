@@ -887,7 +887,7 @@ that is not a valid tester type or has the name of another file's type (the mess
 file and what is wrong in it), that is over 64 KB or cannot be read, or whose name has other
 characters than letters, digits, dots, dashes and underscores. A folder and a link in that folder
 are not read. Exit code 8 (`NOT_SUPPORTED`) for a platform the type is not
-written for (`offline` with `--platform ios`). A file with a block of lines (`android`, `ios`) for a platform that its `platforms` leaves out is refused with exit code 2 when it is read. A line break, another control character or a character that reorders or hides text in the path of the project's folder is printed as `?`; `--json` keeps the path as it is. Unit-tested; four briefs (`reads-everything`, `odd-input`, `offline` and a project's own type on the variant `high-contrast`) were followed from a shell on an Android emulator, each before the last fixes those sessions led to ([evidence](testing/evidence/2026-12-27-tester-types.md)); the brief as it is now, the MCP tools, iOS and the other built-in types have not run on a device. The built-in type `security` ([what it covers and leaves out](tester-types.md#the-security-type)) and the lines for one platform are unit-tested; one agent followed the brief of `security` once on an Android emulator, before the lines that session led to, and none on iOS ([evidence](testing/evidence/2026-12-28-security-type.md)).
+written for (`offline` with `--platform ios`). A file with a block of lines (`android`, `ios`) for a platform that its `platforms` leaves out is refused with exit code 2 when it is read. A line break, another control character or a character that reorders or hides text in the path of the project's folder is printed as `?`; `--json` keeps the path as it is. Unit-tested; four briefs (`reads-everything`, `odd-input`, `offline` and a project's own type on the variant `high-contrast`) were followed from a shell on an Android emulator, each before the last fixes those sessions led to ([evidence](testing/evidence/2026-12-27-tester-types.md)); then the brief of each of the eleven built-in types was followed once against the Android demo app with bugs planted in it ([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)); the MCP tools and a type's own brief on iOS have not run on a device. The built-in type `security` ([what it covers and leaves out](tester-types.md#the-security-type)) and the lines for one platform are unit-tested; the brief of `security` was followed on an Android emulator, the first time before the lines that session led to ([evidence](testing/evidence/2026-12-28-security-type.md)), and its own brief not on iOS.
 
 ### `persona`
 
@@ -945,7 +945,10 @@ shell on an Android emulator, before the fixes that followed its review
 ([evidence](testing/evidence/2026-12-27-personas.md)). `tapdance-cli` 0.15.0 from npm printed the
 list and one brief on a GitHub-hosted runner, and no agent followed it
 ([evidence](testing/evidence/2026-12-28-release-0.15.0.md#one-workflow-run-for-what-the-two-releases-added)). The built-in persona `tries-to-get-in`,
-made of `says-no` and `security`, is unit-tested only.
+made of `says-no` and `security`, is not in a release. With a client built from this repository
+the brief of each of the seven built-in personas was followed once on an Android emulator and six
+once on an iOS simulator, `tries-to-get-in` among them
+([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)).
 
 ### `proof comment`
 
@@ -1003,7 +1006,9 @@ Writes one result for several finished runs into `--out <folder>` (made when it 
 `matrix.json`). A folder named twice is one run and one row. The command needs no device and no
 session, and it posts nothing. It has read the folders of real runs, all of them passed and
 finished, with one path that held no folder
-([evidence](testing/evidence/2026-12-27-runs-summary.md)); a failed or unsure run and a run that
+([evidence](testing/evidence/2026-12-27-runs-summary.md)), and the run folders of thirteen
+sessions, seven of them failed
+([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)); an unsure run and a run that
 ended early are unit-tested only, with reports written by hand ([STATUS](../STATUS.md) Y-32).
 
 There is a row per folder, the worst verdict first: the failed runs, then the folders with no
@@ -1032,7 +1037,9 @@ there, is `no-report`: it is a row that says so, never left out, and nothing say
 had no device, timed out or was stopped.
 
 **Findings.** A run folder's [`findings.json`](findings.md) is counted in its row (not in release
-0.15.0; unit-tested with folders written by hand, not read from a real run's folder). `tapdance` is
+0.15.0; unit-tested with folders written by hand, and read once from the run folders of thirteen
+sessions, where no finding was without evidence and none was reproduced:
+[evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)). `tapdance` is
 how many findings Tapdance decided, `agentWithEvidence` and `agentWithoutEvidence` how many the
 agent claims with a screenshot and with no evidence, and `reproduced` how many of all of them a
 [replay](findings.md#replay-a-finding) reproduced. As on the proof page, a replay counts by the

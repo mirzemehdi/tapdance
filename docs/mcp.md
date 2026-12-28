@@ -347,7 +347,7 @@ are marked `readOnlyHint: true`; they need no device and are no step of
 [the session's scenario](#the-session-as-a-scenario). Tapdance runs no tester and calls no model,
 and it enforces nothing of a brief but what the device calls in it set: it counts no steps and no
 minutes. The same text comes from `tapdance tester show`. See [Tester types](tester-types.md).
-Unit-tested; the tools themselves have not run in an agent's session on a device (four briefs were followed from a shell, each before the last fixes those sessions led to: [evidence](testing/evidence/2026-12-27-tester-types.md)). The brief of the built-in type `security` was followed once from a shell on an Android emulator, before the lines that session led to, and not over MCP; [the security type](tester-types.md#the-security-type) says what its mission covers and what it leaves out.
+Unit-tested; the tools themselves have not run in an agent's session on a device (four briefs were followed from a shell, each before the last fixes those sessions led to: [evidence](testing/evidence/2026-12-27-tester-types.md)). The brief of the built-in type `security` was followed from a shell on an Android emulator, the first time before the lines that session led to, and not over MCP; [the security type](tester-types.md#the-security-type) says what its mission covers and what it leaves out.
 
 ### Personas
 

@@ -131,7 +131,9 @@ the run.
   stop there.
 - **One session holds one phone.** Several testers at the same time are several sessions of your
   agent, each with a session id of its own. How many run at once is what the machine can hold:
-  [several at once on one machine](docs/personas.md#several-at-once-on-one-machine).
+  [several at once on one machine](docs/personas.md#several-at-once-on-one-machine). For an app
+  with an Android and an iOS build, "each persona" is one session for each persona on each
+  platform.
 
 ## Or set it up by hand
 

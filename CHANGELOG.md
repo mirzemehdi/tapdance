@@ -27,7 +27,10 @@ file means the code exists, not that it has been tested on every platform.
   Unit-tested. Some of the calls it names were made one by one on an Android emulator and an iOS
   simulator, and one agent followed its brief once on an Android emulator, each before the lines
   it led to; no brief of it was followed on iOS
-  ([evidence](docs/testing/evidence/2026-12-28-security-type.md)).
+  ([evidence](docs/testing/evidence/2026-12-28-security-type.md)). Later its brief was followed
+  twice more on an Android emulator, and the type was done once on Android and once on iOS as a
+  part of the persona `tries-to-get-in`
+  ([evidence](docs/testing/evidence/2026-12-28-tester-types-and-personas-measured.md)).
 - A built-in persona `tries-to-get-in`, made of `says-no` and `security`.
 - A tester type's file can hold lines for one platform only: a block `android` or `ios` with
   `mission` lines, `finding` lines or both. `tapdance tester show` and `tapdance persona show`
@@ -44,7 +47,10 @@ file means the code exists, not that it has been tested on every platform.
   For the count, the findings file and a report are read only when they are a file in a folder:
   no link at the run's folder, at a replay's folder or at one of these files is followed, and a
   report over 2 MB is not read.
-  SDK: `proofFindings`. Unit-tested with folders written by hand.
+  SDK: `proofFindings`. Unit-tested with folders written by hand, and read once from the run
+  folders of thirteen sessions: 67 findings decided by Tapdance and 95 claimed by the agents with
+  evidence, none without and none reproduced
+  ([evidence](docs/testing/evidence/2026-12-28-tester-types-and-personas-measured.md)).
 - **Several testers at once on GitHub, as a job matrix.** `actions/verify` takes `leg`: the leg
   then has a Tapdance session of its own, and so a device of its own, and uploads its runs as the
   artifact `<artifact-name>-<leg>`. `actions/comment` takes `legs`, the names of the legs: it
@@ -78,8 +84,13 @@ file means the code exists, not that it has been tested on every platform.
 - The demo apps (`examples/android-demo`, `examples/ios-demo`) have more builds broken on purpose as
   patch files under `breaks/`: fourteen for the Android app and thirteen for the iOS app, each putting
   into the app one thing that a tester type's list of findings names, and `breaks/planted-set.txt`,
-  the list of those that apply together. Each was built and passes the unit test. None has been run
-  on a device or followed by an agent.
+  the list of those that apply together. Each was built and passes the unit test. The Android app
+  with the set, and with `enter-signs-in` alone, ran on an Android emulator, where an agent
+  followed the brief of each of the eleven built-in types once: each of the fifteen patches was
+  reported by at least one session, and ten of the eleven types reported each patch planted for
+  them. The iOS app with the set ran on an iOS simulator in six persona sessions, whose reports
+  were not sorted against the patches. One run for each, sorted from the sessions' reports
+  ([evidence](docs/testing/evidence/2026-12-28-tester-types-and-personas-measured.md)).
 
 - `tapdance worker guard policy --max-sessions <n>` sets the worker guard's `limits.maxSessions`, how
   many leases remote clients may hold through the guard at once: a whole number from 1 to 16 (the
@@ -125,7 +136,8 @@ file means the code exists, not that it has been tested on every platform.
   plain test values, never a real account's or a real person's, named in the report (the report's
   list has them), since typed text is written into the scenario file as typed. The swipe line says
   that a swipe up brings what is below onto the screen and is the scroll down a reply may name.
-  Unit-tested, and no session has followed these lines. Before the review fixes, three things were
+  Unit-tested, and sessions have since followed briefs that hold these lines
+  ([evidence](docs/testing/evidence/2026-12-28-tester-types-and-personas-measured.md)). Before the review fixes, three things were
   checked by hand on an Android emulator
   ([evidence](docs/testing/evidence/2026-12-28-brief-lines.md)): a filled field was no longer
   found by its label and was found by the value it showed; a launch with no relaunch brought the
@@ -143,13 +155,28 @@ file means the code exists, not that it has been tested on every platform.
   finding. `interrupted` stays away about 5 seconds after Home before it starts the app again, and
   as long in the app switcher before it comes back. `in-a-hurry` closes a hint, a tour and a dialog
   the quickest way that does not agree to something, where "the first way it offers" could be a Yes.
-  `odd-input` says what a kind of value is: one of its three lines of values. Unit-tested, and no
-  session has followed these lines.
+  `odd-input` says what a kind of value is: one of its three lines of values. Unit-tested, and
+  seven sessions then followed briefs with these lines: `interrupted` stayed away 5 seconds and
+  reported the planted bug it had missed before, and `in-a-hurry` tapped a control with neither
+  text nor id at a point
+  ([evidence](docs/testing/evidence/2026-12-28-tester-types-and-personas-measured.md)).
 
 - Docs: the README has four sentences to say to your agent for testing as a tester type or a
   persona, and [personas](docs/personas.md#several-at-once-on-one-machine) says how several run at
-  the same time on one machine: one session each, with a session id of its own. No such run was
-  recorded. STATUS.md row Y-30 counts eleven built-in tester types and seven personas.
+  the same time on one machine: one session each, with a session id of its own. One such run was
+  recorded: thirteen sessions, seven personas on Android and six on iOS, three at a time on one
+  Mac, read into one result
+  ([evidence](docs/testing/evidence/2026-12-28-tester-types-and-personas-measured.md)). STATUS.md row Y-30 counts eleven built-in tester types and seven personas.
+- Docs: [personas](docs/personas.md#several-at-once-on-one-machine) says what the agent that
+  planned that run did not find there. For an app with an Android and an iOS build, "each
+  persona" is one session for each persona on each platform; the two sessions of one persona in
+  one project are told a scenario file and a run folder of their own, with the platform as a
+  suffix; with no change under review `checks-a-change` leaves `the-change` out, noted as not
+  tried; and more sessions than the machine runs devices wait their turn. The status lines there
+  say that a client built from this repository prints the version `0.15.0` too, and has what the
+  release does not. The docs and STATUS.md say what the measured sessions showed and what they
+  did not: one run for each type and build on one small demo app, findings that are the agents'
+  claims, and verdicts that came from the accessibility audit.
 
 ### Fixed
 

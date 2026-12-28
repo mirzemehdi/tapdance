@@ -574,7 +574,9 @@ the ones the agent claims, with evidence and without, and how many a replay in t
 reproduced; a count changes no verdict (unit-tested with folders written by hand; not in release
 0.15.0). `tapdance proof comment` takes a
 matrix folder too, as one run. Both have read the folders of real runs, all of them passed and
-finished ([evidence](testing/evidence/2026-12-27-runs-summary.md)); a failed or unsure run and a run
+finished ([evidence](testing/evidence/2026-12-27-runs-summary.md)), and `tapdance proof summary`
+has read seven failed runs among thirteen
+([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)); an unsure run and a run
 that ended early are unit-tested only, with reports written by hand ([STATUS](../STATUS.md) Y-32).
 
 ```bash

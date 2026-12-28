@@ -3,12 +3,23 @@
 > **Status:** unit-tested, and four briefs were followed from a shell on an Android emulator, each
 > before the last fixes those sessions led to: the built-in types `reads-everything`, `odd-input`
 > and `offline`, and a project's own type on the variant `high-contrast`
-> ([evidence](testing/evidence/2026-12-27-tester-types.md)). Not seen on a device: the brief as it is
-> now, the MCP tools, iOS, the other eight built-in types and a refused read of high contrast. The
-> type `security` and the lines of a file for one platform are unit-tested. One agent followed the
-> brief of `security` once on an Android emulator, before the lines that session led to; on iOS
-> no brief of it was followed, and single calls were made
-> ([evidence](testing/evidence/2026-12-28-security-type.md)).
+> ([evidence](testing/evidence/2026-12-27-tester-types.md)). Then, with a client built from this
+> repository, the brief of each of the eleven built-in types was followed once from a shell on an
+> Android emulator, against the Android demo app with bugs planted in it, and seven more sessions
+> followed after seven lines were reworded. Every planted bug was reported by at least one
+> session; ten of the eleven types reported each bug planted for them, and `interrupted` missed
+> one and reported it in its second session; four types on the app with no planted bug reported
+> no planted bug's effect. That is one run for each type and build on one small demo app, sorted
+> from the sessions' reports
+> ([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)).
+> Not seen on a device: the MCP tools, a type's own brief on iOS (there eight of the eleven types
+> were followed, only as the parts of a persona), a session that ended stuck and a refused read of
+> high contrast.
+> The type `security` and the lines of a file for one platform are unit-tested. One agent followed
+> the brief of `security` once on an Android emulator, before the lines that session led to, and
+> single calls were made on iOS
+> ([evidence](testing/evidence/2026-12-28-security-type.md)); its own brief was not followed on
+> iOS ([the security type](#the-security-type)).
 > [STATUS.md](../STATUS.md), rows Y-30 and Y-31.
 
 A tester type is one kind of person using an app: someone who opens it for the first time, someone
@@ -197,8 +208,9 @@ provider does.
 
 Four more lines are in every brief, each for something a session had to work out for itself
 ([evidence](testing/evidence/2026-12-27-personas.md#what-the-brief-did-not-say)). They are
-unit-tested, and no session has followed them; what was checked by hand on an Android emulator is
-said with each ([evidence](testing/evidence/2026-12-28-brief-lines.md)):
+unit-tested, and sessions have since followed briefs that hold them
+([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md#round-2-the-app-with-no-patch-and-three-types-again));
+what was checked by hand on an Android emulator is said with each ([evidence](testing/evidence/2026-12-28-brief-lines.md)):
 
 - **Coming back into the app.** The tools list gives `launch_app` with no relaunch
   (`tapdance app launch <appId>`) and says what it does: it brings the app to the front and does
@@ -213,7 +225,8 @@ said with each ([evidence](testing/evidence/2026-12-28-brief-lines.md)):
 - **Input the brief does not give.** The agent uses the test values the user or the project gives.
   When there are none it makes up values that are plainly test values, never a real account's or a
   real person's, and names them in its report, whose list at the end of the brief has them: typed
-  text is written into the scenario file as typed. Not seen on a device.
+  text is written into the scenario file as typed. One session's report names the project's test
+  account and one address it made up at an example domain.
 - **Which way a swipe goes.** The direction is the finger's: a swipe up brings what is below onto
   the screen. A reply names the swipe first and may name a scroll after it, which is the same move
   seen from the content (a swipe up is a scroll down). Seen on the emulator:
@@ -223,7 +236,8 @@ One line is `reads-everything`'s own: its mission starts with a line the agent d
 lease and before it sets the device variant, whatever part 3 says about the order. The agent starts
 the app new and takes a screenshot of its first screen, which shows that screen at the device's own
 text size, to compare with when a text seems to keep its size at the largest one. No other built-in
-type has such a line, and no session has followed it ([limits](#limits)).
+type has such a line ([limits](#limits)). One session's report says it saw the first screen at
+the device's own text size before the largest.
 
 `--app <appId>` and `--platform <platform>` (MCP: `app_id`, `platform`) write the app and the
 platform into the calls; without them the brief has `<the app's id>` and `<android or ios>` to fill
@@ -360,10 +374,16 @@ g. Report: this tester type, how the session ended in one of three words (finish
 Android emulator and an iOS simulator with the demo apps, and then one agent in a separate session
 followed the printed brief once on an Android emulator, with the command line
 ([evidence](testing/evidence/2026-12-28-security-type.md)). The lines were reworded after each of
-the two, and the lines as they are now have not run. No brief of it was followed on iOS, and none
-over MCP. The demo apps have no sign-out, no link, no provider, no stored token and no debuggable
-build, so most of the mission was not exercised: in the session the link, intent, provider and
-sign-out lines were not tried, and the listing and the pull were refused.
+the two. Since then the brief was followed twice more on an Android emulator, against the demo
+app with bugs planted in it, the second time with the lines as they are now, and the type was
+done once on Android and once on iOS as the second type of the persona `tries-to-get-in`
+([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)). The type's own
+brief was not followed on iOS, and none over MCP.
+The demo apps as they are have no sign-out, no link, no provider, no stored token and no
+debuggable build, so most of the mission was not exercised: in the first session the link, intent,
+provider and sign-out lines were not tried, and the listing and the pull were refused. The two
+later sessions of the type's own brief signed out, on the app with the planted bugs, which has a
+Sign out button; the link, intent and provider lines were not tried in them either.
 
 Tapdance looks at an app's security in two ways. The
 [security checks with no model](scenarios.md#security-checks-with-no-model) need no agent: every
@@ -578,12 +598,15 @@ asked for. `app` and `platform` are what was passed, and `brief` is the text. Th
   the device variant was set or put back.
 - One brief is one type. Several types one after another in one session are a
   [persona](personas.md): a name, one line and the types it is made of, printed as one brief by
-  `tapdance persona show` (unit-tested, and one brief was followed once on an Android emulator).
+  `tapdance persona show` (unit-tested, and the brief of each of the seven built-in personas was
+  followed once on an Android emulator and the briefs of six once on an iOS simulator).
   Types done at the same time are not built. Several types at the same time on one machine are
   several sessions of your agent, each with a session id of its own
-  ([several at once on one machine](personas.md#several-at-once-on-one-machine)); no such run was
-  recorded. The saved sessions of several types can be replayed
-  at the same time on GitHub, as the legs of a job matrix
+  ([several at once on one machine](personas.md#several-at-once-on-one-machine)): Tapdance has no
+  command that starts them, and such runs were recorded, type sessions two at a time and persona
+  sessions three at a time
+  ([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)). The saved
+  sessions of several types can be replayed at the same time on GitHub, as the legs of a job matrix
   ([several testers at once](guides/pull-request-proof.md#several-testers-at-once)).
 - The SDK has the same as functions: `listTesterTypes`, `getTesterType`, `testerBrief`,
   `parseTesterType` and `testerTypesDir`.
