@@ -9,10 +9,12 @@
 > followed after seven lines were reworded. Every planted bug was reported by at least one
 > session; ten of the eleven types reported each bug planted for them, and `interrupted` missed
 > one and reported it in its second session; four types on the app with no planted bug reported
-> none. That is one run for each type and build on one small demo app, sorted from the sessions'
-> reports ([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)).
-> Not seen on a device: the MCP tools, a type's own brief on iOS (there the types were followed
-> only as the parts of a persona), a session that ended stuck and a refused read of high contrast.
+> no planted bug's effect. That is one run for each type and build on one small demo app, sorted
+> from the sessions' reports
+> ([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)).
+> Not seen on a device: the MCP tools, a type's own brief on iOS (there eight of the eleven types
+> were followed, only as the parts of a persona), a session that ended stuck and a refused read of
+> high contrast.
 > The type `security` and the lines of a file for one platform are unit-tested. One agent followed
 > the brief of `security` once on an Android emulator, before the lines that session led to, and
 > single calls were made on iOS
@@ -596,12 +598,15 @@ asked for. `app` and `platform` are what was passed, and `brief` is the text. Th
   the device variant was set or put back.
 - One brief is one type. Several types one after another in one session are a
   [persona](personas.md): a name, one line and the types it is made of, printed as one brief by
-  `tapdance persona show` (unit-tested, and one brief was followed once on an Android emulator).
+  `tapdance persona show` (unit-tested, and the brief of each of the seven built-in personas was
+  followed once on an Android emulator and the briefs of six once on an iOS simulator).
   Types done at the same time are not built. Several types at the same time on one machine are
   several sessions of your agent, each with a session id of its own
-  ([several at once on one machine](personas.md#several-at-once-on-one-machine)); no such run was
-  recorded. The saved sessions of several types can be replayed
-  at the same time on GitHub, as the legs of a job matrix
+  ([several at once on one machine](personas.md#several-at-once-on-one-machine)): Tapdance has no
+  command that starts them, and such runs were recorded, type sessions two at a time and persona
+  sessions three at a time
+  ([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)). The saved
+  sessions of several types can be replayed at the same time on GitHub, as the legs of a job matrix
   ([several testers at once](guides/pull-request-proof.md#several-testers-at-once)).
 - The SDK has the same as functions: `listTesterTypes`, `getTesterType`, `testerBrief`,
   `parseTesterType` and `testerTypesDir`.

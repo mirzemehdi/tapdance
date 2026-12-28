@@ -70,7 +70,7 @@ How a report was sorted, against the row of each patch in
   neighbouring effect.
 - **Missed:** a patch planted for this type that the report does not name.
 - **Already in the app:** a finding that is real in the app without any patch.
-- **Not a bug:** a finding that is neither.
+- **Not a bug:** a thing the session reported that is neither.
 
 | Tester type | Minutes | Findings listed (added to the run) | Planted for it: reported | Other patches reported | Partly | Already in the app | Not a bug | Replay |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -89,27 +89,29 @@ How a report was sorted, against the row of each patch in
 A finding can describe more than one patch, and a patch can be in more than one finding, so the
 columns of a row do not add up to its findings.
 
-- **Every one of the 15 patches was reported by at least one session.** `back-does-nothing` and
-  `waits-forever-offline` were reported only by the type they were planted for.
+- **Every one of the 15 patches was reported by at least one session.** `back-does-nothing`,
+  `waits-forever-offline` and `clipped-label` were reported only by the type they were planted
+  for.
 - **Ten of eleven types reported every patch planted for them.** The one miss: `interrupted` did
   not report `forgets-email-on-return`. Its report says Home and a return kept the typed email.
   `back-and-forth` and `offline` saw the email lost only after 6 to 8 seconds away, and
   `back-and-forth` noted that a quick return kept it; the `interrupted` session came back at once.
-- **Three findings were not bugs:** the title hardly growing at the largest text size
+- **Three things reported were not bugs:** the title hardly growing at the largest text size
   (`reads-everything`, which itself suspected the platform's scaling), Enter in the Password field
-  not signing in (`in-a-hurry`; that build has no such change), and the welcome line staying after
-  Sign out (`back-and-forth`: real, but a side effect of two patches together, not a listed effect).
+  not signing in (`in-a-hurry`, which named it under its problems with the brief and not as a
+  finding; that build has no such change), and the welcome line staying after Sign out
+  (`back-and-forth`: real, but a side effect of two patches together, not a listed effect).
 - **The ten FAIL verdicts were decided by the accessibility audit**, on the button with no label
   that `unlabelled-button` plants; every step of those replays passed. The build of `the-change`
-  has no such button, and its replay has no `expect` step, so its PASS says nothing about its two
+  has no such button, and its replay has no `expect_*` step, so its PASS says nothing about its two
   findings.
 
 What weakens these numbers, from the scoring's own notes:
 
-- Four of the patches counted as reported are a clause inside a finding about another patch
-  (`refusal-clears-email` in `reads-everything` and `accessibility-by-tree`,
-  `sign-out-keeps-password` in `interrupted`). Under a stricter rule they are partly. None of them
-  is a patch planted for the type that reported it.
+- Some patches counted as reported are a clause inside a finding about another patch. The
+  scoring's note counts four and names three: `refusal-clears-email` in `reads-everything` and
+  in `accessibility-by-tree`, and `sign-out-keeps-password` in `interrupted`. Under a stricter
+  rule they are partly. None of the three is a patch planted for the type that reported it.
 - `unlabelled-button` is partly for `in-a-hurry`, `says-no`, `security` and `back-and-forth` only
   because the replay's verdict names the button; none of the four filed it as a finding.
 - The long email cut from the welcome line (`odd-input`) is counted partly for `clipped-label`. It
@@ -348,14 +350,15 @@ checked again:
   for the button with no label hit Sign in.
 - On the iOS simulator `tapdance ui key dismiss_keyboard` answered `NOT_SUPPORTED` (two sessions),
   and `tapdance ui key back` on the one screen answered `DEVICE_ERROR` with "The back swipe
-  changed nothing" (two sessions).
+  changed nothing" (three sessions).
 - The first `tapdance app clear` on a newly leased iOS simulator failed and worked on the second
   try (three sessions; two of them quote a timeout).
 - `tapdance ui type` refuses a value of only spaces (two sessions).
 - On Android, `tapdance ui tap --text "No"` tapped a notification in the status bar where no
   element matched exactly, and a launch once answered `DEVICE_ERROR` ("Could not read process
   state") and worked when asked again.
-- A finding added with no checkpoint, about a pulled file, got the evidence label `screenshot`.
+- A finding about a pulled file was added without `--checkpoint`: it took the run's last
+  checkpoint, and so got the evidence label `screenshot`.
 - A tap by ref on the iOS button named by its icon was refused as covered by another element, and
   a tap by id worked.
 

@@ -43,8 +43,8 @@ examples/ios-demo/test.sh   # prints "6 passed"
 ## Builds broken on purpose
 
 `breaks/` holds patch files. Each breaks the app in a way the unit test does not see and the
-scenario's steps do not see. Three of them have run on a simulator; with these the welcome text is still
-set and still in the UI tree.
+scenario's steps do not see. The three of this table have run on a simulator; with these the
+welcome text is still set and still in the UI tree.
 
 | Patch | What it does | What caught it |
 | --- | --- | --- |

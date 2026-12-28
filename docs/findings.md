@@ -7,8 +7,10 @@ for it. The run's proof page and its message for a chat list them.
 Unit-tested with a fake provider. Run from the command line on an Android emulator and on an iOS
 simulator ([evidence](testing/evidence/2026-12-27-findings-file.md)): a crash and fault lines as
 findings Tapdance decided on Android, no file from a clean run on both, claims added to those runs,
-and the same fingerprint for the same screen over several runs. Not seen on a device: an
-accessibility finding, an iOS crash, a run with a baseline or a recording, and
+and the same fingerprint for the same screen over several runs. Findings Tapdance decided from
+the accessibility audit were in the run folders of seven later sessions on an Android emulator, 67
+in all ([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)). Not seen
+on a device: an iOS crash, a run with a baseline or a recording, and
 everything this page says about notes, about texts cut after their secrets are taken out and about
 files that are refused, which was changed after those runs and is unit-tested only. The MCP tool
 `add_finding` was called once on an Android emulator, with a checkpoint and the run's folder, and
