@@ -11,9 +11,11 @@
 > `tapdance-cli` 0.15.0 from npm listed the six built-in personas and printed that brief on a
 > GitHub-hosted runner, and the MCP tools `list_personas` and `get_persona_brief` answered a script
 > with the list and two briefs; no agent followed one
-> ([evidence](testing/evidence/2026-12-28-release-0.15.0.md)). Not seen: an agent following a brief
-> with the released client or one it got from the MCP tools, and a persona followed on an app
-> other than the demo apps. In release 0.15.0 and later;
+> ([evidence](testing/evidence/2026-12-28-release-0.15.0.md)). With `tapdance-cli` 0.16.0 from npm
+> an agent followed the brief of `tries-to-get-in` once on an Android emulator
+> ([evidence](testing/evidence/2026-12-28-release-0.16.0.md)). Not seen: an agent following the
+> brief of another persona with the released client, a brief it got from the MCP tools, and a
+> persona followed on an app other than the demo apps. In release 0.15.0 and later;
 > `tries-to-get-in` is in release 0.16.0 and later: release 0.15.0 lists six personas, and the client
 > built from this repository for those sessions listed seven and printed the same version, `0.15.0`.
 > [STATUS.md](../STATUS.md), row Y-30.

@@ -861,7 +861,7 @@ Builder does not take `text`.
 - **The legs of a job matrix each need `leg`.** Without it they share one Tapdance session and so
   one device, the first to finish releases it, and they upload under one artifact name. With it each
   leg has a session and an artifact of its own ([several testers at once](#several-testers-at-once):
-  unit-tested, not run on GitHub, in release 0.16.0 and later). A `container:` job has not been tried.
+  unit-tested, and run on GitHub; in release 0.16.0 and later). A `container:` job has not been tried.
 - **With release 0.12.0, a run asked for by a comment does not change the pull request's list of
   checks.** The list shows the checks of the run a push started. When the comment cancelled that
   run, the list shows them as cancelled, while the proof comment under it is from the run that

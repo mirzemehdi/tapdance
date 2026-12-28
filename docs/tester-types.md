@@ -12,9 +12,12 @@
 > no planted bug's effect. That is one run for each type and build on one small demo app, sorted
 > from the sessions' reports
 > ([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)).
-> Not seen on a device: the MCP tools, a type's own brief on iOS (there eight of the eleven types
-> were followed, only as the parts of a persona), a session that ended stuck and a refused read of
-> high contrast.
+> With `tapdance-cli` 0.16.0 from npm, `says-no` and `security` were followed once on an Android
+> emulator as the parts of the persona `tries-to-get-in`
+> ([evidence](testing/evidence/2026-12-28-release-0.16.0.md)).
+> Not seen on a device: the MCP tools, a type's own brief with the client from npm, a type's own
+> brief on iOS (there eight of the eleven types were followed, only as the parts of a persona), a
+> session that ended stuck and a refused read of high contrast.
 > The type `security` and the lines of a file for one platform are unit-tested. One agent followed
 > the brief of `security` once on an Android emulator, before the lines that session led to, and
 > single calls were made on iOS

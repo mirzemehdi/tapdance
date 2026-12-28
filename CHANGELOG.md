@@ -10,6 +10,20 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Changed
+
+- Docs: the record of release 0.16.0 from npm and at its tag
+  ([evidence](docs/testing/evidence/2026-12-28-release-0.16.0.md)). With `tapdance-cli` 0.16.0
+  from npm an agent followed the brief of the persona `tries-to-get-in` once on an Android
+  emulator, and `tapdance proof summary` counted that run's findings; on GitHub, with the actions
+  of `v0.16.0`, the second verify call of a job used the device the first had kept, and three legs
+  of a job matrix passed into one comment and one result. STATUS.md (rows E-10, Y-24, Y-30 and
+  Y-32), [personas](docs/personas.md), [tester types](docs/tester-types.md) and ROADMAP.md say
+  that, and what was still not seen with the released client: the other six personas and a single
+  tester type followed by an agent, iOS, the MCP tools, a finding's replay, and the worker guard's
+  session limit on a host. The pull request guide's note on `leg` no longer says the input was
+  not run on GitHub.
+
 ## [0.16.0] - 2026-12-28
 
 ### Added
