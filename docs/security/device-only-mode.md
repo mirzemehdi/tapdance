@@ -235,7 +235,9 @@ ask again every 5 s while the guard answers that its session limit is reached, f
 lease may wait in the queue: `--wait`, by default `session.leaseWaitSeconds` (330), at most 330 s. A
 progress line says "Waiting for a free session on the host". When the wait ends, or with `--wait 0`,
 the lease fails with the guard's refusal, as before: the client reports `DEVICE_ERROR` (exit code 7),
-"lease failed: This worker allows N session(s) at a time". The guard keeps no queue and no list of who
+"lease failed: This worker allows N session(s) at a time". A lease the guard let through meanwhile
+that is still waiting for a device when the wait ends is a `TIMEOUT`, like any lease that waits for a
+device. The guard keeps no queue and no list of who
 waits: the order among waiting clients is not kept, and the session goes to whichever client asks
 first after it is free. Only the session limit is waited for, not a host that is powering off, a build
 that is running or any other refusal. A client older than this, or a guard older than this, behaves as

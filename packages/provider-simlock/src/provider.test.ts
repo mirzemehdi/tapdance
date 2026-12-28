@@ -1533,6 +1533,8 @@ describe("leases on a slow or just-started host (#79, #92, #94, #101, #102; MOCK
     warmUpTimeoutMs?: number;
     catalog?: unknown;
     options?: SimlockProviderOptions;
+    /** Called for each lease.release the provider sends. */
+    release?: () => void;
   }) {
     let leaseId: string | undefined;
     const pressed: Array<Record<string, unknown>> = [];
@@ -1551,7 +1553,7 @@ describe("leases on a slow or just-started host (#79, #92, #94, #101, #102; MOCK
           leaseId = p.leaseId;
           return o.allocate(p);
         },
-        release: async () => ({ released: true }),
+        release: async () => (o.release?.(), { released: true }),
       },
       sessions: { close: async () => ({}) },
       apps: { open: async () => ({}) },
@@ -1662,6 +1664,55 @@ describe("leases on a slow or just-started host (#79, #92, #94, #101, #102; MOCK
     const off = fakeHost({ allocate: async () => (calls++, full()), options: { waitForSession: false } });
     await expect(off.p.lease("s", { ...request, waitTimeoutMs: 5_000 })).rejects.toMatchObject(was);
     expect(calls).toBe(1);
+  });
+
+  it("when the wait ends at a full guard: between two asks the next ask is not sent and the lease ends as the guard's refusal, a refusal that comes late is that refusal too, and an ask cut off while it was open is the timeout it was", async () => {
+    const was = { code: "DEVICE_ERROR", message: `lease failed: ${FULL}`, retryable: false };
+    const timeout = { code: "TIMEOUT", retryable: true, message: "No device was granted within 0 s; the request was withdrawn" };
+    const cutOff = () => Promise.reject(new DOMException("This operation was aborted", "AbortError"));
+    const signalOf = (a: unknown) => (a as { signal?: AbortSignal }).signal!;
+    // Resolves once the wait's signal has fired (at once when it already has).
+    const waitEnded = (signal: AbortSignal) => (signal.aborted ? Promise.resolve() : new Promise<void>((r) => signal.addEventListener("abort", () => r(), { once: true })));
+
+    // The wait ends while the lease sleeps between two asks. To make that certain, the sleep that
+    // follows the first refusal is made longer than the whole wait: the progress line is printed
+    // after the lease has decided to sleep and before it sleeps.
+    let calls = 0;
+    let released = 0;
+    const between = fakeHost({ allocate: async (a) => (calls++, signalOf(a).aborted ? cutOff() : full()), release: () => released++ });
+    const sleepPastTheWait = (m: string) => {
+      if (m.startsWith("Waiting for a free session")) (between.p as unknown as { sessionLimitRetryMs: number }).sessionLimitRetryMs = 150;
+    };
+    await expect(between.p.lease("s", { ...request, waitTimeoutMs: 100 }, { onProgress: sleepPastTheWait })).rejects.toMatchObject(was);
+    // The ask after the sleep was not sent.
+    expect(calls).toBe(1);
+    // The lease id it asked with is withdrawn, as after any wait that ended.
+    expect(released).toBe(1);
+
+    // The second ask is still open when the wait ends. A refusal that then arrives is the guard's
+    // refusal. An ask that is cut off, as the device client does with a request whose signal fired,
+    // may have been let through by the guard and be waiting for a device: the timeout.
+    for (const [second, outcome] of [[full, was], [cutOff, timeout]] as const) {
+      calls = 0;
+      released = 0;
+      const host = fakeHost({
+        allocate: async (a) => {
+          if (++calls === 1) return full();
+          await waitEnded(signalOf(a));
+          return second();
+        },
+        release: () => released++,
+      });
+      await expect(host.p.lease("s", { ...request, waitTimeoutMs: 100 })).rejects.toMatchObject(outcome);
+      expect(calls).toBe(2);
+      expect(released).toBe(1);
+    }
+
+    // A wait that ends with no answer from a full guard is the timeout it was.
+    released = 0;
+    const silent = fakeHost({ allocate: async (a) => (await waitEnded(signalOf(a)), cutOff()), release: () => released++ });
+    await expect(silent.p.lease("s", { ...request, waitTimeoutMs: 100 })).rejects.toMatchObject(timeout);
+    expect(released).toBe(1);
   });
 
   it("says whether a spare is ready and where a waiting request stands (#92)", async () => {

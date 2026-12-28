@@ -699,7 +699,7 @@ export class SimlockProvider implements DeviceProvider {
         ttlMs: request.ttlMs,
         ...(signal ? { signal } : {}),
       });
-      lease = await this.whenSessionFree(allocate, waitMs, signal, options.onProgress);
+      lease = await this.whenSessionFree(allocate, waitMs, signal, options.onProgress, waitSignal);
     } catch (error) {
       // No lease, so no release will drop this attempt's cached client (review).
       this.clients.delete(agentDeviceSession);
@@ -708,6 +708,10 @@ export class SimlockProvider implements DeviceProvider {
         // after 59 s while the client had lost the link). Ask it to drop the lease id we chose, so a
         // late grant does not hold a device until its TTL; best effort, never in the way of the error.
         await client.leases.release({ leaseId, deviceKey: "", tenant: base.tenant, runId: base.runId, clientId: base.clientId } as never).catch(() => undefined);
+        // The answer was a full guard's refusal (the wait ended between two asks, or the refusal came
+        // after it ended): the lease ends as that refusal. An ask cut off while it was open is the timeout.
+        const refused = fromAgentDeviceError(error, "lease");
+        if (refused.details?.["reason"] === SESSION_LIMIT_REASON) throw refused;
         throw new TapdanceError("TIMEOUT", `No device was granted within ${Math.round((waitMs ?? 0) / 1000)} s; the request was withdrawn`, {
           hint: "Every matching device is busy or still booting. Retry, raise session.leaseWaitSeconds, or ask for another model. If the host granted it anyway, it ends at its TTL; `tapdance devices` shows what runs.",
         });
@@ -770,19 +774,25 @@ export class SimlockProvider implements DeviceProvider {
    * Runs a lease request and, while a worker guard answers that its session limit is reached, asks
    * again every `sessionLimitRetryMs` for as long as the request may wait (`waitMs`, the queue wait).
    * The guard keeps no queue, so whoever asks first after a session ends gets it. When the wait runs
-   * out, or there is none, the guard's refusal is thrown as it came. Any other refusal is never asked
+   * out between two asks, or there is none, the guard's refusal is thrown as it came, and no ask is
+   * sent once the wait's own signal (`waitSignal`) has fired. An ask that signal cuts off while it is
+   * open throws what the cut-off threw: the guard may have let it through, and it then waited for a
+   * device. Any other refusal is never asked
    * again, and a guard that does not mark its refusal (see SESSION_LIMIT_REASON) is asked once.
    */
-  private async whenSessionFree<T>(allocate: () => Promise<T>, waitMs: number | undefined, signal: AbortSignal | undefined, onProgress?: (message: string) => void): Promise<T> {
+  private async whenSessionFree<T>(allocate: () => Promise<T>, waitMs: number | undefined, signal: AbortSignal | undefined, onProgress?: (message: string) => void, waitSignal?: AbortSignal): Promise<T> {
     const started = Date.now();
     let saidAt: number | undefined;
+    let refusal: unknown;
     for (;;) {
+      if (refusal !== undefined && waitSignal?.aborted) throw refusal;
       try {
         return await allocate();
       } catch (error) {
         const waited = Date.now() - started;
         const full = this.options.waitForSession !== false && fromAgentDeviceError(error, "lease").details?.["reason"] === SESSION_LIMIT_REASON;
         if (!full || signal?.aborted || waited + this.sessionLimitRetryMs >= (waitMs ?? 0)) throw error;
+        refusal = error;
         if (saidAt === undefined || Date.now() - saidAt >= 15_000) {
           onProgress?.(`Waiting for a free session on the host (its session limit is reached); asking again every ${Math.round(this.sessionLimitRetryMs / 1000)} s (${Math.round(waited / 1000)} s)`);
           saidAt = Date.now();

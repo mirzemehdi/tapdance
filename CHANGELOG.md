@@ -180,6 +180,8 @@ file means the code exists, not that it has been tested on every platform.
 
 ### Fixed
 
+- A lease that waits at a full worker guard ends as the guard's refusal (`DEVICE_ERROR`) when its wait runs out between two asks or the refusal comes after the wait ended; both could end as `TIMEOUT`. An ask still open when the wait ends is `TIMEOUT`, as before (unit-tested only).
+
 - `tapdance ui swipe --direction <dir>` (MCP `swipe`) with no `--until` answers with the finger's
   direction first, for example `Swiped up: Sent a scroll down. Movement was not verified.`. It
   answered with agent-device's sentence about the scroll alone, which names the content's
