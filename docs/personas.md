@@ -182,7 +182,8 @@ The rules, each the smallest one that is true:
   (`platforms` in JSON, left out when both platforms run every type).
 - **One session.** One device, one lease, one scenario file (`persona-<name>.scenario.yaml`), one
   replay, one run folder (`runs/persona-<name>`), one `findings.json` and one release, at the end
-  and not once per type. When a type ends, the agent puts back the device settings its mission
+  and not once per type. A brief printed with `--platform` has the platform in both names:
+  `persona-<name>-android.scenario.yaml` and `runs/persona-<name>-android`. When a type ends, the agent puts back the device settings its mission
   changed and its device variant, writes down how it ended (finished, out of budget or stuck), and
   starts the next one. A type that is stuck does not end the session.
 - **A finding names its type.** The brief's call has the type's name at the start of the finding's
@@ -206,7 +207,11 @@ three of them say was checked by hand on an Android emulator
 them ([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)).
 
 `--app <appId>` and `--platform <platform>` (MCP: `app_id`, `platform`) write the app and the
-platform into the calls, as for a tester type.
+platform into the calls, as for a tester type. A platform given this way is also in the names of
+the scenario file and the run folder, in every line of the brief that has them:
+`persona-<name>-<platform>.scenario.yaml` and `runs/persona-<name>-<platform>`. With no platform
+given the names have no such part, also for a persona that runs on one platform only
+(unit-tested).
 
 ### A whole brief
 
@@ -294,7 +299,7 @@ A finding is written into findings.json of a scenario run and points at a checkp
 - At the screen that shows a finding, take a screenshot with a note of at most 90 characters that names the screen, each note once: take_screenshot {"note":"<the screen>"}  (shell: tapdance screenshot --note "<the screen>"). Over MCP that screenshot becomes a checkpoint step of that name in the session's scenario; from a shell you write that checkpoint step yourself (part 6).
 - Keep for yourself: one line that says what is wrong, what you saw, what you expected, and the note.
 - After the replay, add each finding to the run, with the checkpoint of its screen:
-    add_finding {"title":"<the type>: <what is wrong, one line>","detail":"Persona new-and-in-a-hurry, tester type <the type>. <what you saw and what you expected>","checkpoint":"<the note>","run":"runs/persona-new-and-in-a-hurry"}  (shell: tapdance finding add "<the type>: <what is wrong, one line>" --detail "Persona new-and-in-a-hurry, tester type <the type>. <what you saw and what you expected>" --checkpoint "<the note>" --run runs/persona-new-and-in-a-hurry)
+    add_finding {"title":"<the type>: <what is wrong, one line>","detail":"Persona new-and-in-a-hurry, tester type <the type>. <what you saw and what you expected>","checkpoint":"<the note>","run":"runs/persona-new-and-in-a-hurry-android"}  (shell: tapdance finding add "<the type>: <what is wrong, one line>" --detail "Persona new-and-in-a-hurry, tester type <the type>. <what you saw and what you expected>" --checkpoint "<the note>" --run runs/persona-new-and-in-a-hurry-android)
   Tapdance marks it as claimed by the agent and sets its evidence label itself: screenshot when the run holds that checkpoint's screenshot, none when it does not. A finding never changes the run's verdict.
   A checkpoint the replay did not reach is refused by name: add the finding with no checkpoint and say in its detail that the replay did not reach the screen (it then points at the last checkpoint the run passed).
   The replay repeats the steps of the file and nothing else: a device setting (set_device_setting) and kill_app are no scenario steps, so a checkpoint's screenshot can show the screen without the state you saw the finding in (the network off, the device turned, the app ended and started again). When it does, say so in the finding's detail: the label screenshot then says only that the run holds a picture of that screen.
@@ -306,7 +311,7 @@ a. Put back every device setting the mission had you change, to the value it had
 b. Put back the type's device variant, when it set one and the next type does not run on the same (part 3).
 c. Write down for the report: the type, how it ended in one of three words (finished, out of budget, or stuck), the steps and minutes it used, each line of its mission you did not try, and each input you made up. Then start the next type.
 After the last type, in this order:
-d. Save the session as a scenario file in the project, persona-new-and-in-a-hurry.scenario.yaml. Over MCP: get_test_artifacts {} names session.scenario.yaml, your successful actions as a scenario with a checkpoint for each screenshot; copy it, read the comments at its top and change what they name. From a shell nothing is written down for you: write the steps you took as a scenario file, with a checkpoint step at each screen you took a note at. Name targets by text or id: a ref does not outlive its screen. A control with neither is tapped at a point, with a step such as tap: { x: 200, y: 640 } (the middle of the bounds inspect_screen gives it; shell: tapdance ui inspect --bounds), and is itself worth a finding. For example:
+d. Save the session as a scenario file in the project, persona-new-and-in-a-hurry-android.scenario.yaml. Over MCP: get_test_artifacts {} names session.scenario.yaml, your successful actions as a scenario with a checkpoint for each screenshot; copy it, read the comments at its top and change what they name. From a shell nothing is written down for you: write the steps you took as a scenario file, with a checkpoint step at each screen you took a note at. Name targets by text or id: a ref does not outlive its screen. A control with neither is tapped at a point, with a step such as tap: { x: 200, y: 640 } (the middle of the bounds inspect_screen gives it; shell: tapdance ui inspect --bounds), and is itself worth a finding. For example:
       name: persona new-and-in-a-hurry
       app: { id: dev.tapdance.demo }
       steps:
@@ -318,7 +323,7 @@ d. Save the session as a scenario file in the project, persona-new-and-in-a-hurr
         - checkpoint: { name: "<the note>" }
    The other steps: tapdance run --help.
    One file holds the steps of every type, in the order you did them.
-e. Replay it on this device: run_scenario {"path":"persona-new-and-in-a-hurry.scenario.yaml","out":"runs/persona-new-and-in-a-hurry"}  (shell: tapdance run persona-new-and-in-a-hurry.scenario.yaml --out runs/persona-new-and-in-a-hurry). A FAIL or an UNSURE is an answer: report it as it is. A check that is about something else than what you tested can decide it (a crash, a fault line in the app's log, the accessibility audit of a checkpoint): say in your report which step or check decided it.
+e. Replay it on this device: run_scenario {"path":"persona-new-and-in-a-hurry-android.scenario.yaml","out":"runs/persona-new-and-in-a-hurry-android"}  (shell: tapdance run persona-new-and-in-a-hurry-android.scenario.yaml --out runs/persona-new-and-in-a-hurry-android). A FAIL or an UNSURE is an answer: report it as it is. A check that is about something else than what you tested can decide it (a crash, a fault line in the app's log, the accessibility audit of a checkpoint): say in your report which step or check decided it.
 f. Add the findings to that run (part 5).
 g. Release the device: release_device {}  (shell: tapdance device release)
 h. Report: this persona and its tester types in order; for each type what you wrote down in c, or that you did not start it; each finding with its tester type and its evidence label; the run's verdict with its proofPath; and each device setting you could not put back.
@@ -397,13 +402,17 @@ that one device. The sessions then change each other's screens.
 **Each session writes into its own folder.** A persona's brief names the scenario file
 `persona-<name>.scenario.yaml` and the run folder `runs/persona-<name>`; a tester type's brief names
 `tester-<name>.scenario.yaml` and `runs/tester-<name>`. Two sessions on different personas or types
-therefore write different files. Two sessions that follow the same persona or type in one project
-folder would write the same files. One persona on Android and on iOS in one project is that case,
-and a brief has no option for another name. Tell each of the two sessions a scenario file and a
-run folder of its own to use in place of the brief's, with the platform as a suffix:
-`persona-<name>-android.scenario.yaml` and `runs/persona-<name>-android` for the one,
-`persona-<name>-ios.scenario.yaml` and `runs/persona-<name>-ios` for the other. The session then
-names that folder in `tapdance run --out` and in every `tapdance finding add --run`.
+therefore write different files. One persona on Android and on iOS in one project writes different
+files too when each brief is printed with its platform, as above: with `--platform` (MCP
+`platform`) the brief names `persona-<name>-android.scenario.yaml` and `runs/persona-<name>-android`
+for the one session, `persona-<name>-ios.scenario.yaml` and `runs/persona-<name>-ios` for the
+other, and a tester type's brief does the same with `tester-<name>-<platform>` (unit-tested: no
+session has followed a brief with these names). What still writes the same files: two sessions in
+one project folder that follow the same persona or type on the same platform, and two that follow
+it with no platform given, since those briefs name no platform. A brief has no option for another
+name: tell each of such sessions a scenario file and a run folder of its own to use in place of the
+brief's. The session then names that folder in `tapdance run --out` and in every
+`tapdance finding add --run`.
 
 **One result for all of them.** When the sessions are done, one command reads their run folders and
 writes `summary.html`, `summary.json` and `summary-message.txt`

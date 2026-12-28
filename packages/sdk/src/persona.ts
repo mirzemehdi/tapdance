@@ -214,13 +214,15 @@ export function personaBrief(persona: Persona & Partial<Listed>, types: Readonly
     }
   }
   const app = options.appId ?? "<the app's id>";
+  // A platform the caller gave is in the names of the scenario file and the run folder, so that a session on each platform writes its own.
+  const files = `persona-${persona.name}${options.platform ? `-${options.platform}` : ""}`;
   const say = briefLines({
     app,
     os: platform ?? "<android or ios>",
     platform,
-    file: `persona-${persona.name}.scenario.yaml`,
+    file: `${files}.scenario.yaml`,
     name: `persona ${persona.name}`,
-    out: `runs/persona-${persona.name}`,
+    out: `runs/${files}`,
     title: "<the type>: <what is wrong, one line>",
     detail: `Persona ${persona.name}, tester type <the type>. <what you saw and what you expected>`,
   });

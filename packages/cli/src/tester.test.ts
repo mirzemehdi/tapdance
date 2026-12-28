@@ -92,6 +92,9 @@ describe("tapdance tester (built CLI, no device)", () => {
     expect(text.code, text.stderr).toBe(0);
     expect(text.stdout.split("\n")[0]).toBe("Tester type: reads-everything");
     expect(text.stdout).toContain("tapdance app launch dev.tapdance.demo --relaunch");
+    // --platform is in the names of the scenario file and the run folder; without it they have no such part.
+    expect(text.stdout).toContain("tapdance run tester-reads-everything-android.scenario.yaml --out runs/tester-reads-everything-android)");
+    expect(tapdance(["tester", "show", "reads-everything", "--app", "dev.tapdance.demo"]).stdout).toContain("tapdance run tester-reads-everything.scenario.yaml --out runs/tester-reads-everything)");
     const shown = JSON.parse(tapdance(["--json", "tester", "show", "reads-everything", "--app", "dev.tapdance.demo", "--platform", "android"]).stdout) as { testerType: Record<string, unknown>; app?: string; platform?: string; brief: string };
     expect(shown.testerType).toMatchObject({ name: "reads-everything", variant: "light-largest", source: "built-in", budget: { steps: 60, minutes: 20 }, mission: expect.any(Array), finding: expect.any(Array) });
     expect([shown.app, shown.platform]).toEqual(["dev.tapdance.demo", "android"]);

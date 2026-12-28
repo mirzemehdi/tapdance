@@ -870,7 +870,9 @@ stdout is `{ folder, testerTypes: [{ name, title, variant?, platforms?, budget, 
 it back), the budget, how to record a finding and how to end. Each call is written as the MCP tool
 with its arguments and as the same `tapdance` command. `--app` writes the app's id (Android
 package or iOS bundle id) into those calls and `--platform` the platform; with a platform the
-brief shows that platform's way to set the variant. A type can have mission and finding lines for
+brief shows that platform's way to set the variant, and the scenario file and the run folder it
+names end in the platform (`tester-<name>-android.scenario.yaml`, `runs/tester-<name>-android`;
+with none `tester-<name>.scenario.yaml` and `runs/tester-<name>`). A type can have mission and finding lines for
 one platform only (the built-in `security` does): with a platform the brief prints that
 platform's lines after the type's own and none of the other's, and with none it prints both, each
 under a heading (`On Android only:`, `On iOS only:`). With `--json` stdout is
@@ -922,7 +924,8 @@ brief says the sum of the budgets. A type's device variant is set before that ty
 after it. A finding's call has the type's name in the title and the persona and the type in the
 detail. The session ends once: one scenario file (`persona-<name>.scenario.yaml`), one replay, one
 run folder (`runs/persona-<name>`) and one release. `--app` and `--platform` fill the calls, as for
-`tester show`. With `--json` stdout is `{ persona, app?, platform?, brief }`, where `persona` is
+`tester show`, and with `--platform` both names end in the platform
+(`persona-<name>-android.scenario.yaml`, `runs/persona-<name>-android`). With `--json` stdout is `{ persona, app?, platform?, brief }`, where `persona` is
 the list's entry with `task` when the file has one.
 
 A persona is only its tester types in a row. Nothing has shown that a persona's name or wording

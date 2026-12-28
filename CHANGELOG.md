@@ -24,6 +24,17 @@ file means the code exists, not that it has been tested on every platform.
   session limit on a host. The pull request guide's note on `leg` no longer says the input was
   not run on GitHub.
 
+- A brief printed for a platform names its files by that platform. `tapdance tester show` and
+  `tapdance persona show` with `--platform` (MCP `get_tester_brief` and `get_persona_brief` with
+  `platform`; SDK `testerBrief` and `personaBrief`) put the platform at the end of the scenario
+  file's name and of the run folder's, in every line of the brief that has them:
+  `persona-<name>-android.scenario.yaml` and `runs/persona-<name>-android`, and the same with
+  `tester-<name>`. One persona or tester type followed on Android and on iOS in one project folder
+  therefore writes two files and two run folders, where both sessions were told the same names.
+  With no platform given a brief is what it was, also for a type or a persona that runs on one
+  platform only; the scenario's own `name` is unchanged. Unit-tested: no session has followed a
+  brief with these names ([personas](docs/personas.md#several-at-once-on-one-machine)).
+
 ### Fixed
 
 - `tapdance proof comment --out`: the line it prints, `Wrote <file>: <verdict>, ...`, says

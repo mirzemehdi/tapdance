@@ -80,7 +80,7 @@ const SHOPPER_BRIEF = [
   "- At the screen that shows a finding, take a screenshot with a note of at most 90 characters that names the screen, each note once: take_screenshot {\"note\":\"<the screen>\"}  (shell: tapdance screenshot --note \"<the screen>\"). Over MCP that screenshot becomes a checkpoint step of that name in the session's scenario; from a shell you write that checkpoint step yourself (part 6).",
   "- Keep for yourself: one line that says what is wrong, what you saw, what you expected, and the note.",
   "- After the replay, add each finding to the run, with the checkpoint of its screen:",
-  "    add_finding {\"title\":\"<what is wrong, one line>\",\"detail\":\"<what you saw and what you expected>\",\"checkpoint\":\"<the note>\",\"run\":\"runs/tester-shopper\"}  (shell: tapdance finding add \"<what is wrong, one line>\" --detail \"<what you saw and what you expected>\" --checkpoint \"<the note>\" --run runs/tester-shopper)",
+  "    add_finding {\"title\":\"<what is wrong, one line>\",\"detail\":\"<what you saw and what you expected>\",\"checkpoint\":\"<the note>\",\"run\":\"runs/tester-shopper-android\"}  (shell: tapdance finding add \"<what is wrong, one line>\" --detail \"<what you saw and what you expected>\" --checkpoint \"<the note>\" --run runs/tester-shopper-android)",
   "  Tapdance marks it as claimed by the agent and sets its evidence label itself: screenshot when the run holds that checkpoint's screenshot, none when it does not. A finding never changes the run's verdict.",
   "  A checkpoint the replay did not reach is refused by name: add the finding with no checkpoint and say in its detail that the replay did not reach the screen (it then points at the last checkpoint the run passed).",
   "  The replay repeats the steps of the file and nothing else: a device setting (set_device_setting) and kill_app are no scenario steps, so a checkpoint's screenshot can show the screen without the state you saw the finding in (the network off, the device turned, the app ended and started again). When it does, say so in the finding's detail: the label screenshot then says only that the run holds a picture of that screen.",
@@ -88,7 +88,7 @@ const SHOPPER_BRIEF = [
   "6. How to end",
   "Stop when the mission is done, when the budget is used up, or when you are stuck (the same screen after three different tries). Then, in this order, however the session ended:",
   "a. Put back every device setting the mission had you change, to the value it had before the mission changed it: what you read, or, for a setting with no read, what a device has when it is leased (airplane: off). Do this first, before the replay, also when you are out of budget or stuck.",
-  "b. Save the session as a scenario file in the project, tester-shopper.scenario.yaml. Over MCP: get_test_artifacts {} names session.scenario.yaml, your successful actions as a scenario with a checkpoint for each screenshot; copy it, read the comments at its top and change what they name. From a shell nothing is written down for you: write the steps you took as a scenario file, with a checkpoint step at each screen you took a note at. Name targets by text or id: a ref does not outlive its screen. A control with neither is tapped at a point, with a step such as tap: { x: 200, y: 640 } (the middle of the bounds inspect_screen gives it; shell: tapdance ui inspect --bounds), and is itself worth a finding. For example:",
+  "b. Save the session as a scenario file in the project, tester-shopper-android.scenario.yaml. Over MCP: get_test_artifacts {} names session.scenario.yaml, your successful actions as a scenario with a checkpoint for each screenshot; copy it, read the comments at its top and change what they name. From a shell nothing is written down for you: write the steps you took as a scenario file, with a checkpoint step at each screen you took a note at. Name targets by text or id: a ref does not outlive its screen. A control with neither is tapped at a point, with a step such as tap: { x: 200, y: 640 } (the middle of the bounds inspect_screen gives it; shell: tapdance ui inspect --bounds), and is itself worth a finding. For example:",
   "      name: tester shopper",
   "      app: { id: dev.tapdance.demo }",
   "      steps:",
@@ -99,7 +99,7 @@ const SHOPPER_BRIEF = [
   "        - press_key: { key: home }",
   "        - checkpoint: { name: \"<the note>\" }",
   "   The other steps: tapdance run --help.",
-  "c. Replay it on this device, before you put the variant's settings back: run_scenario {\"path\":\"tester-shopper.scenario.yaml\",\"out\":\"runs/tester-shopper\"}  (shell: tapdance run tester-shopper.scenario.yaml --out runs/tester-shopper). A FAIL or an UNSURE is an answer: report it as it is. A check that is about something else than what you tested can decide it (a crash, a fault line in the app's log, the accessibility audit of a checkpoint): say in your report which step or check decided it.",
+  "c. Replay it on this device, before you put the variant's settings back: run_scenario {\"path\":\"tester-shopper-android.scenario.yaml\",\"out\":\"runs/tester-shopper-android\"}  (shell: tapdance run tester-shopper-android.scenario.yaml --out runs/tester-shopper-android). A FAIL or an UNSURE is an answer: report it as it is. A check that is about something else than what you tested can decide it (a crash, a fault line in the app's log, the accessibility audit of a checkpoint): say in your report which step or check decided it.",
   "d. Add the findings to that run (part 5).",
   "e. Put back the variant's settings (part 3).",
   "f. Release the device: release_device {}  (shell: tapdance device release)",
@@ -185,6 +185,9 @@ describe("tapdance persona (built CLI, no device)", () => {
     expect(text.code, text.stderr).toBe(0);
     expect(text.stdout.split("\n").slice(0, 3)).toEqual(["Persona: reads-and-goes-back. Someone who reads every word and changes their mind", "Tester types, in this order: reads-everything, back-and-forth. Source: built in. App: dev.tapdance.demo. Platform: android.", ""]);
     expect(text.stdout).toContain("tapdance app launch dev.tapdance.demo --relaunch");
+    // --platform is in the names of the scenario file and the run folder; without it they have no such part.
+    expect(text.stdout).toContain("tapdance run persona-reads-and-goes-back-android.scenario.yaml --out runs/persona-reads-and-goes-back-android)");
+    expect(tapdance(["persona", "show", "reads-and-goes-back", "--app", "dev.tapdance.demo"]).stdout).toContain("tapdance run persona-reads-and-goes-back.scenario.yaml --out runs/persona-reads-and-goes-back)");
     const shown = JSON.parse(tapdance(["--json", "persona", "show", "reads-and-goes-back", "--app", "dev.tapdance.demo", "--platform", "android"]).stdout) as { persona: Record<string, unknown>; app?: string; platform?: string; brief: string };
     expect(shown.persona).toEqual({ name: "reads-and-goes-back", title: "Someone who reads every word and changes their mind", types: ["reads-everything", "back-and-forth"], budget: { steps: 120, minutes: 40 }, source: "built-in" });
     expect([shown.app, shown.platform]).toEqual(["dev.tapdance.demo", "android"]);

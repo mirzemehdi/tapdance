@@ -352,7 +352,7 @@ describe("a persona's brief", () => {
   it("a finding names the persona and the type it came from, in its title and its detail, and the report names each type", () => {
     const brief = personaBrief(PERSONA, [A, B, C], filled);
     expect(brief).toContain(
-      'add_finding {"title":"<the type>: <what is wrong, one line>","detail":"Persona buyer, tester type <the type>. <what you saw and what you expected>","checkpoint":"<the note>","run":"runs/persona-buyer"}  (shell: tapdance finding add "<the type>: <what is wrong, one line>" --detail "Persona buyer, tester type <the type>. <what you saw and what you expected>" --checkpoint "<the note>" --run runs/persona-buyer)',
+      'add_finding {"title":"<the type>: <what is wrong, one line>","detail":"Persona buyer, tester type <the type>. <what you saw and what you expected>","checkpoint":"<the note>","run":"runs/persona-buyer-android"}  (shell: tapdance finding add "<the type>: <what is wrong, one line>" --detail "Persona buyer, tester type <the type>. <what you saw and what you expected>" --checkpoint "<the note>" --run runs/persona-buyer-android)',
     );
     expect(brief).toContain("<the type> is the name of the tester type you were doing when you saw it");
     const end = part(brief, "6. How to end");
@@ -364,13 +364,23 @@ describe("a persona's brief", () => {
   it("ends once: each type puts back what it changed, then one scenario file, one replay, one run folder and one release", () => {
     const brief = personaBrief(PERSONA, [A, B, C], filled);
     const end = part(brief, "6. How to end");
-    const order = ["Put back every device setting the mission had you change", "Put back the type's device variant", "Then start the next type", "After the last type, in this order:", "persona-buyer.scenario.yaml", "Replay it on this device", "Add the findings to that run (part 5).", "Release the device:", "Report:"].map((text) => {
+    const order = ["Put back every device setting the mission had you change", "Put back the type's device variant", "Then start the next type", "After the last type, in this order:", "persona-buyer-android.scenario.yaml", "Replay it on this device", "Add the findings to that run (part 5).", "Release the device:", "Report:"].map((text) => {
       expect(end, text).toContain(text);
       return end.indexOf(text);
     });
     expect(order).toEqual([...order].sort((a, b) => a - b));
     for (const once of ["release_device {}", "run_scenario {", " lease_device {"]) expect(brief.split(once), once).toHaveLength(2);
-    expect(end).toContain('run_scenario {"path":"persona-buyer.scenario.yaml","out":"runs/persona-buyer"}  (shell: tapdance run persona-buyer.scenario.yaml --out runs/persona-buyer)');
+    expect(end).toContain('run_scenario {"path":"persona-buyer-android.scenario.yaml","out":"runs/persona-buyer-android"}  (shell: tapdance run persona-buyer-android.scenario.yaml --out runs/persona-buyer-android)');
+    // The file and the run folder are named by the platform the brief was asked for, in every line that has them; with none given they have no such part, also when the types run on one platform only.
+    expect(brief).not.toMatch(/persona-buyer(?!-android)/);
+    expect(personaBrief(PERSONA, [A, B, C], { platform: "ios" })).toContain('run_scenario {"path":"persona-buyer-ios.scenario.yaml","out":"runs/persona-buyer-ios"}');
+    for (const types of [[A, B, C], [{ ...A, platforms: ["android"] as Array<"android"> }, B, C]]) {
+      const open = personaBrief(PERSONA, types, { appId: "dev.tapdance.demo" });
+      expect(open).toContain("Save the session as a scenario file in the project, persona-buyer.scenario.yaml.");
+      expect(open).toContain('run_scenario {"path":"persona-buyer.scenario.yaml","out":"runs/persona-buyer"}  (shell: tapdance run persona-buyer.scenario.yaml --out runs/persona-buyer)');
+      expect(open).toContain('"checkpoint":"<the note>","run":"runs/persona-buyer"}');
+      expect(open).not.toMatch(/persona-buyer-(android|ios)/);
+    }
     expect(brief).not.toMatch(/tester-(shopper|reader|turner)/);
     // The replay runs with every variant put back, and the brief says what a checkpoint's picture then shows.
     expect(brief).toContain("The replay runs once, after every type's device variant was put back");
