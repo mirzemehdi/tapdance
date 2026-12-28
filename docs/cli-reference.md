@@ -945,7 +945,7 @@ shell on an Android emulator, before the fixes that followed its review
 ([evidence](testing/evidence/2026-12-27-personas.md)). `tapdance-cli` 0.15.0 from npm printed the
 list and one brief on a GitHub-hosted runner, and no agent followed it
 ([evidence](testing/evidence/2026-12-28-release-0.15.0.md#one-workflow-run-for-what-the-two-releases-added)). The built-in persona `tries-to-get-in`,
-made of `says-no` and `security`, is not in a release. With a client built from this repository
+made of `says-no` and `security`, is in release 0.16.0 and later. With a client built from this repository
 the brief of each of the seven built-in personas was followed once on an Android emulator and six
 once on an iOS simulator, `tries-to-get-in` among them
 ([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)).
@@ -1036,8 +1036,8 @@ at the variant its `error` names, by the same codes. A folder that holds neither
 there, is `no-report`: it is a row that says so, never left out, and nothing says whether that run
 had no device, timed out or was stopped.
 
-**Findings.** A run folder's [`findings.json`](findings.md) is counted in its row (not in release
-0.15.0; unit-tested with folders written by hand, and read once from the run folders of thirteen
+**Findings.** A run folder's [`findings.json`](findings.md) is counted in its row (in release
+0.16.0 and later; unit-tested with folders written by hand, and read once from the run folders of thirteen
 sessions, where no finding was without evidence and none was reproduced:
 [evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md)). `tapdance` is
 how many findings Tapdance decided, `agentWithEvidence` and `agentWithoutEvidence` how many the

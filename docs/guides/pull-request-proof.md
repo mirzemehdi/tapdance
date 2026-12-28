@@ -9,7 +9,7 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > pull request with the app broken on purpose got FAIL
 > ([evidence](../testing/evidence/2026-12-22-pull-request-proof-action.md)). The files are also checked
 > as text by unit tests (permissions, pinned actions, the commands and flags they call). The actions
-> are in release 0.9.0 and later; the tag in the example, `v0.15.0`, is the current release.
+> are in release 0.9.0 and later; the tag in the example, `v0.16.0`, is the current release.
 > An emulator inside the runner, with no account: `actions/android-emulator` ran once on a pull
 > request of the same test repository, named by its commit, and the scenario passed on the runner's
 > own emulator and the comment was posted; its steps ran three times before that, written out in a
@@ -40,7 +40,7 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > Several testers at once, as the legs of a job matrix (`leg` of the verify action, `legs` of the
 > comment action): checked by unit tests, and run five times on GitHub: three legs that all
 > passed, one leg made to fail, and a leg left out of `legs`
-> ([evidence](../testing/evidence/2026-12-28-testers-at-once.md)). The two inputs are not in release 0.15.0
+> ([evidence](../testing/evidence/2026-12-28-testers-at-once.md)). The two inputs are in release 0.16.0 and later
 > ([several testers at once](#several-testers-at-once)).
 
 ## What you get
@@ -133,7 +133,7 @@ jobs:
       # Build the app your scenarios install (their `app.path`) here. For example:
       # - run: ./gradlew assembleDebug
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.15.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.16.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -150,7 +150,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/comment@v0.15.0
+      - uses: mirzemehdi/tapdance/actions/comment@v0.16.0
 
   # Says why nothing ran for a pull request from a fork.
   fork:
@@ -180,7 +180,7 @@ when a step before failed, releases the device and uploads the runs' folders.
 | `stop-machine` | `true` | With `TAPDANCE_PROVIDER=cloud`: stop the Tapdance Cloud machine when the device is released. `false` leaves it running for the next job. |
 | `artifact-name` | `tapdance-proof` | The artifact with the runs' folders. |
 | `baseline-run` | `false` | `true` in a call that runs the scenarios on the base commit first: see [compare with the base commit](#compare-with-the-base-commit). |
-| `leg` | none | Not in release 0.15.0. In a job matrix: this leg's name, of letters, digits and `-`. The leg then has a session and an artifact of its own: see [several testers at once](#several-testers-at-once). |
+| `leg` | none | In release 0.16.0 and later. In a job matrix: this leg's name, of letters, digits and `-`. The leg then has a session and an artifact of its own: see [several testers at once](#several-testers-at-once). |
 | `version` | this release | The `tapdance-cli` version to install. |
 
 Outputs: `verdict` (`fail`, `unsure` or `pass`; empty when a report cannot be read) and
@@ -196,7 +196,7 @@ scenarios.
 creates the comment or updates the one it wrote before. Inputs: `artifact-name`, `pull-request`,
 `commit`, `github-token`, `pictures` and `version`; the defaults fit the workflow above. One more,
 `legs`, is for the last job of a job matrix ([several testers at once](#several-testers-at-once)); it
-is not in release 0.15.0.
+is in release 0.16.0 and later.
 
 ### Pictures and recordings in the pull request
 
@@ -210,7 +210,7 @@ Off unless you switch it on. With `pictures: true` the comment action writes a s
       pull-requests: write
       contents: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/comment@v0.15.0
+      - uses: mirzemehdi/tapdance/actions/comment@v0.16.0
         with:
           pictures: true
 ```
@@ -335,7 +335,7 @@ jobs:
       # To answer on the pull request.
       pull-requests: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/command@v0.15.0
+      - uses: mirzemehdi/tapdance/actions/command@v0.16.0
         with:
           # The file name of your proof workflow in .github/workflows.
           workflow: tapdance-proof.yml
@@ -386,9 +386,9 @@ Tapdance Cloud account, no machine of yours, and no secret in the job that runs 
 code. Put `actions/android-emulator` before `actions/verify` and remove that step's `env:`:
 
 ```yaml
-      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.15.0
+      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.16.0
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.15.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.16.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -477,7 +477,7 @@ of every scenario. It is off unless you write it: replace the steps of the `veri
 
       # Build the app of the base commit here.
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.15.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.16.0
         with:
           baseline-run: true
           scenarios: |
@@ -502,7 +502,7 @@ of every scenario. It is off unless you write it: replace the steps of the `veri
 
       # Build the app of the pull request here, the same way.
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.15.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.16.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -597,7 +597,7 @@ scenario and one app, and both calls ran the same build. Unit-tested only, with 
 and reports written by hand: that a runner GitHub does not host releases the device, that an app
 started before one is installed stays, a report that is not as a run writes it, a removal that
 fails, more than one app, a job matrix and a workflow started by a pull request. Keeping the
-device is not in release 0.15.0.
+device is in release 0.16.0 and later.
 
 ## Several testers at once
 
@@ -620,9 +620,8 @@ device is not in release 0.15.0.
 > `legs`, a linked folder or report, a `legs` of only spaces) is unit-tested only. Not seen on GitHub: a
 > `pull_request` event starting it, a leg whose scenario fails, a leg named twice, a name over 64
 > characters, findings counted in the result (the client installed was release 0.15.0), and a
-> live session in a leg. The two inputs are not in
-> release 0.15.0: until a release holds them, name the two actions at a commit that does, in place
-> of the tag.
+> live session in a leg. The two inputs are in
+> release 0.16.0 and later.
 
 A job matrix runs one leg per [persona](../personas.md) or [tester type](../tester-types.md), all at
 the same time, each on a runner of its own with an emulator of its own. Each leg replays the scenario
@@ -635,8 +634,6 @@ agent's own key, which Tapdance never sees or stores. The file marks the place w
 such step is part of it, and none was tried.
 
 ```yaml
-# The inputs `leg` and `legs` are not in release 0.15.0: until a release holds them, name the verify
-# and the comment action at a commit that does, in place of the tag.
 name: Tapdance testers at once
 
 on:
@@ -675,14 +672,14 @@ jobs:
       # Build the app your scenarios install (their `app.path`) here. For example:
       # - run: ./gradlew assembleDebug
 
-      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.15.0
+      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.16.0
 
       # This workflow replays saved sessions. A live session would be a step of your own, here:
       # your agent follows `tapdance persona show <name>` on this leg's device, with your agent's
       # own key, which Tapdance never sees or stores. Tapdance runs no agent and calls no model.
 
       # The scenario file a session of this tester saved, replayed on this leg's device.
-      - uses: mirzemehdi/tapdance/actions/verify@v0.15.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.16.0
         with:
           leg: ${{ matrix.tester }}
           scenarios: |
@@ -698,7 +695,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/comment@v0.15.0
+      - uses: mirzemehdi/tapdance/actions/comment@v0.16.0
         with:
           # The legs of the matrix above, by the same names.
           legs: |
@@ -864,7 +861,7 @@ Builder does not take `text`.
 - **The legs of a job matrix each need `leg`.** Without it they share one Tapdance session and so
   one device, the first to finish releases it, and they upload under one artifact name. With it each
   leg has a session and an artifact of its own ([several testers at once](#several-testers-at-once):
-  unit-tested, not run on GitHub, not in release 0.15.0). A `container:` job has not been tried.
+  unit-tested, not run on GitHub, in release 0.16.0 and later). A `container:` job has not been tried.
 - **With release 0.12.0, a run asked for by a comment does not change the pull request's list of
   checks.** The list shows the checks of the run a push started. When the comment cancelled that
   run, the list shows them as cancelled, while the proof comment under it is from the run that

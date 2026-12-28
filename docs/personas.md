@@ -3,7 +3,7 @@
 > **Status:** unit-tested, and one brief (`reads-and-goes-back`) was followed once, from a shell,
 > on an Android emulator, before the fixes that followed the review of its branch
 > ([evidence](testing/evidence/2026-12-27-personas.md)), and before the lines that session led to
-> ([the brief](#the-brief)), which are not released. With those lines, and a client built from
+> ([the brief](#the-brief)), which are in release 0.16.0 and later. With those lines, and a client built from
 > this repository, the brief of each of the seven built-in personas was followed once on an
 > Android emulator and the briefs of six once on an iOS simulator (`on-the-move` is for Android
 > only): thirteen sessions from a shell, an agent in a separate session each, on the two demo apps
@@ -14,8 +14,8 @@
 > ([evidence](testing/evidence/2026-12-28-release-0.15.0.md)). Not seen: an agent following a brief
 > with the released client or one it got from the MCP tools, and a persona followed on an app
 > other than the demo apps. In release 0.15.0 and later;
-> `tries-to-get-in` is not in a release yet: the client from npm lists six personas, and a client
-> built from this repository lists seven and prints the same version, `0.15.0`.
+> `tries-to-get-in` is in release 0.16.0 and later: release 0.15.0 lists six personas, and the client
+> built from this repository for those sessions listed seven and printed the same version, `0.15.0`.
 > [STATUS.md](../STATUS.md), row Y-30.
 
 A persona is a name, one line that says who this is, and the [tester types](tester-types.md) it is
@@ -355,8 +355,8 @@ list's entry with `task` when the file has one, `app` and `platform` are what wa
 > counted ([evidence](testing/evidence/2026-12-28-tester-types-and-personas-measured.md);
 > [STATUS.md](../STATUS.md), rows Y-30 and Y-32). Not seen: more than three sessions at a time, a
 > lease that waited in the queue, sessions on MCP servers, a session that left no run folder, and
-> the released client. The count of findings in the summary is not in release 0.15.0; a client
-> built from this repository has it and prints the same version.
+> the released client. The count of findings in the summary is in release 0.16.0 and later; the client
+> built from this repository for that run had it and printed the version `0.15.0`.
 
 One session follows one brief on one device. Tapdance starts no session. For several personas or
 tester types at the same time, your agent starts one session for each, and each session does its

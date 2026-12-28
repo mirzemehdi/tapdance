@@ -10,6 +10,8 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-28
+
 ### Added
 
 - A built-in tester type `security` (Y-31): a mission your agent follows on your own app, on an
@@ -173,8 +175,8 @@ file means the code exists, not that it has been tested on every platform.
   one project are told a scenario file and a run folder of their own, with the platform as a
   suffix; with no change under review `checks-a-change` leaves `the-change` out, noted as not
   tried; and more sessions than the machine runs devices wait their turn. The status lines there
-  say that a client built from this repository prints the version `0.15.0` too, and has what the
-  release does not. The docs and STATUS.md say what the measured sessions showed and what they
+  say that the client built from this repository for those sessions printed the version `0.15.0`
+  too, and had what release 0.15.0 does not. The docs and STATUS.md say what the measured sessions showed and what they
   did not: one run for each type and build on one small demo app, findings that are the agents'
   claims, and verdicts that came from the accessibility audit.
 

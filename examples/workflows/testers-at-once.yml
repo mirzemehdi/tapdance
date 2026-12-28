@@ -1,5 +1,3 @@
-# The inputs `leg` and `legs` are not in release 0.15.0: until a release holds them, name the verify
-# and the comment action at a commit that does, in place of the tag.
 name: Tapdance testers at once
 
 on:
@@ -38,14 +36,14 @@ jobs:
       # Build the app your scenarios install (their `app.path`) here. For example:
       # - run: ./gradlew assembleDebug
 
-      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.15.0
+      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.16.0
 
       # This workflow replays saved sessions. A live session would be a step of your own, here:
       # your agent follows `tapdance persona show <name>` on this leg's device, with your agent's
       # own key, which Tapdance never sees or stores. Tapdance runs no agent and calls no model.
 
       # The scenario file a session of this tester saved, replayed on this leg's device.
-      - uses: mirzemehdi/tapdance/actions/verify@v0.15.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.16.0
         with:
           leg: ${{ matrix.tester }}
           scenarios: |
@@ -61,7 +59,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/comment@v0.15.0
+      - uses: mirzemehdi/tapdance/actions/comment@v0.16.0
         with:
           # The legs of the matrix above, by the same names.
           legs: |
