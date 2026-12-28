@@ -35,6 +35,24 @@ file means the code exists, not that it has been tested on every platform.
   platform asked for, and with no platform both, each under a heading. A project's own type can
   use the blocks; a block for a platform that the type's `platforms` leaves out is refused when
   the file is read. The other ten built-in types print what they printed.
+- **`tapdance proof summary` counts what each run found.** A run folder's `findings.json` is
+  counted in its row: the findings Tapdance decided, the ones the agent claims with evidence and
+  without, and how many a replay in the folder reproduced (by the replay run's own report, as on
+  the proof page). `summary.json` has `findings` in a row and the sums beside `verdict`, the page
+  shows them, and `summary-message.txt` gets one line. A run with no `findings.json` has no count,
+  a file that cannot be counted is said in its row (`findingsRefused`), and no verdict changes.
+  SDK: `proofFindings`. Unit-tested with folders written by hand.
+- **Several testers at once on GitHub, as a job matrix.** `actions/verify` takes `leg`: the leg
+  then has a Tapdance session of its own, and so a device of its own, and uploads its runs as the
+  artifact `<artifact-name>-<leg>`. `actions/comment` takes `legs`, the names of the legs: it
+  downloads every leg's artifact, posts one comment for all of them, where a leg that uploaded
+  nothing is NO RESULT and never a pass, and uploads one result of all the runs
+  (`tapdance proof summary`) as the artifact `tapdance-summary`. With neither input both actions do
+  what they did. A new example, `examples/workflows/testers-at-once.yml`, replays three saved
+  persona sessions, each on its runner's own emulator
+  ([guide](docs/guides/pull-request-proof.md#several-testers-at-once)). It runs no agent: a live
+  session is a step of your own. Unit-tested only (the files as text, the scripts with fake
+  commands): not run on GitHub.
 
 - `tapdance device setting animations` (MCP `set_device_setting`) on the iOS simulator: `off` turns
   the simulator's Reduce Motion on and `on` turns it off, through the accessibility default

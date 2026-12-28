@@ -21,8 +21,9 @@ const EMULATOR = "actions/android-emulator/action.yml";
 const COMMAND = "actions/command/action.yml";
 const WORKFLOW = "examples/workflows/pull-request-proof.yml";
 const COMMAND_WORKFLOW = "examples/workflows/tapdance-command.yml";
+const TESTERS_WORKFLOW = "examples/workflows/testers-at-once.yml";
 const GUIDE = "docs/guides/pull-request-proof.md";
-const FILES = [VERIFY, COMMENT, EMULATOR, COMMAND, WORKFLOW, COMMAND_WORKFLOW];
+const FILES = [VERIFY, COMMENT, EMULATOR, COMMAND, WORKFLOW, COMMAND_WORKFLOW, TESTERS_WORKFLOW];
 
 interface Step {
   name?: string;
@@ -39,6 +40,7 @@ interface Job {
   needs?: string | string[];
   "runs-on"?: string;
   permissions?: Record<string, string>;
+  strategy?: { "fail-fast"?: boolean; matrix: Record<string, string[]> };
   steps: Step[];
 }
 
@@ -151,8 +153,8 @@ describe("the pull request proof workflow and its actions", () => {
     const release = s.find((x) => x.run?.includes("tapdance device release"))!;
     const upload = s.find((x) => x.uses?.startsWith("actions/upload-artifact@"))!;
     expect(release.if).toBe("always()");
-    // A run on the base commit uploads nothing: the call after it uploads both.
-    expect(upload.if).toBe("always() && inputs.baseline-run != 'true'");
+    // A run on the base commit uploads nothing: the call after it uploads both. A leg's runs have a step of their own.
+    expect(upload.if).toBe("always() && inputs.baseline-run != 'true' && inputs.leg == ''");
     // Every scenario gets its folder before it runs, so one that left no report is shown as no result, not left out.
     const run = s.find((x) => x.run?.includes("tapdance run"))!.run!;
     expect(run.indexOf("mkdir -p")).toBeLessThan(run.indexOf("tapdance run"));
@@ -236,7 +238,7 @@ describe("the pull request proof workflow and its actions", () => {
     const s = steps(VERIFY);
     expect(action(VERIFY).inputs["baseline-run"]!.default).toBe("false");
     const run = s.find((x) => x.run?.includes("tapdance run"))!;
-    expect(run.env).toEqual({ SCENARIOS: "${{ inputs.scenarios }}", BASELINE_RUN: "${{ inputs.baseline-run }}" });
+    expect(run.env).toEqual({ SCENARIOS: "${{ inputs.scenarios }}", BASELINE_RUN: "${{ inputs.baseline-run }}", LEG: "${{ inputs.leg }}" });
     expect(s.find((x) => x.run?.includes("--fail-on"))!.if).toBe("inputs.baseline-run != 'true'");
     // FAKE executable: writes down its arguments, fails for one scenario and leaves an empty report.json for the others. No device.
     const fake = '#!/bin/bash\necho "$*" >> "$RUNNER_TEMP/calls"\ncase "$2" in *broken*) exit 12 ;; esac\nif [ "$1" = run ]; then touch "$5/report.json"; fi\n';
@@ -468,7 +470,7 @@ describe("the pull request proof workflow and its actions", () => {
     expect(action(COMMENT).inputs["pictures"]!.default).toBe("false");
     const on = "inputs.pictures == 'true'";
     const collect = s.find((x) => x.id === "pictures")!;
-    const uploads = s.filter((x) => x.uses?.startsWith("actions/upload-artifact@"));
+    const uploads = s.filter((x) => x.uses?.startsWith("actions/upload-artifact@") && x.id?.startsWith("recording-"));
     const show = s.find((x) => x.run?.includes("git/blobs"))!;
     expect(s.slice(-7)).toEqual([collect, ...uploads, show]);
     // After the verdict comment, which is posted whatever happens to the pictures.
@@ -704,9 +706,238 @@ describe("the pull request proof workflow and its actions", () => {
     expect(run({ FAKE_BASE: "main -f ref=main" })).toMatchObject({ code: 1, calls: [permission, pull] });
   });
 
+  it("a leg of a job matrix gets a session and an artifact of its own, and its runs a folder of its name; a name that is not letters, digits and - is refused; with no leg all is as before (FAKE npm, fake tapdance)", () => {
+    const s = steps(VERIFY);
+    expect(action(VERIFY).inputs["leg"]!.default).toBe("");
+    const install = s.find((x) => x.run?.includes("npm install"))!;
+    expect(install.env).toEqual({ ACTION_PATH: "${{ github.action_path }}", TAPDANCE_VERSION: "${{ inputs.version }}", LEG: "${{ inputs.leg }}" });
+    // FAKE npm: writes down its arguments and installs nothing. `node` is the real one and reads this repository's package.json.
+    const npm = '#!/bin/bash\necho "npm $*" >> "$RUNNER_TEMP/calls"\n';
+    const installed = (env: Record<string, string>) => {
+      const temp = mkdtempSync(join(tmpdir(), "td-act-"));
+      const r = runStep(install.run!, npm, { RUNNER_TEMP: temp, GITHUB_ENV: join(temp, "env"), ACTION_PATH: join(root, "actions", "verify"), TAPDANCE_VERSION: "", GITHUB_RUN_ID: "7", GITHUB_RUN_ATTEMPT: "2", GITHUB_JOB: "testers", ...env }, "npm");
+      const file = (name: string) => (existsSync(join(temp, name)) ? readFileSync(join(temp, name), "utf8").trimEnd() : "");
+      return { code: r.code, stdout: r.stdout, calls: file("calls"), env: file("env") };
+    };
+    const npmCall = `npm install --global tapdance-cli@${version}`;
+    // No leg: the session of before. Every leg of a job matrix has the same $GITHUB_JOB, so a leg's name tells the sessions apart.
+    expect(installed({ LEG: "" })).toEqual({ code: 0, stdout: "", calls: npmCall, env: "TAPDANCE_SESSION_ID=gha-7-2-testers" });
+    expect(installed({})).toMatchObject({ code: 0, env: "TAPDANCE_SESSION_ID=gha-7-2-testers" });
+    expect(installed({ LEG: "reads-everything" })).toEqual({ code: 0, stdout: "", calls: npmCall, env: "TAPDANCE_SESSION_ID=gha-7-2-testers-reads-everything" });
+    expect(installed({ LEG: "Persona-2" }).env).toBe("TAPDANCE_SESSION_ID=gha-7-2-testers-Persona-2");
+    // A session the job set itself is kept, with a leg too.
+    expect(installed({ LEG: "reads-everything", TAPDANCE_SESSION_ID: "mine" })).toMatchObject({ code: 0, env: "" });
+    // The name goes into a folder's name and an artifact's name: anything else is refused before anything is installed.
+    for (const leg of ["a b", "a/b", "..", "a_b", "a.b", "é", "a\nb", "$(touch x)", "*"]) {
+      const refused = installed({ LEG: leg });
+      expect([leg, refused.code, refused.calls, refused.env]).toEqual([leg, 1, "", ""]);
+      expect(refused.stdout).toContain("::error::The leg input");
+    }
+
+    // The runs of a leg are in a folder of its name, so the folders of two legs can be put side by side.
+    const run = s.find((x) => x.run?.includes("tapdance run"))!;
+    // FAKE executable: writes down its arguments and leaves an empty report.json. No device.
+    const fake = '#!/bin/bash\necho "$*" >> "$RUNNER_TEMP/calls"\nif [ "$1" = run ]; then touch "$5/report.json"; fi\n';
+    const temp = mkdtempSync(join(tmpdir(), "td-act-"));
+    const runs = join(temp, "tapdance-proof", "runs");
+    const SCENARIOS = "scenarios/persona-on-the-move.scenario.yaml\n";
+    expect(runStep(run.run!, fake, { RUNNER_TEMP: temp, SCENARIOS, BASELINE_RUN: "true", LEG: "on-the-move" }).code).toBe(0);
+    expect(runStep(run.run!, fake, { RUNNER_TEMP: temp, SCENARIOS, BASELINE_RUN: "false", LEG: "on-the-move" }).code).toBe(0);
+    expect(readdirSync(runs)).toEqual(["on-the-move"]);
+    expect(readdirSync(join(runs, "on-the-move")).sort()).toEqual(["01", "base"]);
+    expect(readFileSync(join(temp, "calls"), "utf8").trimEnd().split("\n")).toEqual([
+      `run scenarios/persona-on-the-move.scenario.yaml --keep-lease --out ${runs}/on-the-move/base/01`,
+      `run scenarios/persona-on-the-move.scenario.yaml --keep-lease --out ${runs}/on-the-move/01 --baseline ${runs}/on-the-move/base/01 --baseline-changes unsure`,
+    ]);
+
+    // The verdict is read from the leg's folders (built CLI, reports written by hand).
+    const verdict = s.find((x) => x.run?.includes("--fail-on"))!;
+    expect(verdict.env).toEqual({ FAIL_ON: "${{ inputs.fail-on }}", LEG: "${{ inputs.leg }}" });
+    const real = `#!/bin/bash\nexec "${process.execPath}" "${cli}" "$@"\n`;
+    const verdictOf = (leg: string, folders: Record<string, string>) => {
+      const t = mkdtempSync(join(tmpdir(), "td-act-"));
+      for (const [folder, v] of Object.entries(folders)) {
+        mkdirSync(join(t, "tapdance-proof", "runs", folder), { recursive: true });
+        writeFileSync(join(t, "tapdance-proof", "runs", folder, "report.json"), report(v));
+      }
+      const r = runStep(verdict.run!, real, { RUNNER_TEMP: t, FAIL_ON: "fail", TAPDANCE_HOME: join(t, "home"), LEG: leg });
+      return [r.code, readFileSync(join(t, "output"), "utf8").trim()];
+    };
+    // A numbered folder beside the leg's, and another leg's folder, are not this leg's runs.
+    expect(verdictOf("on-the-move", { "on-the-move/01": "pass", "01": "fail", "reads-everything/01": "fail" })).toEqual([0, "verdict=pass"]);
+    expect(verdictOf("on-the-move", { "on-the-move/01": "fail", "01": "pass" })).toEqual([12, "verdict=fail"]);
+    expect(verdictOf("", { "01": "pass", "on-the-move/01": "fail" })).toEqual([0, "verdict=pass"]);
+
+    // The artifact: the step of before with no leg, and with one a step that puts the leg's name after the artifact's.
+    const uploads = s.filter((x) => x.uses?.startsWith("actions/upload-artifact@"));
+    const files = { path: "${{ runner.temp }}/tapdance-proof/runs", "if-no-files-found": "warn" };
+    expect(uploads.map((x) => [x.id, x.if, x.uses, x.with])).toEqual([
+      ["upload", "always() && inputs.baseline-run != 'true' && inputs.leg == ''", uploads[0]!.uses, { name: "${{ inputs.artifact-name }}", ...files }],
+      ["upload-leg", "always() && inputs.baseline-run != 'true' && inputs.leg != ''", uploads[0]!.uses, { name: "${{ inputs.artifact-name }}-${{ inputs.leg }}", ...files }],
+    ]);
+    expect(parse(read(VERIFY)).outputs["artifact-url"].value).toBe("${{ steps.upload.outputs.artifact-url || steps.upload-leg.outputs.artifact-url }}");
+  });
+
+  it("with legs, the comment action downloads every leg's artifact by a pattern into one folder; with none, the one artifact of before", () => {
+    expect(action(COMMENT).inputs["legs"]!.default).toBe("");
+    const downloads = steps(COMMENT).filter((x) => x.uses?.startsWith("actions/download-artifact@"));
+    const path = "${{ runner.temp }}/tapdance-proof/runs";
+    // With a name the pinned action downloads that one artifact into the path. With no name it downloads the
+    // artifacts whose names fit the pattern, and with merge-multiple all of them into the path.
+    expect(downloads.map((x) => [x.id, x.if, x["continue-on-error"], x.uses, x.with])).toEqual([
+      ["download", "inputs.legs == ''", true, downloads[0]!.uses, { name: "${{ inputs.artifact-name }}", path }],
+      ["download-legs", "inputs.legs != ''", true, downloads[0]!.uses, { pattern: "${{ inputs.artifact-name }}-*", "merge-multiple": true, path }],
+    ]);
+    // The one result of the legs is kept as an artifact whose name the pattern does not fit, after the comment is posted.
+    const s = steps(COMMENT);
+    const result = s.find((x) => x.name === "Upload the one result")!;
+    expect(s.indexOf(result)).toBe(s.findIndex((x) => x.run?.includes(`startswith("${PROOF_COMMENT_MARKER}")`)) + 1);
+    expect([result.if, result.uses, result.with]).toEqual([
+      "inputs.legs != ''",
+      steps(VERIFY).find((x) => x.uses?.startsWith("actions/upload-artifact@"))!.uses,
+      { name: "tapdance-summary", path: "${{ runner.temp }}/tapdance-proof/summary", overwrite: true },
+    ]);
+  });
+
+  it("with legs, one comment and one result for all of them: every leg is a row, a leg that left no report or uploaded nothing is no result and never a pass, and no leg's folder takes another's place (built CLI, folders written by hand)", () => {
+    const step = steps(COMMENT).find((x) => x.run?.includes("tapdance proof comment"))!;
+    expect(step.env).toEqual({ COMMIT: "${{ inputs.commit }}", DOWNLOAD: "${{ steps.download.outcome }}", LEGS: "${{ inputs.legs }}", LEGS_DOWNLOAD: "${{ steps.download-legs.outcome }}" });
+    const real = `#!/bin/bash\nexec "${process.execPath}" "${cli}" "$@"\n`;
+    // A report as a run writes it has the folder it was written to, on the machine that ran it.
+    const named = (scenario: string, verdict = "pass") => JSON.stringify({ ...JSON.parse(report(verdict)), scenario, evidenceDir: "/runner/temp/tapdance-proof/runs/01" });
+    const write = (legs: string, files: Record<string, string>, download = "success") => {
+      const temp = mkdtempSync(join(tmpdir(), "td-act-"));
+      // What the download leaves: each leg's artifact holds a folder of the leg's name.
+      for (const [path, content] of Object.entries(files)) {
+        mkdirSync(join(temp, "tapdance-proof", "runs", path, ".."), { recursive: true });
+        writeFileSync(join(temp, "tapdance-proof", "runs", path), content);
+      }
+      // The step of the one mode ran, and the step of the other was skipped.
+      const r = runStep(step.run!, real, {
+        RUNNER_TEMP: temp,
+        TAPDANCE_HOME: join(temp, "home"),
+        DOWNLOAD: legs ? "skipped" : download,
+        LEGS_DOWNLOAD: legs ? download : "skipped",
+        LEGS: legs,
+        COMMIT: "0123abc",
+        GITHUB_SERVER_URL: "https://github.com",
+        GITHUB_REPOSITORY: "owner/repo",
+        GITHUB_RUN_ID: "7",
+        GITHUB_STEP_SUMMARY: join(temp, "summary.md"),
+      });
+      const dir = join(temp, "tapdance-proof");
+      const text = (name: string) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : "");
+      return { code: r.code, stdout: r.stdout, dir, comment: text("comment.md"), summary: text("summary/summary.json") ? JSON.parse(text("summary/summary.json")) : undefined };
+    };
+    const LEGS = "new-and-in-a-hurry\n\non-the-move\nreads-and-goes-back\n";
+    const claims = JSON.stringify({ version: 1, findings: [{ title: "The list feels slow", source: "agent", evidence: "none" }] });
+
+    // Three legs: one with a run that passed and one that left no report, one whose only run left no report, one that uploaded nothing.
+    const three = write(LEGS, {
+      "new-and-in-a-hurry/01/report.json": named("New and in a hurry"),
+      "new-and-in-a-hurry/01/findings.json": claims,
+      "new-and-in-a-hurry/02/no-report.txt": "No report from the run of b.yaml\n",
+      "on-the-move/01/no-report.txt": "No report from the run of a.yaml\n",
+      // Not a leg that was named, and not a leg's folder: neither is read.
+      "another/01/report.json": named("Another", "fail"),
+      "01/report.json": named("Beside the legs", "fail"),
+    });
+    expect(three.code).toBe(0);
+    expect(three.comment).toContain("## Tapdance proof: NO RESULT");
+    expect(three.comment).toContain("4 scenarios: 3 no result · 0 failed · 0 unsure · 1 passed");
+    for (const row of ["| `New and in a hurry` | PASS |", "| `new-and-in-a-hurry-02` | NO RESULT |", "| `on-the-move-01` | NO RESULT |", "| `reads-and-goes-back` | NO RESULT |"]) expect(three.comment).toContain(row);
+    expect(three.comment).not.toMatch(/Another|Beside the legs/);
+    // Side by side, each under its leg's name: the first run of one leg does not take the place of another's.
+    expect(readdirSync(join(three.dir, "legs")).sort()).toEqual(["new-and-in-a-hurry-01", "new-and-in-a-hurry-02", "on-the-move-01"]);
+    expect(readdirSync(join(three.dir, "legs", "new-and-in-a-hurry-01")).sort()).toEqual(["findings.json", "report.json"]);
+    expect(readdirSync(join(three.dir, "legs", "on-the-move-01"))).toEqual(["no-report.txt"]);
+    // The one result: a row per run, the legs with no report too, and what a leg found counted in its row.
+    expect(readdirSync(join(three.dir, "summary")).sort()).toEqual(["summary-message.txt", "summary.html", "summary.json"]);
+    expect(three.summary.verdict).toBe("no-result");
+    expect(three.summary.runs.map((r: { folder: string; verdict?: string; findings?: unknown }) => [r.folder, r.verdict, r.findings])).toEqual([
+      ["new-and-in-a-hurry-02", undefined, undefined],
+      ["on-the-move-01", undefined, undefined],
+      ["reads-and-goes-back", undefined, undefined],
+      ["new-and-in-a-hurry-01", "pass", { tapdance: 0, agentWithEvidence: 0, agentWithoutEvidence: 1, reproduced: 0 }],
+    ]);
+    expect(readFileSync(join(three.dir, "..", "summary.md"), "utf8")).toBe(three.comment);
+
+    // Every leg passed: a pass, with three rows.
+    const all = write(LEGS, Object.fromEntries(["new-and-in-a-hurry", "on-the-move", "reads-and-goes-back"].map((leg) => [`${leg}/01/report.json`, named(leg)])));
+    expect(all.comment).toContain("## Tapdance proof: PASS");
+    expect(all.comment).toContain("3 scenarios: 0 failed · 0 unsure · 3 passed");
+    expect(all.summary).toMatchObject({ verdict: "pass", runs: [{ folder: "new-and-in-a-hurry-01" }, { folder: "on-the-move-01" }, { folder: "reads-and-goes-back-01" }] });
+    // One leg failed and one uploaded nothing: the failure leads, and both are rows.
+    const failed = write(LEGS, { "new-and-in-a-hurry/01/report.json": named("New and in a hurry"), "on-the-move/01/report.json": named("On the move", "fail") });
+    expect(failed.comment).toContain("## Tapdance proof: FAIL");
+    expect(failed.comment).toContain("| `reads-and-goes-back` | NO RESULT |");
+    // No leg uploaded anything, and a download that failed half-way (it may have left some of the runs): every leg is no result.
+    for (const none of [write(LEGS, {}), write(LEGS, { "new-and-in-a-hurry/01/report.json": named("New and in a hurry") }, "failure")]) {
+      expect(none.code).toBe(0);
+      expect(none.comment).toContain("## Tapdance proof: NO RESULT");
+      expect(none.comment).toContain("3 scenarios: 3 no result · 0 failed · 0 unsure · 0 passed");
+      expect(none.comment).not.toContain("PASS |");
+      expect(none.summary.runs.map((r: { folder: string }) => r.folder)).toEqual(["new-and-in-a-hurry", "on-the-move", "reads-and-goes-back"]);
+    }
+    // A leg's name that is not letters, digits and - stops the step before a folder of that name is looked for.
+    for (const legs of ["on-the-move\n../01\n", "a b\n", "*\n"]) {
+      const refused = write(legs, { "01/report.json": named("Beside the legs") });
+      expect([legs, refused.code, refused.comment]).toEqual([legs, 1, ""]);
+      expect(refused.stdout).toContain("::error::The legs input");
+    }
+    // With no legs: the numbered folders of the one artifact, as before, and no result of several runs is written.
+    const one = write("", { "01/report.json": named("Signin"), "on-the-move/01/report.json": named("On the move", "fail") });
+    expect(one.comment).toContain("## Tapdance proof: PASS");
+    expect([existsSync(join(one.dir, "summary")), existsSync(join(one.dir, "legs"))]).toEqual([false, false]);
+  });
+
+  it("the testers workflow runs one leg per tester on the runner's own emulator, lets every leg finish, and its last job reads every leg and runs none of the pull request's code", () => {
+    const w = workflow(TESTERS_WORKFLOW);
+    expect(w.permissions).toEqual({});
+    expect(Object.keys(w.on)).toEqual(["pull_request"]);
+    for (const event of ["pull_request_target", "issue_comment", "workflow_run", "secrets."]) expect(read(TESTERS_WORKFLOW)).not.toContain(event);
+    expect(Object.keys(w.jobs)).toEqual(["testers", "result"]);
+
+    // The legs run the pull request's code: they can only read, get no secret and no token, and skip forks.
+    const legs = w.jobs["testers"]!;
+    expect(legs.permissions).toEqual({ contents: "read" });
+    expect(legs.if).toContain("github.event.pull_request.head.repo.full_name == github.repository");
+    expect(JSON.stringify(legs)).not.toContain("github.token");
+    // A leg that fails does not cancel the others: each is a row of the one result.
+    expect(legs.strategy!["fail-fast"]).toBe(false);
+    const names = legs.strategy!.matrix["tester"]!;
+    expect(names).toHaveLength(3);
+    for (const name of names) expect(name).toMatch(/^[A-Za-z0-9-]+$/);
+    const checkouts = legs.steps.filter((x) => x.uses?.startsWith("actions/checkout@"));
+    expect(checkouts).toHaveLength(1);
+    expect(checkouts[0]!.with?.["persist-credentials"]).toBe(false);
+    expect(checkouts[0]!.uses).toBe(workflow().jobs["verify"]!.steps.find((x) => x.uses?.startsWith("actions/checkout@"))!.uses);
+    // Each leg: the runner's own emulator, then the verify action with the leg's name and the scenario file of its tester.
+    expect(legs.steps.slice(1).map((x) => x.uses)).toEqual([`mirzemehdi/tapdance/actions/android-emulator@v${version}`, `mirzemehdi/tapdance/actions/verify@v${version}`]);
+    const verify = legs.steps.at(-1)!;
+    expect(verify.with).toEqual({ leg: "${{ matrix.tester }}", scenarios: "persona-${{ matrix.tester }}.scenario.yaml\n" });
+    expect(verify.env).toBeUndefined();
+    expect(Object.keys(action(VERIFY).inputs)).toEqual(expect.arrayContaining(Object.keys(verify.with!)));
+
+    // The last job: no checkout, a GitHub-hosted runner, one write permission, and the same legs by name.
+    const last = w.jobs["result"]!;
+    expect(last.permissions).toEqual({ "pull-requests": "write" });
+    expect(last["runs-on"]).toBe("ubuntu-latest");
+    expect(last.needs).toBe("testers");
+    expect(last.if).toContain("!cancelled()");
+    expect(last.if).toContain("needs.testers.result != 'skipped'");
+    expect(JSON.stringify(last)).not.toContain("needs.testers.outputs");
+    expect(last.steps).toEqual([{ uses: `mirzemehdi/tapdance/actions/comment@v${version}`, with: { legs: `${names.join("\n")}\n` } }]);
+    // Where a live session would go is a comment: the file has no step that runs an agent and names no key.
+    expect(read(TESTERS_WORKFLOW)).toContain("tapdance persona show");
+    expect(read(TESTERS_WORKFLOW)).not.toMatch(/api[-_ ]?key|token/i);
+  });
+
   it("the guide holds the workflow file as it is, and the release steps name the files that carry the version", () => {
     expect(read(GUIDE)).toContain(read(WORKFLOW).trimEnd());
     expect(read(GUIDE)).toContain(read(COMMAND_WORKFLOW).trimEnd());
+    expect(read(GUIDE)).toContain(read(TESTERS_WORKFLOW).trimEnd());
+    expect(read("docs/releasing.md")).toContain(TESTERS_WORKFLOW);
     expect(read("docs/releasing.md")).toContain(COMMAND_WORKFLOW);
     expect(read("docs/releasing.md")).toContain(WORKFLOW);
     expect(read("docs/releasing.md")).toContain(GUIDE);

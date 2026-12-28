@@ -1,8 +1,12 @@
 // Pure functions on text: no device, no provider, no network. The reports are written here by hand, in the shape `tapdance run` and `tapdance matrix` write.
+// The tests of `proofFindings` read run folders a test wrote to a temporary folder, by hand too.
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { TapdanceError } from "@tapdance/core";
 import { parseProofMatrix, parseProofReport } from "./proof-comment.js";
-import { proofSummary, renderSummaryHtml, renderSummaryMessage } from "./proof-summary.js";
+import { proofFindings, proofSummary, renderSummaryHtml, renderSummaryMessage } from "./proof-summary.js";
 
 type Json = Record<string, unknown>;
 
@@ -176,5 +180,169 @@ describe("renderSummaryMessage", () => {
     expect(message).toContain("and 36 more that did not pass");
     expect(message).not.toContain("**");
     expect(message).not.toContain("](");
+  });
+});
+
+/** A run folder written by hand: a report.json with two steps and a checkpoint at the second, and what the test adds. */
+function runFolder(files: Record<string, unknown> = {}, checks: Json[] = []): string {
+  const dir = mkdtempSync(join(tmpdir(), "td-summary-findings-"));
+  const report = {
+    scenario: "Shop",
+    durationMs: 1500,
+    device: { platform: "android", model: "Pixel 8", osVersion: "34" },
+    summary: { passed: 2, failed: 0, skipped: 0 },
+    steps: [
+      { index: 1, action: "launch_app", name: "launch_app", status: "pass", durationMs: 900 },
+      { index: 2, action: "checkpoint", name: "checkpoint cart", status: "pass", durationMs: 100, checkpoint: { name: "cart" }, evidence: { screenshot: "step-02.png" } },
+    ],
+    checks,
+    verdict: { status: "pass", criteria: [{ kind: "step", name: "1 launch_app", status: "pass", reason: "As the step says" }] },
+    evidenceDir: dir,
+  };
+  for (const [name, content] of Object.entries({ "report.json": report, ...files })) {
+    mkdirSync(join(dir, name, ".."), { recursive: true });
+    writeFileSync(join(dir, name), typeof content === "string" ? content : JSON.stringify(content));
+  }
+  return dir;
+}
+
+const cart = { name: "cart", step: 2, screenshot: "step-02.png" };
+const claim = (title: string, more: Json = {}) => ({ title, source: "agent", evidence: "none", ...more });
+const seen = (title: string, more: Json = {}) => claim(title, { evidence: "screenshot", checkpoint: cart, ...more });
+const crash = { title: "dev.tapdance.demo crashed during the run", source: "tapdance", check: "crashes", evidence: "crash" };
+const failedCrashes = [{ id: "crashes", status: "fail", summary: "dev.tapdance.demo crashed during the run" }];
+/** The report of a replay of the finding `title` at the checkpoint cart: the run's two steps, then one expectation that ended as `status`. */
+const replayReport = (title: string, status: "pass" | "fail") => ({
+  scenario: `Replay: ${title}`,
+  durationMs: 900,
+  device: { platform: "android", model: "Pixel 8", osVersion: "34" },
+  summary: { passed: status === "pass" ? 3 : 2, failed: status === "pass" ? 0 : 1, skipped: 0 },
+  steps: [
+    { index: 1, action: "launch_app", name: "launch_app", status: "pass", durationMs: 900 },
+    { index: 2, action: "checkpoint", name: "checkpoint cart", status: "pass", durationMs: 100 },
+    { index: 3, action: "expect_visible", name: "expect_visible Total 21.00", status, durationMs: 100, ...(status === "fail" ? { error: { code: "ASSERTION_FAILED", message: "Not on the screen" } } : {}) },
+  ],
+  checks: [],
+  verdict: { status, criteria: [{ kind: "step", name: "3 expect_visible", status, reason: "As the step says" }] },
+  evidenceDir: "/elsewhere",
+});
+const replayed = (run: string, status = "reproduced") => ({ replay: { status, scenario: "shop.replay-1.scenario.yaml", run, at: "2026-12-27T10:00:00.000Z" } });
+
+describe("proofFindings: a run folder's findings.json, counted (folders written by hand)", () => {
+  it("is nothing for a run with no findings.json, and zeros only for a file that lists none", async () => {
+    expect(await proofFindings(runFolder())).toBeUndefined();
+    expect(await proofFindings(runFolder({ "findings.json": { version: 1, findings: [] } }))).toEqual({ tapdance: 0, agentWithEvidence: 0, agentWithoutEvidence: 0, reproduced: 0 });
+  });
+
+  it("counts what Tapdance decided and what the agent claims, with evidence and without", async () => {
+    const dir = runFolder({ "findings.json": { version: 1, findings: [crash, seen("The total is wrong"), seen("The button is cut off"), claim("The list feels slow")] } }, failedCrashes);
+    expect(await proofFindings(dir)).toEqual({ tapdance: 1, agentWithEvidence: 2, agentWithoutEvidence: 1, reproduced: 0 });
+  });
+
+  it("counts a finding as reproduced only by the report of the replay's own run in the folder, never by the file's word", async () => {
+    const dir = runFolder({
+      "findings.json": {
+        version: 1,
+        findings: [
+          seen("The total is wrong", replayed("replay-1")),
+          // The file says reproduced: the replay's run passed, its folder is not there, or it is another finding's.
+          seen("The button is cut off", replayed("replay-2")),
+          seen("The title is missing", replayed("replay-3")),
+          seen("The price is wrong", replayed("replay-1")),
+          seen("The badge is stale", replayed("replay-5", "not-reproduced")),
+        ],
+      },
+      "replay-1/report.json": replayReport("The total is wrong", "fail"),
+      "replay-2/report.json": replayReport("The button is cut off", "pass"),
+      "replay-5/report.json": replayReport("The badge is stale", "pass"),
+    });
+    expect(await proofFindings(dir)).toEqual({ tapdance: 0, agentWithEvidence: 5, agentWithoutEvidence: 0, reproduced: 1 });
+  });
+
+  it("says why a file is not counted: one the parser refuses, one over 2 MB, and a finding marked as Tapdance's with no failed check of the run behind it", async () => {
+    const refused = async (files: Record<string, unknown>, checks?: Json[]) => {
+      const counted = await proofFindings(runFolder(files, checks));
+      expect(Object.keys(counted ?? {})).toEqual(["refused"]);
+      return (counted as { refused: string }).refused;
+    };
+    expect(await refused({ "findings.json": "not json" })).toMatch(/^Cannot read the findings file findings\.json: /);
+    expect(await refused({ "findings.json": { version: 2, findings: [] } })).toBe("Invalid findings file findings.json: version: version must be 1");
+    // Who says so is checked, not believed: a claim cannot be counted as decided by Tapdance.
+    expect(await refused({ "findings.json": { version: 1, findings: [{ ...claim("Slow"), check: "crashes" }] } })).toContain("A claimed finding has no check");
+    expect(await refused({ "findings.json": { version: 1, findings: [crash] } })).toBe("findings.json holds a finding decided by Tapdance for the check crashes, and that check did not fail in this run's report.json");
+    expect(await refused({ "findings.json": { version: 1, findings: [crash] } }, [{ id: "crashes", status: "pass", summary: "No crash" }])).toContain("did not fail");
+    expect(await refused({ "findings.json": `{"version":1,"findings":[]}${" ".repeat(2_000_001)}` })).toBe("findings.json is over 2 MB, so it is not read");
+    // The folder's path on the machine that read it is not in the reason.
+    expect(await refused({ "findings.json": "{" })).not.toContain(tmpdir());
+  });
+});
+
+const counted = { tapdance: 1, agentWithEvidence: 2, agentWithoutEvidence: 1, reproduced: 1 };
+/** Four folders: a pass with findings, a failed run whose findings file was refused, a pass with no findings file, and a folder with no report. */
+const found = () =>
+  proofSummary([
+    { folder: "persona-new-and-in-a-hurry", run: run("New and in a hurry", "pass"), findings: counted },
+    { folder: "persona-on-the-move", run: run("On the move", "fail"), findings: { refused: "Invalid findings file findings.json: version: version must be 1" } },
+    { folder: "persona-reads-and-goes-back", run: run("Reads and goes back", "pass") },
+    { folder: "persona-new-and-says-no" },
+    { folder: "tester-reads-everything", run: run("Reads everything", "pass"), findings: { tapdance: 0, agentWithEvidence: 0, agentWithoutEvidence: 3, reproduced: 0 } },
+  ]);
+
+describe("the summary of runs with findings", () => {
+  it("has the counts in the run's row and their sum for all runs; a refused file is said in its row, and a run with no findings.json has no numbers", () => {
+    const s = found();
+    // A finding changes no verdict: the rule is the one of a summary without findings.
+    expect(s.verdict).toBe("fail");
+    expect(s.runs.map((r) => [r.folder, r.findings, r.findingsRefused])).toEqual([
+      ["persona-on-the-move", undefined, "Invalid findings file findings.json: version: version must be 1"],
+      ["persona-new-and-says-no", undefined, undefined],
+      ["persona-new-and-in-a-hurry", counted, undefined],
+      ["persona-reads-and-goes-back", undefined, undefined],
+      ["tester-reads-everything", { tapdance: 0, agentWithEvidence: 0, agentWithoutEvidence: 3, reproduced: 0 }, undefined],
+    ]);
+    expect(Object.keys(s.runs[3]!)).not.toContain("findings");
+    expect(s.findings).toEqual({ tapdance: 1, agentWithEvidence: 2, agentWithoutEvidence: 4, reproduced: 1 });
+    // No run with a findings file: the summary is the one of before, with no key for findings.
+    expect(Object.keys(mixed())).toEqual(["verdict", "runs"]);
+    expect(Object.keys(proofSummary([{ folder: "01", run: run("login", "pass"), findings: { refused: "not JSON" } }]))).toEqual(["verdict", "runs"]);
+    // A findings file with the worst in it does not make a passed run anything else.
+    expect(proofSummary([{ folder: "01", run: run("login", "pass"), findings: { tapdance: 9, agentWithEvidence: 9, agentWithoutEvidence: 9, reproduced: 9 } }]).verdict).toBe("pass");
+  });
+
+  it("the page says the counts in each row and for all runs, and a refusal as text of a file", () => {
+    const page = renderSummaryHtml(found());
+    const rows = page.split("<tbody>")[1]!.split("</tbody>")[0]!.split("<tr>").slice(1);
+    expect(rows[2]).toContain("Findings: 1 decided by Tapdance, 3 claimed by the agent (2 with evidence, 1 without), 1 reproduced by replay");
+    expect(rows[4]).toContain("Findings: 0 decided by Tapdance, 3 claimed by the agent (0 with evidence, 3 without)");
+    expect(rows[4]).not.toContain("reproduced");
+    expect(rows[0]).toContain("Findings not counted: <code>Invalid findings file findings.json: version: version must be 1</code>");
+    for (const n of [1, 3]) expect(rows[n]).not.toContain("inding");
+    expect(page).toContain("In 2 of the 5 runs: 1 decided by Tapdance, 6 claimed by the agent (2 with evidence, 4 without), 1 reproduced by replay. 1 findings.json was not counted.");
+    expect(page).toContain("it changes no verdict");
+    // A summary of runs without findings files says nothing of findings.
+    expect(renderSummaryHtml(mixed())).not.toMatch(/[Ff]inding/);
+    // The reason comes from a file the run wrote: it is escaped.
+    const marked = renderSummaryHtml(proofSummary([{ folder: "01", run: run("login", "pass"), findings: { refused: "<script>alert(1)</script>" } }]));
+    expect(marked).not.toContain("<script>alert");
+    expect(marked).toContain("Findings not counted: <code>&lt;script&gt;alert(1)&lt;/script&gt;</code>");
+    expect(marked).toContain("No run's findings were counted. 1 findings.json was not counted.");
+  });
+
+  it("the message has one line with the totals, after the counts of the runs, and stays short", () => {
+    expect(renderSummaryMessage(found()).split("\n").slice(0, 4)).toEqual([
+      "FAIL",
+      "5 runs: 1 failed, 1 no report, 0 unsure, 3 passed",
+      "Findings: 1 decided by Tapdance, 6 claimed by the agent (2 with evidence, 4 without), 1 reproduced by replay; 1 findings.json not counted",
+      "FAIL: On the move, Pixel 8 (Android API 34), finished",
+    ]);
+    expect(renderSummaryMessage(proofSummary([{ folder: "01", run: run("login", "pass"), findings: { refused: "not JSON" } }])).split("\n")[2]).toBe("Findings: 1 findings.json not counted");
+    expect(renderSummaryMessage(mixed())).not.toContain("Findings");
+    const big = { tapdance: 1000, agentWithEvidence: 1000, agentWithoutEvidence: 1000, reproduced: 1000 };
+    const many = proofSummary([
+      ...Array.from({ length: 40 }, (_, i) => ({ folder: String(i), run: run(`${"n".repeat(200)} ${i}`, "fail" as const, stoppedSteps, "m".repeat(60)), findings: big })),
+      ...Array.from({ length: 40 }, (_, i) => ({ folder: `r${i}`, run: run(`refused ${i}`, "pass" as const), findings: { refused: "not JSON" } })),
+    ]);
+    expect(renderSummaryMessage(many).length).toBeLessThan(900);
+    expect(renderSummaryMessage(many)).toContain("Findings: 40000 decided by Tapdance, 80000 claimed by the agent (40000 with evidence, 40000 without), 40000 reproduced by replay; 40 findings.json not counted");
   });
 });

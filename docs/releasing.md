@@ -34,8 +34,9 @@ Use a scratch `TAPDANCE_HOME` for anything beyond `--help`.
 
 1. Set the same version in all five `packages/*/package.json` files, add the release to
    `CHANGELOG.md`, and merge that to `main`. Set the same version in the tag of the two Tapdance
-   actions in `examples/workflows/pull-request-proof.yml`, in the one of
-   `examples/workflows/tapdance-command.yml`, and in the copies of both files in
+   actions in `examples/workflows/pull-request-proof.yml`, in the three of
+   `examples/workflows/testers-at-once.yml`, in the one of
+   `examples/workflows/tapdance-command.yml`, and in the copies of the three files in
    `docs/guides/pull-request-proof.md` (a unit test fails while they differ). The actions themselves
    install the CLI version of the commit they are used at, so between the push of the tag and the end
    of the npm publish a workflow that uses the new tag fails at its install step.

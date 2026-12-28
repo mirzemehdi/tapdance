@@ -5,12 +5,17 @@ description: Post the verdict of Tapdance scenario runs as one pull request comm
 # It runs none of the pull request's code: it downloads the runs' folders, reads each report.json as
 # data and writes the comment with `tapdance proof comment`. With `pictures: true` it also writes a
 # second comment, after `tapdance proof media` checked the files: the runs' pictures, and a link to
-# each recording, uploaded as an artifact of its own.
+# each recording, uploaded as an artifact of its own. With `legs` it reads the artifact of every leg
+# of a job matrix, writes one comment for all of them, and keeps one result of all the runs
+# (`tapdance proof summary`) as an artifact.
 
 inputs:
   artifact-name:
     description: The name of the artifact the verify action uploaded.
     default: tapdance-proof
+  legs:
+    description: "After a job matrix of verify actions: the name of every leg (each one's `leg` input), one per line. The action then downloads every artifact of the run named `<artifact-name>-<something>`, reads the runs of the legs named here, and writes one comment for all of them: a leg that uploaded nothing is in it as no result. It also writes one result for all the runs with `tapdance proof summary` and uploads it as the artifact `tapdance-summary`. `pictures` shows nothing with legs."
+    default: ""
   pull-request:
     description: "The number of the pull request to comment on. Default: the event's pull request, or the input `pr` of a run started by `workflow_dispatch`."
     default: ${{ github.event.pull_request.number || github.event.inputs.pr }}
@@ -49,6 +54,7 @@ runs:
 
     - name: Download the runs
       id: download
+      if: inputs.legs == ''
       # A first job that uploaded nothing leaves nothing to download: the comment then says so.
       continue-on-error: true
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -56,11 +62,26 @@ runs:
         name: ${{ inputs.artifact-name }}
         path: ${{ runner.temp }}/tapdance-proof/runs
 
+    # With legs: every artifact of the run whose name fits the pattern, all into the one folder. Each
+    # leg's artifact holds a folder of the leg's name, so no leg's runs take another's place, however
+    # many of the legs uploaded one.
+    - name: Download the legs' runs
+      id: download-legs
+      if: inputs.legs != ''
+      continue-on-error: true
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: ${{ inputs.artifact-name }}-*
+        merge-multiple: true
+        path: ${{ runner.temp }}/tapdance-proof/runs
+
     - name: Write the comment
       shell: bash
       env:
         COMMIT: ${{ inputs.commit }}
         DOWNLOAD: ${{ steps.download.outcome }}
+        LEGS: ${{ inputs.legs }}
+        LEGS_DOWNLOAD: ${{ steps.download-legs.outcome }}
       run: |
         dir="$RUNNER_TEMP/tapdance-proof"
         run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -72,8 +93,38 @@ runs:
           mkdir -p "$dir"
           set -- "$dir/none/01"
         fi
+        # With legs: the numbered folders of each leg that was named, side by side under the leg's name.
+        # Only these names reach a command: a folder of the download that is no named leg's is not read.
+        if [ -n "${LEGS//[[:space:]]/}" ]; then
+          mkdir -p "$dir/legs"
+          set --
+          while IFS= read -r leg; do
+            if [ -z "${leg// /}" ]; then continue; fi
+            case "$leg" in
+              *[!A-Za-z0-9-]*)
+                echo "::error::The legs input names a leg that is not letters, digits and - only"
+                exit 1
+                ;;
+            esac
+            n="$#"
+            if [ "$LEGS_DOWNLOAD" = success ]; then
+              for run in "$dir/runs/$leg"/[0-9][0-9]; do
+                [ -d "$run" ] || continue
+                mv "$run" "$dir/legs/$leg-${run##*/}"
+                set -- "$@" "$dir/legs/$leg-${run##*/}"
+              done
+            fi
+            # A leg that uploaded nothing, or a download that failed: one run with no result, by the
+            # leg's name, from a folder that is not there.
+            if [ "$#" -eq "$n" ]; then set -- "$@" "$dir/none/$leg"; fi
+          done <<< "$LEGS"
+        fi
         tapdance proof comment "$@" --allow-missing --run-url "$run_url" --files-url "$run_url#artifacts" --commit "$COMMIT" --out "$dir/comment.md"
         cat "$dir/comment.md" >> "$GITHUB_STEP_SUMMARY"
+        # One result for all the legs' runs, with what each found counted. The comment is posted without it too.
+        if [ -n "${LEGS//[[:space:]]/}" ]; then
+          tapdance proof summary "$@" --out "$dir/summary" || echo "::warning::Exit code $? from the one result of the legs' runs"
+        fi
 
     - name: Post the comment
       shell: bash
@@ -97,6 +148,15 @@ runs:
         else
           gh api --silent --method POST "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST/comments" -F "body=@$body"
         fi
+
+    # Its name does not fit the pattern of the legs' artifacts.
+    - name: Upload the one result
+      if: inputs.legs != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: tapdance-summary
+        path: ${{ runner.temp }}/tapdance-proof/summary
+        overwrite: true
 
     - name: Collect the pictures and recordings
       id: pictures

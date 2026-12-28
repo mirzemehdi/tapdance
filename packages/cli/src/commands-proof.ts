@@ -1,7 +1,7 @@
 import { copyFile, lstat, mkdir, open, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, join, resolve, sep } from "node:path";
 import type { Command } from "commander";
-import { ERROR_CODES, parseProofMatrix, parseProofReport, proofSummary, renderProofComment, renderProofMedia, renderSummaryHtml, renderSummaryMessage, TapdanceError, type ProofMatrix, type ProofMediaFile, type ProofReport } from "@tapdance/sdk";
+import { ERROR_CODES, parseProofMatrix, parseProofReport, proofFindings, proofSummary, renderProofComment, renderProofMedia, renderSummaryHtml, renderSummaryMessage, TapdanceError, type ProofMatrix, type ProofMediaFile, type ProofReport } from "@tapdance/sdk";
 import { output, type GlobalOptions } from "./context.js";
 
 /** A report of a long run is some hundred kilobytes; a larger file is not read. */
@@ -105,7 +105,7 @@ export function registerProofCommands(program: Command, globals: () => GlobalOpt
   proof
     .command("summary")
     .description(
-      "Write one result for several finished runs: a row per `tapdance run` folder and per `tapdance matrix` folder, the worst verdict first, with the device, the variants of a matrix and how the run ended, and one verdict for all of them. A folder with no report is a row that says so, and the verdict is then never a pass. Writes summary.html (one page), summary.json (the same data) and summary-message.txt (a few lines of plain text for a chat). Reads each report as data. Needs no device and posts nothing",
+      "Write one result for several finished runs: a row per `tapdance run` folder and per `tapdance matrix` folder, the worst verdict first, with the device, the variants of a matrix and how the run ended, and one verdict for all of them. A folder with no report is a row that says so, and the verdict is then never a pass. A run folder's findings.json is counted in its row: the findings Tapdance decided and the ones the agent claims, with evidence and without, and how many a replay reproduced; a finding changes no verdict. Writes summary.html (one page), summary.json (the same data) and summary-message.txt (a few lines of plain text for a chat). Reads each report as data. Needs no device and posts nothing",
     )
     .argument("<run-folder...>", "folders `tapdance run` wrote, each holding a report.json, or `tapdance matrix` wrote, each holding a matrix.json")
     .requiredOption("--out <folder>", "the folder to write the three files into")
@@ -118,7 +118,9 @@ export function registerProofCommands(program: Command, globals: () => GlobalOpt
         const runs: Parameters<typeof proofSummary>[0] = [];
         for (const [i, path] of paths.entries()) {
           const run = await readRun(path);
-          runs.push({ folder: names[i]!, ...(run ? { run } : {}) });
+          // A run's findings.json; a screen matrix's folder has none of its own.
+          const findings = run && !("variants" in run) ? await proofFindings(path) : undefined;
+          runs.push({ folder: names[i]!, ...(run ? { run } : {}), ...(findings ? { findings } : {}) });
         }
         const summary = proofSummary(runs);
         const message = renderSummaryMessage(summary);

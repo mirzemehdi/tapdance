@@ -48,7 +48,7 @@ export {
   type ProofMediaFile,
   type ProofMediaOptions,
 } from "./proof-comment.js";
-export { proofSummary, renderSummaryHtml, renderSummaryMessage, type ProofSummary, type ProofSummaryRun } from "./proof-summary.js";
+export { proofFindings, proofSummary, renderSummaryHtml, renderSummaryMessage, type ProofFindings, type ProofSummary, type ProofSummaryRun } from "./proof-summary.js";
 export * from "@tapdance/core";
 export { TOOLS as TOOL_REGISTRY, findTool, runTool, toolStatus, locate, type ToolSpec, type ToolRun, type ToolStatus } from "./tools.js";
 export { isPrivateHost, TESTED_SIMLOCK_VERSION, readLocalProfile, defaultProfilePath, deviceCommands, withInstallHintFor, type SimlockConnection, type DeviceCommand } from "@tapdance/provider-simlock";

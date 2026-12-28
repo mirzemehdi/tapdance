@@ -699,6 +699,65 @@ describe("tapdance CLI (built)", () => {
     expect(tapdance(["proof", "summary", passed]).code).not.toBe(0);
   });
 
+  it("proof summary counts each run folder's findings.json: who says so, with evidence and without, and what a replay in the folder reproduced; a refused file is said in the row and no verdict changes", () => {
+    const dir = mkdtempSync(join(tmpdir(), "td-summary-findings-"));
+    const device = { platform: "android", model: "Pixel 8", osVersion: "34" };
+    const step = (index: number, action: string, more: object = {}) => ({ index, action, name: action, status: "pass", durationMs: 100, ...more });
+    // Saved run folders, written here in the shape `tapdance run` writes: the folders of three sessions and of one replay.
+    const run = (folder: string, scenario: string, steps: unknown[], findings?: unknown) => {
+      mkdirSync(join(dir, folder), { recursive: true });
+      const report = { scenario, durationMs: 1500, device, summary: { passed: steps.length, failed: 0, skipped: 0 }, steps, checks: [], verdict: { status: "pass", criteria: [{ kind: "step", name: "1 launch_app", status: "pass", reason: "As the step says" }] }, evidenceDir: join(dir, folder) };
+      writeFileSync(join(dir, folder, "report.json"), JSON.stringify(report));
+      if (findings !== undefined) writeFileSync(join(dir, folder, "findings.json"), typeof findings === "string" ? findings : JSON.stringify({ version: 1, findings }));
+      return join(dir, folder);
+    };
+    const steps = [step(1, "launch_app"), step(2, "checkpoint", { checkpoint: { name: "cart" }, evidence: { screenshot: "step-02.png" } })];
+    const seen = { title: "The total is wrong", source: "agent", evidence: "screenshot", checkpoint: { name: "cart", step: 2, screenshot: "step-02.png" } };
+    const replay = (folder: string) => ({ replay: { status: "reproduced", run: folder, at: "2026-12-27T10:00:00.000Z" } });
+    const hurry = run("persona-new-and-in-a-hurry", "New and in a hurry", steps, [
+      { ...seen, ...replay("replay-1") },
+      // The file says reproduced, and no run of a replay is in the folder: it is not counted as one.
+      { ...seen, title: "The button is cut off", ...replay("replay-2") },
+      { title: "The list feels slow", source: "agent", evidence: "none" },
+    ]);
+    run("persona-new-and-in-a-hurry/replay-1", "Replay: The total is wrong", [...steps, step(3, "expect_visible", { status: "fail", error: { code: "ASSERTION_FAILED", message: "Not on the screen" } })]);
+    const moves = run("persona-on-the-move", "On the move", steps);
+    const back = run("persona-reads-and-goes-back", "Reads and goes back", steps, '{"version":1,"findings":[{"title":"x","source":"tapdance","evidence":"none"}]}');
+    // A screen matrix's folder is not a run's: a findings.json in it is not read.
+    const matrix = join(dir, "home-matrix");
+    mkdirSync(matrix);
+    writeFileSync(join(matrix, "matrix.json"), JSON.stringify({ scenario: "home", status: "pass", durationMs: 40000, device, variants: [{ name: "light-default", verdictStatus: "pass" }] }));
+    writeFileSync(join(matrix, "findings.json"), "not json");
+
+    const out = join(dir, "summary");
+    const written = tapdance(["--json", "proof", "summary", hurry, moves, back, matrix, "--out", out]);
+    expect(written.code).toBe(0);
+    const result = JSON.parse(written.stdout);
+    // A claim, a refused file and a reproduced finding change no verdict.
+    expect(result.verdict).toBe("pass");
+    expect(result.runs.map((r: { folder: string; findings?: unknown; findingsRefused?: string }) => [r.folder, r.findings, r.findingsRefused])).toEqual([
+      ["persona-new-and-in-a-hurry", { tapdance: 0, agentWithEvidence: 2, agentWithoutEvidence: 1, reproduced: 1 }, undefined],
+      ["persona-on-the-move", undefined, undefined],
+      ["persona-reads-and-goes-back", undefined, expect.stringMatching(/^Invalid findings file findings\.json: findings\[0\]\.check: A finding Tapdance decided names the check that decided it/)],
+      ["home-matrix", undefined, undefined],
+    ]);
+    expect(result.findings).toEqual({ tapdance: 0, agentWithEvidence: 2, agentWithoutEvidence: 1, reproduced: 1 });
+    expect(JSON.parse(readFileSync(join(out, "summary.json"), "utf8"))).toEqual({ verdict: "pass", runs: result.runs, findings: result.findings });
+    const page = readFileSync(join(out, "summary.html"), "utf8");
+    expect(page).toContain("Findings: 0 decided by Tapdance, 3 claimed by the agent (2 with evidence, 1 without), 1 reproduced by replay");
+    expect(page).toContain("Findings not counted: <code>Invalid findings file findings.json:");
+    expect(page).toContain("In 1 of the 4 runs:");
+    expect(readFileSync(join(out, "summary-message.txt"), "utf8").split("\n").slice(0, 3)).toEqual([
+      "PASS",
+      "4 runs: 0 failed, 0 unsure, 4 passed",
+      "Findings: 0 decided by Tapdance, 3 claimed by the agent (2 with evidence, 1 without), 1 reproduced by replay; 1 findings.json not counted",
+    ]);
+    // Runs with no findings.json: the three files say nothing of findings.
+    const none = JSON.parse(tapdance(["--json", "proof", "summary", moves, matrix, "--out", out]).stdout);
+    expect(Object.keys(none).sort()).toEqual(["messagePath", "pagePath", "reportPath", "runs", "verdict"]);
+    expect(readFileSync(join(out, "summary.html"), "utf8") + readFileSync(join(out, "summary-message.txt"), "utf8")).not.toMatch(/[Ff]inding/);
+  });
+
   it("proof media: copies the pictures and recordings it checked into a new folder, in order, with the text that names them", () => {
     const dir = mkdtempSync(join(tmpdir(), "td-media-"));
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);

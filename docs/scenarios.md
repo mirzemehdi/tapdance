@@ -568,7 +568,11 @@ run folders and [screen matrix](#a-screen-matrix) folders and writes `summary.ht
 and `summary-message.txt`. The page has one verdict and a row per run, the worst verdict first:
 the scenario's name and the folder's, the device, the variants a screen matrix finished, the
 verdict and how the run ended. A folder with no report is a row that says so, and the verdict is
-then never a pass ([reference](cli-reference.md#proof-summary)). `tapdance proof comment` takes a
+then never a pass ([reference](cli-reference.md#proof-summary)). A run whose folder holds a
+[`findings.json`](findings.md) has its findings counted in its row: the ones Tapdance decided and
+the ones the agent claims, with evidence and without, and how many a replay in the folder
+reproduced; a count changes no verdict (unit-tested with folders written by hand; not in release
+0.15.0). `tapdance proof comment` takes a
 matrix folder too, as one run. Both have read the folders of real runs, all of them passed and
 finished ([evidence](testing/evidence/2026-12-27-runs-summary.md)); a failed or unsure run and a run
 that ended early are unit-tested only, with reports written by hand ([STATUS](../STATUS.md) Y-32).

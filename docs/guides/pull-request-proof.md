@@ -37,6 +37,9 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > ([evidence](../testing/evidence/2026-12-26-pull-request-command.md#later-the-same-day-the-pushs-run-started-again)),
 > and once with the action at `@v0.13.0`
 > ([evidence](../testing/evidence/2026-12-26-release-0.13.0.md#the-proof-run-and-the-command)).
+> Several testers at once, as the legs of a job matrix (`leg` of the verify action, `legs` of the
+> comment action): checked by unit tests only, and not run on GitHub. The two inputs are not in
+> release 0.15.0 ([several testers at once](#several-testers-at-once)).
 
 ## What you get
 
@@ -175,6 +178,7 @@ when a step before failed, releases the device and uploads the runs' folders.
 | `stop-machine` | `true` | With `TAPDANCE_PROVIDER=cloud`: stop the Tapdance Cloud machine when the device is released. `false` leaves it running for the next job. |
 | `artifact-name` | `tapdance-proof` | The artifact with the runs' folders. |
 | `baseline-run` | `false` | `true` in a call that runs the scenarios on the base commit first: see [compare with the base commit](#compare-with-the-base-commit). |
+| `leg` | none | Not in release 0.15.0. In a job matrix: this leg's name, of letters, digits and `-`. The leg then has a session and an artifact of its own: see [several testers at once](#several-testers-at-once). |
 | `version` | this release | The `tapdance-cli` version to install. |
 
 Outputs: `verdict` (`fail`, `unsure` or `pass`; empty when a report cannot be read) and
@@ -188,7 +192,9 @@ scenarios.
 `mirzemehdi/tapdance/actions/comment` downloads that artifact, writes the comment with
 [`tapdance proof comment`](../cli-reference.md#proof-comment), adds it to the job's summary, and
 creates the comment or updates the one it wrote before. Inputs: `artifact-name`, `pull-request`,
-`commit`, `github-token`, `pictures` and `version`; the defaults fit the workflow above.
+`commit`, `github-token`, `pictures` and `version`; the defaults fit the workflow above. One more,
+`legs`, is for the last job of a job matrix ([several testers at once](#several-testers-at-once)); it
+is not in release 0.15.0.
 
 ### Pictures and recordings in the pull request
 
@@ -536,6 +542,126 @@ and the second call then waits for it ([limits](#limits)). Run once on GitHub, o
 emulator ([evidence](../testing/evidence/2026-12-24-pictures-on-pull-request.md)); not with a
 Tapdance Cloud device. The input is in release 0.11.0 and later.
 
+## Several testers at once
+
+> Not run on GitHub. The workflow below and the two inputs it uses, `leg` of the verify action and
+> `legs` of the comment action, are checked by unit tests only: the files as text, and the two
+> actions' scripts with fake commands and with run folders written by hand. No job matrix ran on
+> GitHub and no device was used. The two inputs are not in release 0.15.0: until a release holds
+> them, name the two actions at a commit that does, in place of the tag.
+
+A job matrix runs one leg per [persona](../personas.md) or [tester type](../tester-types.md), all at
+the same time, each on a runner of its own with an emulator of its own. Each leg replays the scenario
+file a session of that tester saved, and a last job posts one comment for all the legs and keeps one
+result with what each run found counted.
+
+**This replays saved sessions.** Tapdance runs no agent and calls no model. A live session, your
+agent following `tapdance persona show <name>` inside the leg, is a step you add yourself, with your
+agent's own key, which Tapdance never sees or stores. The file marks the place with a comment; no
+such step is part of it, and none was tried.
+
+```yaml
+name: Tapdance testers at once
+
+on:
+  pull_request:
+
+# No job gets a permission it does not name.
+permissions: {}
+
+concurrency:
+  group: tapdance-testers-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # One leg per tester, all at the same time: each leg is a runner of its own with an emulator of
+  # its own. The legs run the pull request's code: they can read the repository and nothing else,
+  # and get no secret. A fork's pull request and Dependabot's are skipped.
+  testers:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      # A leg that fails does not stop the others: each one is a row of the result.
+      fail-fast: false
+      matrix:
+        tester:
+          - new-and-in-a-hurry
+          - reads-and-goes-back
+          - on-the-move
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Build the app your scenarios install (their `app.path`) here. For example:
+      # - run: ./gradlew assembleDebug
+
+      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.15.0
+
+      # This workflow replays saved sessions. A live session would be a step of your own, here:
+      # your agent follows `tapdance persona show <name>` on this leg's device, with your agent's
+      # own key, which Tapdance never sees or stores. Tapdance runs no agent and calls no model.
+
+      # The scenario file a session of this tester saved, replayed on this leg's device.
+      - uses: mirzemehdi/tapdance/actions/verify@v0.15.0
+        with:
+          leg: ${{ matrix.tester }}
+          scenarios: |
+            persona-${{ matrix.tester }}.scenario.yaml
+
+  # Runs none of the pull request's code: reads the runs of every leg as data, posts one comment
+  # for all of them and keeps one result, with what each run found counted, as an artifact.
+  result:
+    needs: testers
+    if: ${{ !cancelled() && needs.testers.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: mirzemehdi/tapdance/actions/comment@v0.15.0
+        with:
+          # The legs of the matrix above, by the same names.
+          legs: |
+            new-and-in-a-hurry
+            reads-and-goes-back
+            on-the-move
+```
+
+The file is also at
+[examples/workflows/testers-at-once.yml](../../examples/workflows/testers-at-once.yml). The three
+scenario files are the ones the sessions saved in the project, `persona-<name>.scenario.yaml`
+([personas](../personas.md)); for tester types the names are `tester-<name>.scenario.yaml`.
+
+- **A leg sets `leg`** on the verify action: a name of letters, digits and `-`, different for every
+  leg. Any other character is refused before anything is installed. The leg's session is then its
+  own, with the leg's name at the end, and so is its device; without `leg` the legs of a matrix have
+  one session ([limits](#limits)). A job that sets `TAPDANCE_SESSION_ID` itself keeps that id: give
+  each leg its own. The leg's runs are uploaded as the artifact `tapdance-proof-<leg>`
+  (`<artifact-name>-<leg>`), in a folder of the leg's name.
+- **`fail-fast: false`** lets every leg finish. By GitHub's default a leg that fails cancels the
+  legs still running.
+- **The last job names the same legs in `legs`**, one per line. The comment action downloads every
+  artifact of the workflow run named `tapdance-proof-<something>` and reads the runs of the legs
+  named: `<leg>-01`, `<leg>-02`, ... side by side, in the order of `legs`. It posts one comment,
+  headed by the worst verdict of all the runs.
+- **A leg with nothing to show is a row, and never a pass.** A leg that uploaded nothing (its job
+  ended before a scenario ran, or was cancelled) is one run with NO RESULT, named by the leg. When
+  the download fails, every leg is.
+- **One result.** The last job also writes [`tapdance proof summary`](../cli-reference.md#proof-summary)
+  for the same runs and uploads it as the artifact `tapdance-summary`: `summary.html`,
+  `summary.json` and `summary-message.txt`. A run whose folder holds a
+  [`findings.json`](../findings.md) has its findings counted in its row. In a replay those are the
+  findings Tapdance decided, from a failed check of the run; what an agent claimed in a session is
+  in that session's own run folder.
+- **Each leg is a whole job**: it builds the app and downloads the system image itself
+  ([a device inside the runner](#a-device-inside-the-runner)). With Tapdance Cloud in place of the
+  runner's emulator the legs ask one machine for its one device ([limits](#limits)).
+- **`pictures: true` shows nothing with `legs`.**
+
 ## The verdict in a chat
 
 > Not run: this section is text only. Neither step below was run on GitHub, and no test reads them.
@@ -643,9 +769,12 @@ Builder does not take `text`.
   not updated. The comment names its commit, and the failed check is on the pull request.
 - **NO RESULT names the folder, not the scenario.** The runs are `01`, `02`, ... in the order of the
   `scenarios` input. When the first job uploaded nothing, or the download of its artifact failed, the
-  comment names one run, `01`.
-- **One `verify` job per workflow run.** The legs of a job matrix would share one Tapdance session and
-  so one device, and the first to finish would release it. A `container:` job has not been tried.
+  comment names one run, `01`. With `legs` the runs are `<leg>-01`, `<leg>-02`, ..., and a leg that
+  uploaded nothing is named by the leg.
+- **The legs of a job matrix each need `leg`.** Without it they share one Tapdance session and so
+  one device, the first to finish releases it, and they upload under one artifact name. With it each
+  leg has a session and an artifact of its own ([several testers at once](#several-testers-at-once):
+  unit-tested, not run on GitHub, not in release 0.15.0). A `container:` job has not been tried.
 - **With release 0.12.0, a run asked for by a comment does not change the pull request's list of
   checks.** The list shows the checks of the run a push started. When the comment cancelled that
   run, the list shows them as cancelled, while the proof comment under it is from the run that
@@ -665,6 +794,7 @@ Builder does not take `text`.
 | What you see | Why | What to do |
 | --- | --- | --- |
 | The comment says NO RESULT for a run | That scenario did not run to a report: no device, an invalid scenario file, the app was not built, or the job was stopped before it ran. | Read the "Run the scenarios" step: each run prints its own error and fix. |
+| With `legs`, the comment says NO RESULT for a run named by a leg | That leg uploaded no runs: its job ended before a scenario ran, or was cancelled. When every leg is named so, the download of the artifacts failed. | Read that leg's job log, and the last job's. |
 | The comment says NO RESULT and names only `01`, in a workflow with several scenarios | The first job uploaded nothing (it failed before any scenario ran), or the `comment` job could not download the artifact. | Read both jobs' logs. |
 | `USAGE` "Tapdance Cloud refused the request" | The account's guard tokens ([limits](#limits)). | See [Tapdance Cloud: errors](../cloud.md#errors-and-what-to-do). |
 | "Start the Tapdance worker" fails with a KVM line | The runner cannot run an emulator: not a GitHub-hosted Linux x64 runner, or a `container:` job. | Use `runs-on: ubuntu-latest` for the `verify` job, without `container:`. |
