@@ -24,6 +24,13 @@ file means the code exists, not that it has been tested on every platform.
   session limit on a host. The pull request guide's note on `leg` no longer says the input was
   not run on GitHub.
 
+### Fixed
+
+- `tapdance proof comment --out`: the line it prints, `Wrote <file>: <verdict>, ...`, says
+  NO RESULT when a run left no report and none failed, as the comment's heading does. It said
+  UNSURE. The `--json` output is unchanged: `verdict` is `unsure` there and `noResult` counts the
+  runs (unit-tested).
+
 ## [0.16.0] - 2026-12-28
 
 ### Added
