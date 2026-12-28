@@ -1358,7 +1358,9 @@ export class SimlockProvider implements DeviceProvider {
         settle: true,
         ...this.scope(handle),
       } as never);
-      return actionResult(result as never, `Swiped ${gesture.direction}`);
+      // agent-device's reply names the scroll, the way the content goes: the direction the caller gave comes first.
+      const reply = actionResult(result as never, "");
+      return { ...reply, message: `Swiped ${gesture.direction}${reply.message ? `: ${reply.message}` : ""}` };
     } catch (error) {
       throw fromAgentDeviceError(error, "swipe");
     }

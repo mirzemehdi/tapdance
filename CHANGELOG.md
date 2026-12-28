@@ -10,6 +10,31 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Changed
+
+- A tester type's brief and a persona's brief say five things a session that followed one had to
+  work out for itself (Y-30;
+  [evidence](docs/testing/evidence/2026-12-27-personas.md#what-the-brief-did-not-say)). The mission
+  of `reads-everything` starts with a line that comes before its device variant is set: start the
+  app and take a screenshot of its first screen, at the device's own text size, to compare with
+  when a text seems to keep its size. The tools list gives `launch_app` with no relaunch
+  (`tapdance app launch <appId>`) in both forms and says what it does: it brings the app to the
+  front and does not end it, which is the way back after Back or Home left the app. It says how to
+  name a field that has content: by its ref, or by the value it shows. The mission part says what
+  to type where the brief gives no input: the test values the user or the project gives, else
+  plain test values, never a real account's or a real person's, named in the report, since typed
+  text is written into the scenario file as typed. The swipe line says that a swipe up brings what
+  is below onto the screen and is the scroll down a reply may name. Unit-tested only: no session
+  has followed these lines.
+
+### Fixed
+
+- `tapdance ui swipe --direction <dir>` (MCP `swipe`) answers with the finger's direction first,
+  for example `Swiped up: Sent a scroll down. Movement was not verified.`. It answered with
+  agent-device's sentence about the scroll alone, which names the content's direction, the other
+  word than the one the caller gave. What a swipe does is unchanged. Unit-tested with a mocked
+  client, not seen on a device.
+
 ## [0.15.0] - 2026-12-28
 
 ### Added

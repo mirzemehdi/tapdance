@@ -435,6 +435,27 @@ describe("a persona's brief", () => {
     expect(open).toContain("<the app's id>");
   });
 
+  // What a session had to work out from a brief is a line of a type's brief: a persona's brief has the same lines.
+  it("has the lines a type's brief has for what a session had to work out: the picture to compare with under its type only, the others once", async () => {
+    const types = await builtInTesterTypes();
+    const goesBack = (await builtInPersonas()).find((p) => p.name === "reads-and-goes-back")!;
+    const brief = personaBrief(goesBack, types, filled);
+    const own = testerBrief(types.find((t) => t.name === "back-and-forth")!, filled).split("\n");
+    const before = "- This line alone comes before the device variant is set (part 3): start the app and take a screenshot of its first screen. It shows that screen at the device's own text size, to compare with when a text seems to keep its size.";
+    expect(part(brief, "Type 1 of 2: reads-everything", "Type 2 of 2:").split("\n")[1]).toBe(before);
+    expect(brief.split(before)).toHaveLength(2);
+    // The lines of the type's own brief: the call that brings the app back, a field that has content, input the brief does not give, the swipe.
+    const shared = ['  launch_app {"app_id":"dev.tapdance.demo"}', "  A field that has content", "Where the app asks for input this brief does not give", '  swipe {"direction":"down"}'].map((start) => own.find((l) => l.startsWith(start)));
+    for (const line of shared) {
+      expect(line).toBeDefined();
+      expect(brief.split("\n").filter((l) => l === line), line).toHaveLength(1);
+    }
+    expect(part(brief, "1. The mission", "2. What counts").split("\n").at(-3)).toBe(shared[2]);
+    // A persona with no type that compares with the device's own text size has no such line.
+    const inAHurry = (await builtInPersonas()).find((p) => p.name === "new-and-in-a-hurry")!;
+    expect(personaBrief(inAHurry, types, filled)).not.toMatch(/before the device variant is set|the device's own text size/);
+  });
+
   it("every built-in persona has a brief on each platform it runs on, made of its types' own lines", async () => {
     const { dir, typesDir } = await project();
     const all = await listTesterTypes(typesDir);

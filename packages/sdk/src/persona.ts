@@ -277,6 +277,7 @@ export function personaBrief(persona: Persona & Partial<Listed>, types: Readonly
       return [`${head(i)}${source === undefined ? "" : ` (${source})`}. ${type.title}`, ...type.mission.map((l) => `- ${l}`)];
     }),
     say.notTried,
+    say.input,
     "",
     "2. What counts as a finding",
     "A finding belongs to the type you were doing when you saw it, and counts by that type's lines.",
