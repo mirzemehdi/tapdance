@@ -438,7 +438,8 @@ list and two briefs, and no agent has followed a brief it got from them:
 
 An agent that uses the CLI gets the same brief from
 `tapdance persona show new-and-in-a-hurry --app com.example.myapp --platform android`. A persona is
-only its types in a row: the session's budget is the sum of theirs.
+only its types in a row: the session's budget is the sum of theirs. The run folders of several
+sessions are read into one result by [`tapdance proof summary`](cli-reference.md#proof-summary).
 
 From nothing to a first proof, on Tapdance Cloud (the same prompt is in the [README](../README.md#set-it-up-with-your-agent)):
 

@@ -1,0 +1,70 @@
+# The inputs `leg` and `legs` are not in release 0.15.0: until a release holds them, name the verify
+# and the comment action at a commit that does, in place of the tag.
+name: Tapdance testers at once
+
+on:
+  pull_request:
+
+# No job gets a permission it does not name.
+permissions: {}
+
+concurrency:
+  group: tapdance-testers-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # One leg per tester, all at the same time: each leg is a runner of its own with an emulator of
+  # its own. The legs run the pull request's code: they can read the repository and nothing else,
+  # and get no secret. A fork's pull request and Dependabot's are skipped.
+  testers:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      # A leg that fails does not stop the others: each one is a row of the result.
+      fail-fast: false
+      matrix:
+        tester:
+          - new-and-in-a-hurry
+          - reads-and-goes-back
+          - on-the-move
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Build the app your scenarios install (their `app.path`) here. For example:
+      # - run: ./gradlew assembleDebug
+
+      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.15.0
+
+      # This workflow replays saved sessions. A live session would be a step of your own, here:
+      # your agent follows `tapdance persona show <name>` on this leg's device, with your agent's
+      # own key, which Tapdance never sees or stores. Tapdance runs no agent and calls no model.
+
+      # The scenario file a session of this tester saved, replayed on this leg's device.
+      - uses: mirzemehdi/tapdance/actions/verify@v0.15.0
+        with:
+          leg: ${{ matrix.tester }}
+          scenarios: |
+            persona-${{ matrix.tester }}.scenario.yaml
+
+  # Runs none of the pull request's code: reads the runs of every leg as data, posts one comment
+  # for all of them and keeps one result, with what each run found counted, as an artifact.
+  result:
+    needs: testers
+    if: ${{ !cancelled() && needs.testers.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: mirzemehdi/tapdance/actions/comment@v0.15.0
+        with:
+          # The legs of the matrix above, by the same names.
+          legs: |
+            new-and-in-a-hurry
+            reads-and-goes-back
+            on-the-move

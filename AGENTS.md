@@ -34,7 +34,7 @@ Read these before changing anything, in this order:
 | `scripts/field-test/` | Dev tooling for field tests: the CLI and MCP checklist drivers and their JSON checklists. Not shipped. |
 | `scripts/host-setup.sh`, `scripts/host-setup.ps1` | One-command host setup, ending in `tapdance host up`. |
 | `patches/` | pnpm patches to upstream packages (today one, for agent-device 0.22.15), listed in `NOTICE.md`. |
-| `actions/`, `examples/workflows/` | The GitHub composite actions `verify`, `comment`, `android-emulator` and `command` and the two workflows a user copies ([proof on a pull request](docs/guides/pull-request-proof.md)). The actions are thin: what can be tested is in the CLI (`tapdance proof comment`), and `packages/cli/src/actions.test.ts` reads the files as text. |
+| `actions/`, `examples/workflows/` | The GitHub composite actions `verify`, `comment`, `android-emulator` and `command` and the three workflows a user copies ([proof on a pull request](docs/guides/pull-request-proof.md)). The actions are thin: what can be tested is in the CLI (`tapdance proof comment`), and `packages/cli/src/actions.test.ts` reads the files as text. |
 | `examples/` | Small demo apps used for real-device runs (`ios-demo`, `android-demo`, `ios-compat-demo`). |
 | `docs/` | User docs, ADR, test procedures, `docs/testing/evidence/`. |
 | `infrastructure/` | Reference Terraform and scripts. Nothing in `packages/` may depend on it. |

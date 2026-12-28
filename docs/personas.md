@@ -352,6 +352,11 @@ list's entry with `task` when the file has one, `app` and `platform` are what wa
 
 - It runs nothing. There is no command that makes an agent follow a brief, and no model is called.
 - It does not run types at the same time, and it does not run one persona on several devices.
+  Several personas at the same time on one machine are not built, and were not run. The run
+  folders of sessions that are done are read into one result by
+  [`tapdance proof summary`](cli-reference.md#proof-summary), and on GitHub the saved sessions can
+  be replayed at the same time, as the legs of a job matrix
+  ([several testers at once](guides/pull-request-proof.md#several-testers-at-once)).
 - It does not check the agent's work against the brief: not the order of the types, not a budget,
   not that a variant was set or put back, not that a finding names its type.
 - A persona adds no trait: there is no field for one.

@@ -1019,6 +1019,8 @@ A row has:
 | `variants` | a screen matrix only: the names of the variants it finished, in the order they ran. A run's report records no device settings, so the page says "not recorded" for a run |
 | `ended` | how the run ended: `finished`, `stopped`, `timed-out`, `no-device` or `no-report` |
 | `step`, `variant` | where it ended when that was before its end: the number of a run's step, the name of a matrix's variant |
+| `findings` | a run whose folder holds a `findings.json`: `{ tapdance, agentWithEvidence, agentWithoutEvidence, reproduced }`, see below. Absent for a run with no such file, for a screen matrix and for a folder with no report |
+| `findingsRefused` | in place of `findings`, when the file was not counted: why, in one line |
 
 How a run ended is read from what its report holds, and nothing else is known about it. A run that
 skipped steps ended at the step before the first skipped one: `timed-out` when that step's error
@@ -1029,7 +1031,22 @@ at the variant its `error` names, by the same codes. A folder that holds neither
 there, is `no-report`: it is a row that says so, never left out, and nothing says whether that run
 had no device, timed out or was stopped.
 
-`summary.json` is `{ verdict, runs }`. `verdict` is one verdict for all the runs, the worst of
+**Findings.** A run folder's [`findings.json`](findings.md) is counted in its row (not in release
+0.15.0; unit-tested with folders written by hand, not read from a real run's folder). `tapdance` is
+how many findings Tapdance decided, `agentWithEvidence` and `agentWithoutEvidence` how many the
+agent claims with a screenshot and with no evidence, and `reproduced` how many of all of them a
+[replay](findings.md#replay-a-finding) reproduced. As on the proof page, a replay counts by the
+report of its own run in the folder (`replay-3/report.json`), never by the status written in the
+file: a replay whose folder is not there or is a link, or whose report is a link or over 2 MB, is
+not counted. A run with no `findings.json` has no count, which is not a count of zero. A file
+that cannot be counted is refused for that row only, and the row says why: it is not a findings
+file, it is a link, it is over 2 MB, the run's folder or its `report.json` is a link, or it holds
+a finding decided by
+Tapdance for a check that did not fail in the run's `report.json`. The other rows and the verdict
+are as without it. A count changes no verdict: a finding the agent claims is a claim.
+
+`summary.json` is `{ verdict, runs }`, and `findings` beside them, the sums of the rows' counts,
+when at least one run's file was counted. `verdict` is one verdict for all the runs, the worst of
 them by the rule of [`proof comment`](#proof-comment): `fail` when a run failed, else `no-result`
 when a run left no report, else `unsure` when a run is unsure, else `pass`. The page, the message
 and the command's line show the same verdict, as FAIL, NO RESULT, UNSURE or PASS. (`proof comment
@@ -1037,7 +1054,12 @@ and the command's line show the same verdict, as FAIL, NO RESULT, UNSURE or PASS
 proof page, with the verdict, the counts and the table; it loads nothing from a network.
 `summary-message.txt` is plain text under 700 characters, by the rules of a run's
 `proof-message.txt`: the verdict word, the counts, then the first four runs that did not pass with
-their device and how they ended.
+their device and how they ended. With findings counted, or a file refused, it has one line more and
+stays under 900 characters:
+
+```text
+Findings: 1 decided by Tapdance, 3 claimed by the agent (2 with evidence, 1 without), 1 reproduced by replay; 1 findings.json not counted
+```
 
 The reports are read as data, as `proof comment` reads them: a file that is not a report is refused
 with exit code 2, and every text from a report is on one line, with tokens taken out, at most 300
@@ -2887,7 +2909,12 @@ Commands:
                                      matrix and how the run ended, and one
                                      verdict for all of them. A folder with no
                                      report is a row that says so, and the
-                                     verdict is then never a pass. Writes
+                                     verdict is then never a pass. A run
+                                     folder's findings.json is counted in its
+                                     row: the findings Tapdance decided and the
+                                     ones the agent claims, with evidence and
+                                     without, and how many a replay reproduced;
+                                     a finding changes no verdict. Writes
                                      summary.html (one page), summary.json (the
                                      same data) and summary-message.txt (a few
                                      lines of plain text for a chat). Reads each
@@ -2946,9 +2973,11 @@ Write one result for several finished runs: a row per `tapdance run` folder and
 per `tapdance matrix` folder, the worst verdict first, with the device, the
 variants of a matrix and how the run ended, and one verdict for all of them. A
 folder with no report is a row that says so, and the verdict is then never a
-pass. Writes summary.html (one page), summary.json (the same data) and
-summary-message.txt (a few lines of plain text for a chat). Reads each report as
-data. Needs no device and posts nothing
+pass. A run folder's findings.json is counted in its row: the findings Tapdance
+decided and the ones the agent claims, with evidence and without, and how many a
+replay reproduced; a finding changes no verdict. Writes summary.html (one page),
+summary.json (the same data) and summary-message.txt (a few lines of plain text
+for a chat). Reads each report as data. Needs no device and posts nothing
 
 Arguments:
   run-folder      folders `tapdance run` wrote, each holding a report.json, or
