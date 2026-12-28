@@ -181,15 +181,17 @@ file means the code exists, not that it has been tested on every platform.
   that showed it ended at its time limit, about 340 seconds after it started
   ([the device between the two calls](docs/guides/pull-request-proof.md#the-device-between-the-two-calls)).
   That wait is the worker's behaviour and is not changed. Run on GitHub, on the runner's own
-  emulator, in four runs started by hand
+  emulator, in six runs started by hand
   ([evidence](docs/testing/evidence/2026-12-28-proof-base-then-pr-wait.md)): with the actions
   before the change (v0.15.0), once, the second call's run waited 323 seconds behind such a copy
   and the call took 382 seconds; with the actions with the change, three runs in a row, the
-  second call's run used the kept device and the call took 52, 53 and 44 seconds. Those runs
-  were made before the fixes of the change's review. Unit-tested only, with a fake `tapdance`
-  and reports written by hand: that the device is kept on a GitHub-hosted runner only, that an
-  app started before one is installed stays, a removal that fails, more than one app, a job
-  matrix and a workflow started by a pull request.
+  second call's run used the kept device and the call took 52, 53 and 44 seconds. Those three
+  were made before the fixes of the change's review; two more after them, on GitHub-hosted
+  runners, showed the device kept, the app removed and the call at 56 and 51 seconds.
+  Unit-tested only, with a fake `tapdance` and reports written by hand: that a runner GitHub
+  does not host releases the device, that an app started before one is installed stays, a
+  report that is not as a run writes it, a removal that fails, more than one app, a job matrix
+  and a workflow started by a pull request.
 
 ### Security
 

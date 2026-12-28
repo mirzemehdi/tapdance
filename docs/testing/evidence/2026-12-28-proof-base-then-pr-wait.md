@@ -1,6 +1,6 @@
 # Evidence: the wait for a device between the two verify calls, on the runner's own emulator — 2026-12-28
 
-Real, on GitHub: four workflow runs in the public test repository of the earlier records, started
+Real, on GitHub: six workflow runs in the public test repository of the earlier records, started
 by hand, each one job on a GitHub-hosted runner with an Android emulator of its own. The job calls
 `actions/verify` twice, as a proof job that compares with the base commit does: first with
 `baseline-run: true`, then without it. One run used the actions before the change (v0.15.0): its
@@ -8,16 +8,19 @@ second call waited 323 seconds for a device, behind a copy of the image that the
 started to boot two seconds after the first call released the device. Three runs in a row used the
 actions with the change: the first call kept the device and removed the app, the second call's run
 used that device and asked the worker for none, and the second call took 52, 53 and 44 seconds in
-all.
+all. Two more runs used the actions with the change after the fixes of its review, which keep the
+device on a GitHub-hosted runner only: the same was seen, and the second call took 56 and 51
+seconds in all.
 
 **What this is not.** The workflow was started by hand, not by a `pull_request` event, and it
 posted no comment. Both calls ran the same commit of the app: it shows the device between the two
 calls, not a comparison of two builds. The reason for the wait was seen once, in one run with the
 actions before the change. Of what the change does, only one path ran: one scenario, one app, the
-removal of the app succeeding. The three runs used the actions with the change before the fixes of
-its review, which kept the device of any worker on the runner's own machine; after those fixes it
-is kept on a GitHub-hosted runner only, as these runners were. The other paths are unit-tested only
-([not seen](#not-seen)).
+removal of the app succeeding. Three runs used the actions with the change before the fixes of
+its review, which kept the device of any worker on the runner's own machine, and two used them
+after those fixes, which keep it on a GitHub-hosted runner only. Every runner here was
+GitHub-hosted, so the two runs show that the device is still kept there, and not that another
+runner releases it. The other paths are unit-tested only ([not seen](#not-seen)).
 
 ## Environment
 
@@ -27,7 +30,7 @@ is kept on a GitHub-hosted runner only, as these runners were. The other paths a
 | Workflow | `.github/workflows/base-then-pr-check.yml` on its main branch, started by hand (`workflow_dispatch`). One job: it checks out this repository at the tag or commit given as an input and uses the actions of that copy (`actions/android-emulator`, then `actions/verify` with `baseline-run: true`, then `actions/verify`), and it checks out and builds the app of the test repository's branch `command-run` before each call. A step between the two calls starts a loop that writes the worker's status every 15 seconds, and a last step prints what each call's `report.json` says about its lease, the worker's events and those status lines. |
 | Runner | GitHub-hosted `ubuntu-latest`, one per run. |
 | Device | One Android emulator made by `actions/android-emulator` on the runner: Pixel 8 profile, API 34. The worker's limit for Android devices was 1. |
-| Tapdance client | `tapdance-cli` 0.15.0 from npm, installed by the actions, in all four runs. Only the actions differ between the runs. |
+| Tapdance client | `tapdance-cli` 0.15.0 from npm, installed by the actions, in all six runs. Only the actions differ between the runs. |
 | Scenario | `Onboarding to home` of the test repository, which installs the debug APK as its first step. |
 
 ## What ran
@@ -104,6 +107,38 @@ https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52301742511 .
 5. ✅ The second call released the device at its end (`Released Pixel 8`), 50, 52 and 43 seconds
    after it began.
 
+### The actions with the change, after the fixes of its review, two runs
+
+Runs, each green:
+https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52313850024 ,
+https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52313889673 .
+
+| | First call's run waited | Second call's run waited | Second call in all | Second run on the first call's lease |
+| --- | --- | --- | --- | --- |
+| 52313850024 | 162 s | 0 s | 56 s | yes |
+| 52313889673 | 181 s | 0 s | 51 s | yes |
+
+1. ✅ The step that ran was the one after the fixes: each log prints its script, which keeps the
+   device only where `RUNNER_ENVIRONMENT` is `github-hosted` and reads its patterns as ASCII
+   (`LC_ALL=C`).
+2. ✅ In each run the first call's run passed (17 passed; 210.0 s and 226.3 s), and the first
+   call's last step then printed `Uninstalled com.kotlinfoundation.koko` and released nothing. So
+   on a GitHub-hosted runner the device is kept, the report of a real run is read as before, and
+   an app the run installed as its first step is removed.
+3. ✅ In each run the last step printed, for the second call,
+   `its run leased no device, it used the one the session held: 0 s (status pass)`,
+   `The second call's run was on the first call's lease: yes` and
+   `The second call asked the worker for no device.` The second call's run installed the build
+   again and passed (19 passed; 37.7 s and 33.7 s).
+4. ✅ The worker's status during the second call, in each run:
+   `android: running 1 reserved 0 limit 1 | devices: leased | leases: 1 | waiting (stage/reason/position): none`.
+5. ✅ No `seed.settle` event came before the end of the second call. Run 52313850024 printed
+   `The worker booted no copy of an image to save it (no seed.settle event).` In run 52313889673
+   a `seed.settle-started trigger=background` came with the deletion of the device, after the
+   release at the end of the second call.
+6. ✅ The second call released the device at its end (`Released Pixel 8`), 55 and 50 seconds after
+   it began.
+
 ### The same wait on a pull request, release 0.15.0
 
 The four attempts of the proof run of the [record of release 0.15.0](2026-12-28-release-0.15.0.md)
@@ -119,10 +154,11 @@ attempts printed no worker events, so they show the wait and not its reason.
 - A run where the removal of an app fails, and a first call whose runs installed more than one
   app. Unit-tested only.
 - A job matrix (`leg`). Unit-tested only.
-- What the fixes of the change's review change, unit-tested only: on a runner GitHub does not host
-  the first call releases the device as before; an app a run started before it installed one is
-  not removed; the report's place and app are read apart; an app's id over 255 characters is not
-  removed.
+- Of what the fixes of the change's review change, unit-tested only: on a runner GitHub does not
+  host, or one that does not say what it is, the first call releases the device as before; an app
+  a run started before it installed one is not removed; a report whose place or app holds a
+  space, a line break or the other's value is not misread; an app's id over 255 characters is not
+  removed, nor one with an accented letter under a shell that counts it among a to z.
 - A pull request's build that takes longer than the idle release of 30 minutes, after which the
   second call leases a device again.
 - A Tapdance Cloud device and a device of another machine: the change leaves that path as it was,
@@ -140,5 +176,6 @@ device was running: the worker had given the released device's one place to a co
 that it boots to save it, and that copy ended only at its time limit. With the actions with the
 change, three runs in a row, the first call kept the device and removed the app, the second call
 used the kept device and asked the worker for none, and it took 44 to 53 seconds in all where it
-had taken 382. The wait itself is the worker's behaviour and is not changed: a call that releases
-its device and asks for one again within those minutes still waits.
+had taken 382. After the fixes of the change's review, on GitHub-hosted runners, two more runs
+showed the same, in 56 and 51 seconds. The wait itself is the worker's behaviour and is not
+changed: a call that releases its device and asks for one again within those minutes still waits.
