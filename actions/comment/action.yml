@@ -63,8 +63,9 @@ runs:
         path: ${{ runner.temp }}/tapdance-proof/runs
 
     # With legs: every artifact of the run whose name fits the pattern, all into the one folder. Each
-    # leg's artifact holds a folder of the leg's name, so no leg's runs take another's place, however
-    # many of the legs uploaded one.
+    # leg's artifact holds a folder of the leg's name, so the legs' runs are side by side however many
+    # of the legs uploaded one. The artifacts are not kept apart: one that holds a folder of another
+    # leg's name puts its files into that leg's folder.
     - name: Download the legs' runs
       id: download-legs
       if: inputs.legs != ''
@@ -98,14 +99,29 @@ runs:
         if [ -n "${LEGS//[[:space:]]/}" ]; then
           mkdir -p "$dir/legs"
           set --
+          seen=" "
           while IFS= read -r leg; do
-            if [ -z "${leg// /}" ]; then continue; fi
+            # A line's spaces and tabs at its ends are not part of the name.
+            leg="${leg#"${leg%%[![:space:]]*}"}"
+            leg="${leg%"${leg##*[![:space:]]}"}"
+            if [ -z "$leg" ]; then continue; fi
             case "$leg" in
               *[!A-Za-z0-9-]*)
                 echo "::error::The legs input names a leg that is not letters, digits and - only"
                 exit 1
                 ;;
             esac
+            if [ "${#leg}" -gt 64 ]; then
+              echo "::error::The legs input names a leg of more than 64 characters"
+              exit 1
+            fi
+            case "$seen" in
+              *" $leg "*)
+                echo "::error::The legs input names a leg twice"
+                exit 1
+                ;;
+            esac
+            seen="$seen$leg "
             n="$#"
             if [ "$LEGS_DOWNLOAD" = success ]; then
               for run in "$dir/runs/$leg"/[0-9][0-9]; do
@@ -118,13 +134,23 @@ runs:
             # leg's name, from a folder that is not there.
             if [ "$#" -eq "$n" ]; then set -- "$@" "$dir/none/$leg"; fi
           done <<< "$LEGS"
+          # Runs that came down and that no named leg owns: a leg whose name is missing from the input, or
+          # an artifact that is no leg's. They are not read, and they are not passed over: one run with no
+          # result stands for them, so a leg that failed and was not named does not leave a pass. The log
+          # gets their number, and no name from an artifact. The runs of a base commit are no runs of their own.
+          left=0
+          if [ "$LEGS_DOWNLOAD" = success ] && [ -d "$dir/runs" ]; then
+            left="$(find "$dir/runs" -mindepth 1 -maxdepth 2 -type d -name '[0-9][0-9]' ! -path "$dir/runs/base/*" | wc -l | tr -d ' ')"
+          fi
+          if [ "$left" -gt 0 ]; then
+            echo "::warning::$left run folders were downloaded that belong to no leg the legs input names: they are not in the comment, which has one run with no result in their place"
+            set -- "$@" "$dir/none/runs of legs not named"
+          fi
+          # The folders of the comment, for the step that writes the one result after the comment is posted.
+          printf '%s\n' "$@" > "$dir/folders"
         fi
         tapdance proof comment "$@" --allow-missing --run-url "$run_url" --files-url "$run_url#artifacts" --commit "$COMMIT" --out "$dir/comment.md"
         cat "$dir/comment.md" >> "$GITHUB_STEP_SUMMARY"
-        # One result for all the legs' runs, with what each found counted. The comment is posted without it too.
-        if [ -n "${LEGS//[[:space:]]/}" ]; then
-          tapdance proof summary "$@" --out "$dir/summary" || echo "::warning::Exit code $? from the one result of the legs' runs"
-        fi
 
     - name: Post the comment
       shell: bash
@@ -149,7 +175,20 @@ runs:
           gh api --silent --method POST "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST/comments" -F "body=@$body"
         fi
 
-    # Its name does not fit the pattern of the legs' artifacts.
+    # One result for all the legs' runs, with what each found counted. It is written after the comment
+    # is posted: what the artifacts hold cannot keep the comment back.
+    - name: Write the one result
+      if: inputs.legs != ''
+      shell: bash
+      run: |
+        dir="$RUNNER_TEMP/tapdance-proof"
+        set --
+        while IFS= read -r folder; do
+          set -- "$@" "$folder"
+        done < "$dir/folders"
+        tapdance proof summary "$@" --out "$dir/summary" || echo "::warning::Exit code $? from the one result of the legs' runs"
+
+    # With the default `artifact-name` its name does not fit the pattern of the legs' artifacts.
     - name: Upload the one result
       if: inputs.legs != ''
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

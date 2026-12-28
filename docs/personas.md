@@ -335,32 +335,6 @@ platform: it says why, and names the type and its file.
 list's entry with `task` when the file has one, `app` and `platform` are what was passed, and
 `brief` is the text. The MCP tool `get_persona_brief` gives `{ persona, brief }`.
 
-## Several sessions at once
-
-Several personas, or several tester types, can be done at the same time on one machine, each by an
-agent session of its own. Tapdance starts none of them. Each session needs three things of its own:
-
-- **A session id.** A session owns at most one lease, so two agents with one id share one device.
-  Set `TAPDANCE_SESSION_ID` to a different value for each, or use an agent tool whose sessions each
-  have an id of their own ([session identity](cli-reference.md#session-identity)).
-- **A device.** Each session leases its own. How many devices a host runs at once is its capacity,
-  which `tapdance devices` shows; a lease the host has no room for waits in its queue.
-- **A run folder.** A brief names its own, `runs/persona-<name>` or `runs/tester-<name>`, so two
-  different personas do not write into one folder. The same persona twice at once needs a second
-  folder name.
-
-When the sessions are done, one result for all of them:
-
-```bash
-tapdance proof summary runs/persona-* --out runs/summary
-```
-
-It has a row per run, with the findings of its `findings.json` counted
-([proof summary](cli-reference.md#proof-summary)). Several persona sessions at once have not been
-run on a device; the counts are unit-tested with run folders written by hand, and are not in
-release 0.15.0. On GitHub the same is a job matrix that replays the saved sessions, one leg each
-([several testers at once](guides/pull-request-proof.md#several-testers-at-once)).
-
 ## Limits
 
 - **The replay runs once, with every device variant put back.** It comes after the last type, so a
@@ -378,6 +352,11 @@ release 0.15.0. On GitHub the same is a job matrix that replays the saved sessio
 
 - It runs nothing. There is no command that makes an agent follow a brief, and no model is called.
 - It does not run types at the same time, and it does not run one persona on several devices.
+  Several personas at the same time on one machine are not built, and were not run. The run
+  folders of sessions that are done are read into one result by
+  [`tapdance proof summary`](cli-reference.md#proof-summary), and on GitHub the saved sessions can
+  be replayed at the same time, as the legs of a job matrix
+  ([several testers at once](guides/pull-request-proof.md#several-testers-at-once)).
 - It does not check the agent's work against the brief: not the order of the types, not a budget,
   not that a variant was set or put back, not that a finding names its type.
 - A persona adds no trait: there is no field for one.

@@ -578,7 +578,8 @@ asked for. `app` and `platform` are what was passed, and `brief` is the text. Th
 - One brief is one type. Several types one after another in one session are a
   [persona](personas.md): a name, one line and the types it is made of, printed as one brief by
   `tapdance persona show` (unit-tested, and one brief was followed once on an Android emulator).
-  Types done at the same time are sessions of your own, one per type
-  ([several sessions at once](personas.md#several-sessions-at-once)): Tapdance starts none.
+  Types done at the same time are not built. The saved sessions of several types can be replayed
+  at the same time on GitHub, as the legs of a job matrix
+  ([several testers at once](guides/pull-request-proof.md#several-testers-at-once)).
 - The SDK has the same as functions: `listTesterTypes`, `getTesterType`, `testerBrief`,
   `parseTesterType` and `testerTypesDir`.

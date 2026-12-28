@@ -1,6 +1,6 @@
 // Pure functions on text: no device, no provider, no network. The reports are written here by hand, in the shape `tapdance run` and `tapdance matrix` write.
 // The tests of `proofFindings` read run folders a test wrote to a temporary folder, by hand too.
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -274,6 +274,30 @@ describe("proofFindings: a run folder's findings.json, counted (folders written 
     expect(await refused({ "findings.json": `{"version":1,"findings":[]}${" ".repeat(2_000_001)}` })).toBe("findings.json is over 2 MB, so it is not read");
     // The folder's path on the machine that read it is not in the reason.
     expect(await refused({ "findings.json": "{" })).not.toContain(tmpdir());
+    // A folder with a findings file and no report of a run: the reason names no path either.
+    const bare = mkdtempSync(join(tmpdir(), "td-sum-"));
+    writeFileSync(join(bare, "findings.json"), JSON.stringify({ version: 1, findings: [] }));
+    const reason = (await proofFindings(bare)) as { refused: string };
+    expect(reason.refused).toContain("has no report.json");
+    expect(reason.refused).not.toContain(tmpdir());
+  });
+
+  it("reads only a file: a findings.json that is a link is not followed, and a replay's report over 2 MB, or one that is a link, counts for nothing", async () => {
+    const big = runFolder({ "big.json": `${JSON.stringify(replayReport("The total is wrong", "fail"))}${" ".repeat(2_000_001)}` });
+    const elsewhere = runFolder({ "findings.json": { version: 1, findings: [claim("Slow")] }, "replay.json": replayReport("The total is wrong", "fail") });
+    const linked = runFolder();
+    symlinkSync(join(elsewhere, "findings.json"), join(linked, "findings.json"));
+    expect(await proofFindings(linked)).toEqual({ refused: "findings.json is not a file, so it is not read" });
+    const file = { "findings.json": { version: 1, findings: [seen("The total is wrong", replayed("replay-1"))] } };
+    expect(await proofFindings(runFolder({ ...file, "replay-1/report.json": replayReport("The total is wrong", "fail") }))).toMatchObject({ reproduced: 1 });
+    for (const target of [join(big, "big.json"), join(elsewhere, "replay.json")]) {
+      const dir = runFolder(file);
+      mkdirSync(join(dir, "replay-1"));
+      symlinkSync(target, join(dir, "replay-1", "report.json"));
+      expect(await proofFindings(dir)).toEqual({ tapdance: 0, agentWithEvidence: 1, agentWithoutEvidence: 0, reproduced: 0 });
+    }
+    const over = runFolder({ ...file, "replay-1/report.json": `${JSON.stringify(replayReport("The total is wrong", "fail"))}${" ".repeat(2_000_001)}` });
+    expect(await proofFindings(over)).toMatchObject({ reproduced: 0 });
   });
 });
 

@@ -38,8 +38,10 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > and once with the action at `@v0.13.0`
 > ([evidence](../testing/evidence/2026-12-26-release-0.13.0.md#the-proof-run-and-the-command)).
 > Several testers at once, as the legs of a job matrix (`leg` of the verify action, `legs` of the
-> comment action): checked by unit tests only, and not run on GitHub. The two inputs are not in
-> release 0.15.0 ([several testers at once](#several-testers-at-once)).
+> comment action): checked by unit tests, and run twice on GitHub, three legs that all passed and
+> then one leg made to fail
+> ([evidence](../testing/evidence/2026-12-28-testers-at-once.md)). The two inputs are not in release 0.15.0
+> ([several testers at once](#several-testers-at-once)).
 
 ## What you get
 
@@ -544,11 +546,22 @@ Tapdance Cloud device. The input is in release 0.11.0 and later.
 
 ## Several testers at once
 
-> Not run on GitHub. The workflow below and the two inputs it uses, `leg` of the verify action and
-> `legs` of the comment action, are checked by unit tests only: the files as text, and the two
-> actions' scripts with fake commands and with run folders written by hand. No job matrix ran on
-> GitHub and no device was used. The two inputs are not in release 0.15.0: until a release holds
-> them, name the two actions at a commit that does, in place of the tag.
+> The workflow below and the two inputs it uses, `leg` of the verify action and `legs` of the
+> comment action, are checked by unit tests: the files as text, and the two actions' scripts with
+> fake commands and with run folders written by hand. Run twice on GitHub, in the public test
+> repository, with the two actions as they were before the fixes of their review, in a workflow
+> started by hand: three legs at the same time, each on a GitHub-hosted runner with an Android
+> emulator of its own, each replaying one scenario under a name of its own. The legs started within
+> two seconds of each other and all passed, each uploaded an artifact `tapdance-proof-<leg>`, and
+> the last job changed the pull request's one comment to PASS with three rows and uploaded
+> `tapdance-summary`; the run took 5 minutes 18 seconds. In the second run one leg was made to fail
+> before its verify step: the other two finished, and the comment was NO RESULT with a row named
+> by that leg ([evidence](../testing/evidence/2026-12-28-testers-at-once.md)). Not seen on GitHub: a
+> `pull_request` event starting it, a leg whose scenario fails, a leg not named in `legs`, the
+> fixes of the review, findings counted in the result (the client installed was release 0.15.0),
+> and a live session in a leg. The two inputs are not in
+> release 0.15.0: until a release holds them, name the two actions at a commit that does, in place
+> of the tag.
 
 A job matrix runs one leg per [persona](../personas.md) or [tester type](../tester-types.md), all at
 the same time, each on a runner of its own with an emulator of its own. Each leg replays the scenario
@@ -561,6 +574,8 @@ agent's own key, which Tapdance never sees or stores. The file marks the place w
 such step is part of it, and none was tried.
 
 ```yaml
+# The inputs `leg` and `legs` are not in release 0.15.0: until a release holds them, name the verify
+# and the comment action at a commit that does, in place of the tag.
 name: Tapdance testers at once
 
 on:
@@ -637,9 +652,9 @@ scenario files are the ones the sessions saved in the project, `persona-<name>.s
 ([personas](../personas.md)); for tester types the names are `tester-<name>.scenario.yaml`.
 
 - **A leg sets `leg`** on the verify action: a name of letters, digits and `-`, different for every
-  leg. Any other character is refused before anything is installed. The leg's session is then its
-  own, with the leg's name at the end, and so is its device; without `leg` the legs of a matrix have
-  one session ([limits](#limits)). A job that sets `TAPDANCE_SESSION_ID` itself keeps that id: give
+  leg, 64 characters at most. Any other name is refused before Tapdance is installed. The leg's
+  session is then its own, with the leg's name at the end, and so is its device; without `leg` the
+  legs of a matrix have one session ([limits](#limits)). A job that sets `TAPDANCE_SESSION_ID` itself keeps that id: give
   each leg its own. The leg's runs are uploaded as the artifact `tapdance-proof-<leg>`
   (`<artifact-name>-<leg>`), in a folder of the leg's name.
 - **`fail-fast: false`** lets every leg finish. By GitHub's default a leg that fails cancels the
@@ -647,11 +662,17 @@ scenario files are the ones the sessions saved in the project, `persona-<name>.s
 - **The last job names the same legs in `legs`**, one per line. The comment action downloads every
   artifact of the workflow run named `tapdance-proof-<something>` and reads the runs of the legs
   named: `<leg>-01`, `<leg>-02`, ... side by side, in the order of `legs`. It posts one comment,
-  headed by the worst verdict of all the runs.
+  headed by the worst verdict of all the runs. A name that is no leg's name, or is there twice, is
+  refused.
+- **A leg that ran and is not named in `legs` is not passed over.** Its runs are not read, but the
+  comment gets one run with NO RESULT in their place, named `runs of legs not named`, and the job's
+  log a warning with their number. So a leg that failed and was left out of `legs` does not leave a
+  PASS. Keep the two lists the same.
 - **A leg with nothing to show is a row, and never a pass.** A leg that uploaded nothing (its job
   ended before a scenario ran, or was cancelled) is one run with NO RESULT, named by the leg. When
   the download fails, every leg is.
-- **One result.** The last job also writes [`tapdance proof summary`](../cli-reference.md#proof-summary)
+- **One result.** After the comment is posted, the last job writes
+  [`tapdance proof summary`](../cli-reference.md#proof-summary)
   for the same runs and uploads it as the artifact `tapdance-summary`: `summary.html`,
   `summary.json` and `summary-message.txt`. A run whose folder holds a
   [`findings.json`](../findings.md) has its findings counted in its row. In a replay those are the
@@ -661,6 +682,13 @@ scenario files are the ones the sessions saved in the project, `persona-<name>.s
   ([a device inside the runner](#a-device-inside-the-runner)). With Tapdance Cloud in place of the
   runner's emulator the legs ask one machine for its one device ([limits](#limits)).
 - **`pictures: true` shows nothing with `legs`.**
+- **A row of the comment does not name its leg.** A run with a report is shown by its scenario's
+  name, so two legs that replay scenarios of one name are two rows of that name. `summary.json`
+  tells them apart by `folder` (`<leg>-01`). Give each leg's scenario a name of its own.
+- **The legs' artifacts are put into one folder.** Each holds a folder of its leg's name. An
+  artifact that also held a folder of another leg's name would put its files into that leg's
+  runs: the verify action writes no such artifact. With `artifact-name: tapdance` the result's own
+  artifact, `tapdance-summary`, fits the pattern too; its files are not read as runs.
 
 ## The verdict in a chat
 
@@ -794,6 +822,7 @@ Builder does not take `text`.
 | What you see | Why | What to do |
 | --- | --- | --- |
 | The comment says NO RESULT for a run | That scenario did not run to a report: no device, an invalid scenario file, the app was not built, or the job was stopped before it ran. | Read the "Run the scenarios" step: each run prints its own error and fix. |
+| With `legs`, the comment has a run `runs of legs not named` with NO RESULT | Runs were downloaded that belong to no leg the `legs` input names: a leg of the matrix is missing from `legs`. | Name every leg of the matrix in `legs`. |
 | With `legs`, the comment says NO RESULT for a run named by a leg | That leg uploaded no runs: its job ended before a scenario ran, or was cancelled. When every leg is named so, the download of the artifacts failed. | Read that leg's job log, and the last job's. |
 | The comment says NO RESULT and names only `01`, in a workflow with several scenarios | The first job uploaded nothing (it failed before any scenario ran), or the `comment` job could not download the artifact. | Read both jobs' logs. |
 | `USAGE` "Tapdance Cloud refused the request" | The account's guard tokens ([limits](#limits)). | See [Tapdance Cloud: errors](../cloud.md#errors-and-what-to-do). |

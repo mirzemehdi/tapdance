@@ -1037,9 +1037,10 @@ how many findings Tapdance decided, `agentWithEvidence` and `agentWithoutEvidenc
 agent claims with a screenshot and with no evidence, and `reproduced` how many of all of them a
 [replay](findings.md#replay-a-finding) reproduced. As on the proof page, a replay counts by the
 report of its own run in the folder (`replay-3/report.json`), never by the status written in the
-file: a replay whose folder is not there is not counted. A run with no `findings.json` has no
-count, which is not a count of zero. A file that cannot be counted is refused for that row only,
-and the row says why: it is not a findings file, it is over 2 MB, or it holds a finding decided by
+file: a replay whose folder is not there, or whose report is a link or over 2 MB, is not counted.
+A run with no `findings.json` has no count, which is not a count of zero. A file that cannot be
+counted is refused for that row only, and the row says why: it is not a findings file, it is a
+link, it is over 2 MB, or it holds a finding decided by
 Tapdance for a check that did not fail in the run's `report.json`. The other rows and the verdict
 are as without it. A count changes no verdict: a finding the agent claims is a claim.
 

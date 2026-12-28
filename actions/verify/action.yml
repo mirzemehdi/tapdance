@@ -45,6 +45,7 @@ runs:
         package-manager-cache: false
 
     - name: Install Tapdance
+      id: install
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
@@ -58,6 +59,10 @@ runs:
             exit 1
             ;;
         esac
+        if [ "${#LEG}" -gt 64 ]; then
+          echo "::error::The leg input may hold 64 characters at most"
+          exit 1
+        fi
         version="$TAPDANCE_VERSION"
         if [ -z "$version" ]; then
           version="$(node -p 'require(process.argv[1]).version' "$ACTION_PATH/../../packages/cli/package.json")"
@@ -163,9 +168,10 @@ runs:
         if-no-files-found: warn
 
     # A leg's artifact has the leg's name after the artifact's: two legs cannot upload under one name.
+    # Not after the install step refused the leg's name.
     - name: Upload the leg's runs
       id: upload-leg
-      if: always() && inputs.baseline-run != 'true' && inputs.leg != ''
+      if: always() && steps.install.outcome == 'success' && inputs.baseline-run != 'true' && inputs.leg != ''
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ inputs.artifact-name }}-${{ inputs.leg }}

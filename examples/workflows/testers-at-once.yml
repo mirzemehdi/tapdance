@@ -1,3 +1,5 @@
+# The inputs `leg` and `legs` are not in release 0.15.0: until a release holds them, name the verify
+# and the comment action at a commit that does, in place of the tag.
 name: Tapdance testers at once
 
 on:

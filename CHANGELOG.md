@@ -41,18 +41,23 @@ file means the code exists, not that it has been tested on every platform.
   the proof page). `summary.json` has `findings` in a row and the sums beside `verdict`, the page
   shows them, and `summary-message.txt` gets one line. A run with no `findings.json` has no count,
   a file that cannot be counted is said in its row (`findingsRefused`), and no verdict changes.
+  Only a file is read, no link, and a replay's report over 2 MB counts for nothing.
   SDK: `proofFindings`. Unit-tested with folders written by hand.
 - **Several testers at once on GitHub, as a job matrix.** `actions/verify` takes `leg`: the leg
   then has a Tapdance session of its own, and so a device of its own, and uploads its runs as the
   artifact `<artifact-name>-<leg>`. `actions/comment` takes `legs`, the names of the legs: it
   downloads every leg's artifact, posts one comment for all of them, where a leg that uploaded
-  nothing is NO RESULT and never a pass, and uploads one result of all the runs
-  (`tapdance proof summary`) as the artifact `tapdance-summary`. With neither input both actions do
+  nothing is NO RESULT and never a pass, and then uploads one result of all the runs
+  (`tapdance proof summary`) as the artifact `tapdance-summary`. Runs of a leg that `legs` does
+  not name are one run with NO RESULT in the comment and a warning in the log, and a leg named
+  twice is refused. With neither input both actions do
   what they did. A new example, `examples/workflows/testers-at-once.yml`, replays three saved
   persona sessions, each on its runner's own emulator
   ([guide](docs/guides/pull-request-proof.md#several-testers-at-once)). It runs no agent: a live
-  session is a step of your own. Unit-tested only (the files as text, the scripts with fake
-  commands): not run on GitHub.
+  session is a step of your own. Unit-tested (the files as text, the scripts with fake
+  commands), and run twice on GitHub before the fixes of its review: three legs at once on three
+  runners, all passed, and then one leg made to fail, which was a NO RESULT row of the one comment
+  ([evidence](docs/testing/evidence/2026-12-28-testers-at-once.md)).
 
 - `tapdance device setting animations` (MCP `set_device_setting`) on the iOS simulator: `off` turns
   the simulator's Reduce Motion on and `on` turns it off, through the accessibility default

@@ -1,4 +1,4 @@
-import { stat } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { TapdanceError } from "@tapdance/core";
 import { reportIn } from "./add-finding.js";
@@ -21,7 +21,7 @@ import type { ScenarioReport } from "./scenario.js";
 const MAX_TEXT = 300;
 /** How many runs that did not pass the message names one by one. */
 const MAX_MESSAGE_RUNS = 4;
-/** A findings file of a run is some kilobytes; a larger file is not read. */
+/** A findings file of a run is some kilobytes, and so is a replay's report; a larger file is not read. */
 const MAX_FINDINGS_BYTES = 2_000_000;
 
 /** A run's findings.json, counted. */
@@ -41,35 +41,46 @@ export interface ProofFindings {
  * is not counted gives the reason instead, with the file by its name: one the parser refuses, one
  * over 2 MB, and one with a finding marked as decided by Tapdance whose check did not fail in the
  * run's report. A replay's outcome is read from the report of the replay's run, as the proof page
- * reads it, never from the file.
+ * reads it, never from the file. The folder may be one that was downloaded: only a file is read, no
+ * link, and a replay's report over 2 MB counts for nothing.
  */
 export async function proofFindings(dir: string): Promise<ProofFindings | { refused: string } | undefined> {
   const file = join(dir, FINDINGS_FILE);
   let findings: Finding[] | undefined;
   let report: ScenarioReport;
   try {
-    const size = await stat(file).then(
-      (s) => s.size,
-      () => 0,
-    );
-    if (size > MAX_FINDINGS_BYTES) return { refused: `${FINDINGS_FILE} is over 2 MB, so it is not read` };
+    const info = await lstat(file).catch(() => undefined);
+    if (info && !info.isFile()) return { refused: `${FINDINGS_FILE} is not a file, so it is not read` };
+    if (info && info.size > MAX_FINDINGS_BYTES) return { refused: `${FINDINGS_FILE} is over 2 MB, so it is not read` };
     findings = await readFindings(dir);
     if (!findings) return undefined;
     report = await reportIn(dir);
   } catch (error) {
     // The files by their names: the folder's path is the reading machine's.
-    return { refused: (error as Error).message.split(file.slice(0, -FINDINGS_FILE.length)).join("") };
+    const folder = file.slice(0, -FINDINGS_FILE.length);
+    return { refused: (error as Error).message.split(folder).join("").split(`The folder ${folder.slice(0, -1)} has`).join("The folder has") };
   }
   const unbacked = findings.find((f) => f.source === "tapdance" && !report.checks.some((c) => c.id === f.check && c.status === "fail"));
   if (unbacked) return { refused: `${FINDINGS_FILE} holds a finding decided by Tapdance for the check ${unbacked.check}, and that check did not fail in this run's report.json` };
+  // Each replay's folder is read once, however many findings name it.
+  const replays = new Map<string, Promise<ScenarioReport | undefined>>();
+  const replayIn = (run: string) => {
+    if (!replays.has(run)) {
+      const folder = join(dir, run);
+      replays.set(
+        run,
+        lstat(join(folder, "report.json"))
+          .then((info) => (info.isFile() && info.size <= MAX_FINDINGS_BYTES ? reportIn(folder) : undefined))
+          .catch(() => undefined),
+      );
+    }
+    return replays.get(run)!;
+  };
   let reproduced = 0;
   for (const f of findings) {
     if (!f.replay?.run) continue;
-    const status = await reportIn(join(dir, f.replay.run)).then(
-      (replay) => replayOutcome(report, f, replay),
-      () => undefined,
-    );
-    if (status === "reproduced") reproduced += 1;
+    const replay = await replayIn(f.replay.run);
+    if (replay && replayOutcome(report, f, replay) === "reproduced") reproduced += 1;
   }
   const count = (source: Finding["source"], evidence: boolean) => findings.filter((f) => f.source === source && (f.evidence !== "none") === evidence).length;
   return { tapdance: findings.filter((f) => f.source === "tapdance").length, agentWithEvidence: count("agent", true), agentWithoutEvidence: count("agent", false), reproduced };
