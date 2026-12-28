@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { TOOLS } from "@tapdance/mcp";
-import { MATRIX_VARIANT_NAMES, STEP_ACTIONS, builtInTesterTypes, listPersonas, personaBrief, testerBrief, testerVariantProblem } from "@tapdance/sdk";
+import { MATRIX_VARIANT_NAMES, STEP_ACTIONS, builtInTesterTypes, deviceCommands, listPersonas, personaBrief, testerBrief, testerVariantProblem, type CheckId } from "@tapdance/sdk";
+import { CONTAINER_PATH } from "./guard/rules.js";
 
 const cli = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 
@@ -32,7 +33,7 @@ describe("tapdance tester (built CLI, no device)", () => {
     expect(text.stdout).toMatch(/^offline\s+.*\s+–\s+android\s+built in$/m);
     const listed = JSON.parse(tapdance(["--json", "tester", "list"], cwd).stdout) as { folder: string; testerTypes: Array<Record<string, unknown>> };
     expect(listed.folder).toMatch(/tapdance-testers$/);
-    expect(listed.testerTypes).toHaveLength(10);
+    expect(listed.testerTypes).toHaveLength(11);
     expect(listed.testerTypes.find((t) => t["name"] === "reads-everything")).toEqual({
       name: "reads-everything",
       title: "A person who reads every word, at the largest text size",
@@ -117,6 +118,29 @@ describe("tapdance tester (built CLI, no device)", () => {
     expect([ios.code, JSON.parse(ios.stdout).error]).toEqual([8, expect.objectContaining({ code: "NOT_SUPPORTED", hint: "`tapdance tester list` shows the platforms of each type." })]);
   });
 
+  // What the CLI prints goes through the redaction of secrets, which reads "secret: <word>" as a secret: a brief's line must not be worded that way.
+  it("what the built CLI prints of every built-in brief keeps every word: nothing of it is taken for a secret and replaced", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "td-tester-cwd-"));
+    const shown = (args: string[]): string => {
+      const r = tapdance(args, cwd);
+      expect(r.code, `${args.join(" ")}: ${r.stderr}`).toBe(0);
+      expect(r.stdout, args.join(" ")).not.toContain("[REDACTED]");
+      return r.stdout;
+    };
+    for (const type of await builtInTesterTypes()) {
+      for (const platform of type.platforms ?? (["android", "ios"] as const)) shown(["tester", "show", type.name, "--app", "dev.tapdance.demo", "--platform", platform]);
+    }
+    for (const persona of await listPersonas(join(cwd, "tapdance-personas"), join(cwd, "tapdance-testers"))) {
+      for (const platform of persona.platforms ?? (["android", "ios"] as const)) shown(["persona", "show", persona.name, "--app", "dev.tapdance.demo", "--platform", platform]);
+    }
+    // The type whose lines talk about secrets, in every form it is printed in.
+    const call = 'clipboard {"action":"get"}  (shell: tapdance device clipboard get)';
+    for (const args of [["tester", "show", "security"], ["tester", "show", "security", "--platform", "android"], ["tester", "show", "security", "--platform", "ios"], ["persona", "show", "tries-to-get-in"]]) {
+      expect(shown(args), args.join(" ")).toContain(call);
+      expect((JSON.parse(shown(["--json", ...args])) as { brief: string }).brief, args.join(" ")).toContain(call);
+    }
+  }, 240_000);
+
   it("every built-in brief names only commands and flags the CLI has, and MCP tools the server has with arguments their schemas take", async () => {
     const help = new Map<string, string>();
     const helpOf = (path: string[]): string => {
@@ -146,6 +170,8 @@ describe("tapdance tester (built CLI, no device)", () => {
     const tools = new Map(TOOLS.map((t) => [t.name, t]));
     // A snake_case word that starts like a tool (get_logs, launch_app) is meant as a tool or a scenario step, so it must be one.
     const verbs = new Set(TOOLS.filter((t) => t.name.includes("_")).map((t) => t.name.split("_")[0]!));
+    // The id of a check in a run's report.json is a name of that file, not a tool.
+    const checks: string[] = ["log_secrets", "password_fields", "build_declarations"] satisfies CheckId[];
     const bad: string[] = [];
     const seen = { commands: 0, flags: 0, calls: 0, parsed: 0 };
     const types = await builtInTesterTypes();
@@ -183,7 +209,7 @@ describe("tapdance tester (built CLI, no device)", () => {
         }
         // A call is written as `tool {arguments}`. With the app and the platform filled in, the arguments are ones the tool's schema takes.
         const filled = !brief.includes("<the app's id>");
-        for (const m of brief.matchAll(/\b([a-z]+(?:_[a-z]+)*) (\{[^{}\n]*\})/g)) {
+        for (const m of brief.matchAll(/\b([a-z]+(?:_[a-z]+)*) (\{(?:[^{}\n]|\{[^{}\n]*\})*\})/g)) {
           seen.calls += 1;
           const tool = tools.get(m[1]!);
           if (!tool) bad.push(`${type.name}: no MCP tool ${m[1]}`);
@@ -194,7 +220,7 @@ describe("tapdance tester (built CLI, no device)", () => {
           }
         }
         for (const m of brief.matchAll(/\b([a-z]+)_[a-z_]+\b/g)) {
-          if (verbs.has(m[1]!) && !tools.has(m[0]) && !(STEP_ACTIONS as string[]).includes(m[0])) bad.push(`${type.name}: no MCP tool ${m[0]}`);
+          if (verbs.has(m[1]!) && !tools.has(m[0]) && !(STEP_ACTIONS as string[]).includes(m[0]) && !checks.includes(m[0])) bad.push(`${type.name}: no MCP tool ${m[0]}`);
         }
       }
     }
@@ -210,5 +236,20 @@ describe("tapdance tester (built CLI, no device)", () => {
     // A flag the command does not have, and an argument the tool does not take, are caught by the same checks.
     expect(/(^|[\s,])--every(?=[\s,<]|$)/m.test(helpOf(["ui", "inspect"]))).toBe(false);
     expect(tools.get("inspect_screen")!.input.safeParse({ every: true }).success).toBe(false);
+    // A call with an object among its arguments is read whole, so the arguments inside it are held to the schema too.
+    const security = testerBrief(types.find((t) => t.name === "security")!, { appId: "dev.tapdance.demo", platform: "android" });
+    expect(security).toContain('launch_app {"app_id":"com.example.app","intent":{"component":"com.example.app/.AccountActivity"}}  (shell: tapdance app launch com.example.app --intent-component com.example.app/.AccountActivity)');
+    expect(tools.get("launch_app")!.input.safeParse({ app_id: "com.example.app", intent: { part: "com.example.app/.AccountActivity" } }).success).toBe(false);
+    // Each call the security type names beyond the list of tools is there in both forms.
+    for (const call of ['clipboard {"action":"get"}  (shell: tapdance device clipboard get)', 'launch_app {"app_id":"com.example.app","url":"example://account"}  (shell: tapdance app launch com.example.app --url example://account)', 'pull_file {"app_id":"com.example.app","relative_path":"shared_prefs/session.xml"}  (shell: tapdance device pull --app com.example.app --path shared_prefs/session.xml)', 'device_shell {"command":"content query --uri content://com.example.app.provider/items"}  (shell: tapdance device shell "content query --uri content://com.example.app.provider/items")']) expect(security).toContain(call);
+    // The paths in those lines are ones the code takes: a debuggable app's file on Android, and a file of an iOS app's container through a worker guard.
+    const paths = (brief: string) => [...brief.matchAll(/"relative_path":"([^"]+)"/g)].map((m) => m[1]!);
+    expect(paths(security)).toEqual(["shared_prefs/session.xml"]);
+    for (const path of paths(security)) expect(deviceCommands.SANDBOX_PATH.test(path), path).toBe(true);
+    const ios = paths(testerBrief(types.find((t) => t.name === "security")!, { appId: "dev.tapdance.demo", platform: "ios" }));
+    expect(ios).toEqual(["Library/Preferences/com.example.app.plist"]);
+    for (const path of ios) expect(CONTAINER_PATH.test(path), path).toBe(true);
+    expect(deviceCommands.SANDBOX_PATH.test("shared_prefs/a/b/session.xml")).toBe(false);
+    expect(CONTAINER_PATH.test("Caches/session.plist")).toBe(false);
   }, 120_000);
 });

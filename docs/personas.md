@@ -9,7 +9,8 @@
 > with the list and two briefs; no agent followed one
 > ([evidence](testing/evidence/2026-12-28-release-0.15.0.md)). Not seen: an agent following a brief
 > with the released client or one it got from the MCP tools, a persona followed on iOS, and the
-> other five built-in personas followed by an agent. In release 0.15.0 and later.
+> other six built-in personas followed by an agent. In release 0.15.0 and later;
+> `tries-to-get-in` is not in a release yet.
 > [STATUS.md](../STATUS.md), row Y-30.
 
 A persona is a name, one line that says who this is, and the [tester types](tester-types.md) it is
@@ -56,10 +57,15 @@ Over MCP the same two are the tools `list_personas` and `get_persona_brief`
 | `reads-and-goes-back` | Someone who reads every word and changes their mind | `reads-everything`, `back-and-forth` | both | 120 steps, 40 minutes |
 | `on-the-move` | Someone on the move, who is interrupted and loses the connection | `interrupted`, `offline` | Android | 95 steps, 35 minutes |
 | `checks-a-change` | Someone who checks a change, types odd input and goes back and forth | `the-change`, `odd-input`, `back-and-forth` | both | 170 steps, 60 minutes |
+| `tries-to-get-in` | Someone who says no to signing in and tries to get at what they should not see | `says-no`, `security` | both | 100 steps, 40 minutes |
 
-Each is made of two or three of the ten built-in tester types, and together they use all ten.
-`on-the-move` is for Android only, because `offline` is. `reads-and-goes-back` sets the device
-variant `light-largest` for its first type and puts it back before the second.
+Each is made of two or three of the eleven built-in tester types, and together they use all
+eleven. `on-the-move` is for Android only, because `offline` is. `reads-and-goes-back` sets the
+device variant `light-largest` for its first type and puts it back before the second.
+`tries-to-get-in` ends with [the security type](tester-types.md#the-security-type), which has
+lines for one platform only: its brief prints the lines of the platform asked for, or both under a
+heading each when none is given. What that type leaves out and what a session of it does not show
+holds for this persona too.
 
 ## The file
 

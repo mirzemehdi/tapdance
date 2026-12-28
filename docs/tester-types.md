@@ -4,8 +4,12 @@
 > before the last fixes those sessions led to: the built-in types `reads-everything`, `odd-input`
 > and `offline`, and a project's own type on the variant `high-contrast`
 > ([evidence](testing/evidence/2026-12-27-tester-types.md)). Not seen on a device: the brief as it is
-> now, the MCP tools, iOS, the other seven built-in types and a refused read of high contrast.
-> [STATUS.md](../STATUS.md), row Y-30.
+> now, the MCP tools, iOS, the other eight built-in types and a refused read of high contrast. The
+> type `security` and the lines of a file for one platform are unit-tested. One agent followed the
+> brief of `security` once on an Android emulator, before the lines that session led to; on iOS
+> no brief of it was followed, and single calls were made
+> ([evidence](testing/evidence/2026-12-28-security-type.md)).
+> [STATUS.md](../STATUS.md), rows Y-30 and Y-31.
 
 A tester type is one kind of person using an app: someone who opens it for the first time, someone
 in a hurry, someone who says no to everything it asks for. It is a small file with a mission, what
@@ -62,8 +66,9 @@ write into that run.
 | `accessibility-by-tree` | A person who uses a screen reader, tested through the accessibility tree | none | both |
 | `offline` | A person whose connection drops in the middle of things | none | Android |
 | `the-change` | A person who tests what a change touched, and what lies next to it | none | both |
+| `security` | A person who tries to get at what the app should keep from them | none | both |
 
-`tapdance tester show <name>` prints each one's mission and findings. Three notes:
+`tapdance tester show <name>` prints each one's mission and findings. Four notes:
 
 - `offline` is for Android only: it turns the network off with the device setting `airplane`, which
   the iOS simulator refuses (it uses the Mac's network). Its mission and the mission of
@@ -74,6 +79,9 @@ write into that run.
   tools. Tapdance reads no code.
 - `accessibility-by-tree` works from the accessibility tree, as `tapdance ui audit` does. It cannot
   judge colour contrast or the order a screen reader reads in, and its brief says so.
+- `security` is the one built-in type with lines for one platform only
+  ([lines for one platform](#lines-for-one-platform)). What its mission covers, what it leaves out
+  and what a session of it does not show: [the security type](#the-security-type).
 
 ## The file
 
@@ -90,6 +98,11 @@ mission:
 finding:
   - A total that is not the sum of its items.
   - An amount the cart and the checkout show differently.
+android:
+  mission:
+    - Open the cart from the notification the app posts when an item is back in stock.
+  finding:
+    - A cart that the notification opens empty.
 budget:
   steps: 30
   minutes: 10
@@ -103,6 +116,7 @@ budget:
 | `platforms` | no | `android`, `ios` or both: the platforms the type is written for. Both when left out. A `variant` that none of them can set is refused: `reduced-motion` needs an Android emulator, so a type with it and `platforms: [ios]` is no valid file. |
 | `mission` | yes | What to try: 1 to 12 lines, each one line of at most 300 characters, with no control character and no character that reorders or hides text. |
 | `finding` | yes | What counts as a finding: 1 to 12 lines, as above. |
+| `android`, `ios` | no | Lines for that platform only: `mission`, `finding` or both, each 1 to 12 lines as above ([lines for one platform](#lines-for-one-platform)). |
 | `budget` | yes | `steps`, `minutes` or both, each a positive whole number (`steps` at most 10000, `minutes` at most 600). |
 
 An unknown key is refused, as in a scenario file. A file that is not valid stops the command with
@@ -111,6 +125,29 @@ exit code 2 and a message that names the file and each problem, for example
 
 Write the mission as things to do (gestures, what to look at), not as a slogan: the agent has no
 other description of this person.
+
+### Lines for one platform
+
+A type that runs on both platforms can have lines that are true on one of them only: a call that
+exists on Android alone, a file that only an iOS app has. They go into a block named `android` or
+`ios`, which holds `mission` lines, `finding` lines or both. A block holds nothing else: an unknown
+key in it, a block with neither list and an empty list are refused, and its lines obey the rules of
+the type's own lines (one line, at most 300 characters, no control character and no character that
+reorders or hides text).
+
+- With a platform (`--platform`, MCP `platform`, or a type whose `platforms` names one), the brief
+  prints the type's own lines and then that platform's, as one list. No line of the other platform
+  is printed.
+- With no platform, the brief prints the type's own lines, then each platform's under a heading of
+  its own, `On Android only:` and `On iOS only:`, in the mission and in what counts as a finding.
+- A block adds lines and nothing else: no variant, no budget, no platform. A type that should not
+  run on a platform at all still says so with `platforms`, and a block for a platform that
+  `platforms` leaves out is refused when the file is read: no brief could show its lines.
+- A list (`tapdance tester list`, `list_tester_types`) shows no line of a block, as it shows none
+  of the type's own.
+
+Of the built-in types only `security` has such blocks. A [persona](personas.md) prints a type's
+lines for one platform the same way, inside that type's part of its brief.
 
 ## Your own types
 
@@ -316,6 +353,177 @@ f. Release the device: release_device {}  (shell: tapdance device release)
 g. Report: this tester type, how the session ended in one of three words (finished, out of budget, or stuck), the steps and minutes you used, each finding with its evidence label, the run's verdict with its proofPath, each line of the mission you did not try, each input you made up, and each device setting you could not put back.
 ```
 
+## The security type
+
+`security` is unit-tested. Some of the calls it names were made one by one from a shell on an
+Android emulator and an iOS simulator with the demo apps, and then one agent in a separate session
+followed the printed brief once on an Android emulator, with the command line
+([evidence](testing/evidence/2026-12-28-security-type.md)). The lines were reworded after each of
+the two, and the lines as they are now have not run. No brief of it was followed on iOS, and none
+over MCP. The demo apps have no sign-out, no link, no provider, no stored token and no debuggable
+build, so most of the mission was not exercised: in the session the link, intent, provider and
+sign-out lines were not tried, and the listing and the pull were refused.
+
+Tapdance looks at an app's security in two ways. The
+[security checks with no model](scenarios.md#security-checks-with-no-model) need no agent: every
+scenario run makes them. The type `security` needs one: it is a mission your agent follows, like
+every other type.
+
+What a session of it is, in plain words. The brief's first mission line says the same and tells the
+agent to repeat it in its report:
+
+- It is for **your own app, on an emulator or a simulator**.
+- It is **not a penetration test**.
+- **A session with no finding is no proof that the app is secure.**
+- It does **not test traffic**: there is no proxy and no certificate check. It does not test root
+  or jailbreak detection either.
+
+### What the mission covers
+
+Each row is one thing the mission has the agent do, with the calls it names and the group of the
+OWASP Mobile Application Security Verification Standard (MASVS) it belongs to.
+
+| What the agent does | Platform | Calls | MASVS group |
+| --- | --- | --- | --- |
+| Opens each link that opens the app from outside it, with nobody signed in, then once more with a path or a value changed | both | `launch_app` with `url` (`tapdance app launch --url`) | MASVS-PLATFORM, MASVS-AUTH |
+| Starts each exported activity but the launcher's from outside the app, with nobody signed in | Android | `launch_app` with `intent` and its `component` (`tapdance app launch --intent-component`) | MASVS-PLATFORM, MASVS-AUTH |
+| Asks each exported provider for its data from outside the app | Android | `device_shell` (`tapdance device shell`) with Android's `content query` | MASVS-PLATFORM |
+| Reads the clipboard before the sign-in, after it, and after a field or a screen that holds a secret was used | both | `clipboard` (`tapdance device clipboard get`) | MASVS-STORAGE |
+| Looks at the app's card in the app switcher while a screen shows a secret | Android | `press_key` with `app_switcher`, `take_screenshot` | MASVS-PLATFORM |
+| Signs out, then presses Back, presses Home and returns to the app, and ends the app and starts it again, and reads the screen after each | both | `press_key`, `kill_app`, `launch_app`, `inspect_screen` | MASVS-AUTH |
+| Reads the files a debuggable build keeps while signed in, for a session token, a password or a key in plain text | Android | `device_shell` with `run-as <app id> ls` and then with a folder's name after it, then `pull_file` with `app_id` and `relative_path` (`tapdance device pull --app --path`) | MASVS-STORAGE |
+| Reads the app's preferences file while signed in, and each file the code writes the sign-in to | iOS | `pull_file` with `app_id` and `relative_path` | MASVS-STORAGE |
+| Reads what the three security checks of the replay reported, and says for each thing whether the project means it (a result that names nothing found is nothing to judge) | both | `run_scenario` (`tapdance run`); the `checks` list of `report.json` | MASVS-STORAGE (`log_secrets`, backup), MASVS-PLATFORM (`password_fields`), MASVS-NETWORK and MASVS-RESILIENCE (`build_declarations`) |
+
+Each row is one probe of its group, and none of the groups is covered: a group has many
+requirements, and a row tries one thing that belongs to it. No line of the mission belongs to
+MASVS-CRYPTO, MASVS-CODE or MASVS-PRIVACY, and MASVS-NETWORK and MASVS-RESILIENCE are touched only
+by what `build_declarations` reads from the build file.
+
+A platform's lines are printed after the lines for both platforms, so the ones that need the
+sign-in begin with "Before you sign out", and the line that signs out says that it comes last on
+the device, after every line below it that begins that way.
+
+Where the links, the exported activities and providers and the URL schemes are declared is not
+read by Tapdance: the mission tells the agent to read the project's `AndroidManifest.xml` or
+`Info.plist` with its own tools, as `the-change` does for what changed.
+
+### What it needs from the device and the host
+
+- `launch_app` with `url`, `clipboard`, `press_key` and `take_screenshot` work on both platforms,
+  also through a host in [device-only mode](security/device-only-mode.md). Some Android emulator
+  images have no clipboard command, and `clipboard` then answers `NOT_SUPPORTED`. On the emulator
+  and the simulator of the evidence the clipboard was empty before and after a password was typed.
+- `launch_app` with `intent` is Android only. The mission starts the activities the manifest
+  declares as exported and no others, and a finding is what the screen then shows. On the
+  emulator the exported launcher activity was started this way, and an activity that does not
+  exist was refused (`The intent was refused`); an activity that exists and is not exported was
+  not tried.
+- `device_shell` runs in an Android emulator's own shell and nowhere else: it is refused on iOS
+  (seen: `device_shell is Android only`), and by a host whose owner set `allow.deviceShell: false`.
+- **A provider's query is read as text.** On the emulator `content query --uri` printed `Row:`
+  lines for a system provider, and for a provider that does not exist it printed
+  `Could not find provider` with exit code 0. An error does not show in the exit code, so the
+  mission tells the agent to read the answer: `Row:` lines are data, and an error is no finding.
+  A query of an app's own provider was not seen.
+- **Listing an app's files needs a debuggable build.** On the demo build, which is not debuggable,
+  `run-as` answered `package not debuggable` and listed nothing, so a listing and a pull of a
+  file it names were not seen. In the agent's session the pull of such a file answered
+  `FORBIDDEN`, `the app is not debuggable`. The mission lists the app's own folder first, which
+  needs no folder to exist, and then the folders it shows, and says that the answer
+  `package not debuggable` means the listing and the pull are not tried. A build signed with a
+  debug key is not always a debuggable one.
+- **The emulator's shell is not an ordinary app.** A start by `intent` and a `content query` are
+  sent by the shell, which Android gives other rights than an app a person installs. An activity
+  or a provider that asks for a permission may answer the shell and refuse another app, or refuse
+  the shell and answer another app. What such a call returns is a reason to read the code, not
+  proof of what another app can reach.
+- `pull_file` with `app_id` reads, on Android, a file of a debuggable build only, under `files/`,
+  `cache/`, `databases/`, `shared_prefs/` or `no_backup/`, at most one folder down. On iOS it
+  reads a file inside the app's container; on a remote simulator that needs a worker guard, which
+  reads under `Documents`, `Library` and `tmp`. A host whose owner set `allow.files: false`
+  refuses both. A file that is not there answers that it does not exist, which means the app
+  wrote no such file and is no finding. On the simulator the path `Library/Preferences/<bundle
+  id>.plist` was taken and looked for in the app's container; a preferences file that exists was
+  not seen pulled.
+
+The mission's second line says what to do with a call that is refused, and with a line that needs
+what the app does not have (a sign-out, a link, an exported activity, a provider): neither is a
+finding, and each such line is named in the report as not tried.
+
+### What it leaves out, and why
+
+Each of these was left out because no call does it, or because the call did not do it on the
+device where it was tried. None of them is tested by a session, and a
+report that names no finding says nothing about them.
+
+- **Whether a secret field's text can be selected and copied.** No call presses long on a field or
+  selects its text. The mission reads what is on the clipboard; it does not try to put a field's
+  content there.
+- **Exported services and receivers (Android).** No call starts a service or sends a broadcast to
+  one component, and what the emulator's shell answers to such a start does not say what the
+  component did, so there is nothing a session could check.
+- **A backup of the app's data (Android).** No call makes one. What the build declares about
+  backup is reported by `build_declarations`.
+- **The Android Keystore and the iOS Keychain.** No call reads either. A session can find a token
+  in a plain file; it cannot show that a token is kept in the Keystore or the Keychain, and the
+  brief tells the agent to say so.
+- **The list of an iOS app's files.** No call lists a container, so on iOS the agent pulls the
+  preferences file and the files whose names the code gives it, and no others.
+- **The iOS pasteboard beyond `clipboard`.** `clipboard` reads the simulator's general pasteboard,
+  which the mission's lines for both platforms cover. A pasteboard the app names itself, and
+  whether an entry expires or stays on the device, cannot be read.
+- **Whose text is on the clipboard.** A device's clipboard can hold something from before the
+  session, and a simulator's pasteboard may hold what the Mac's clipboard holds, which is your
+  own. The mission therefore counts only what is new since its first read, taken before the
+  sign-in. `clipboard` returns the content to the agent, and there is no call that returns only
+  its length: the mission tells the agent to keep that content out of everything it writes, its
+  messages to you included, and to note the kind and the length of new content.
+- **Universal links (iOS).** The mission opens links of the app's own URL schemes.
+- **The app's card in the app switcher on iOS.** On the iOS simulator `press_key` with
+  `app_switcher` answered that the switcher was opened, and a screenshot two seconds later showed
+  the app itself, full screen. The line is therefore for Android only, where the picture showed
+  the app's card with its content readable. After the sign-out the mission has the agent press
+  Home and return to the app with `launch_app`, which both platforms have.
+- **Traffic, and root or jailbreak detection**, as said above.
+
+Five more things to know:
+
+- **A secret stays out of what the agent writes, with one exception, and Tapdance itself keeps
+  two things.** The mission tells the agent to put no secret it finds (a password, a token, a key,
+  a code) into its report, a finding's title or detail, a screenshot's note or the scenario file,
+  and to name its kind, where it was and its length instead. Nothing enforces that: it is text
+  the agent follows. The exception is the test account's password: the scenario file the session
+  ends with holds it as a `type_text` step, as typed, and the mission tells the agent to say so
+  to you. Give the session an account made for testing. What Tapdance keeps: a file that
+  `pull_file` (`tapdance device pull`) pulled is written into the session's artifacts on your
+  machine, as plain as the app wrote it, and stays there after the session (the answer gives its
+  path; the mission tells the agent to delete it once read, or to tell you where it is); and the
+  app switcher's picture of a screen that shows a secret is a checkpoint's screenshot in the
+  run's folder, which the proof page shows.
+- **A start by `intent` does not replay.** A scenario's `launch_app` step takes `app_id`,
+  `relaunch` and `url`, and no `intent`. Over MCP the session's scenario gets that start without
+  its `intent`, which opens the app's launcher activity, and a scenario file with an `intent`
+  written by hand is refused. A checkpoint taken at an exported activity would therefore be a
+  picture of another screen. The Android lines tell the agent to leave that start out of the
+  scenario file, to take no screenshot at such an activity (over MCP every screenshot becomes a
+  checkpoint, with a note or without one), and to add its finding with no checkpoint, saying in
+  the detail that the replay does not show that screen.
+
+- **The calls in the mission are written for an example app.** A type's lines are printed as the
+  file has them, so `--app` fills the calls of the brief's other parts and not the ones inside a
+  mission line. The mission says so, and tells the agent to put the app's own id, links and file
+  names in their place.
+- **A finding from what a call returned has no picture.** The clipboard, a pulled file and a
+  provider's answer are not screens, and none of those calls is a scenario step, so the replay
+  does not repeat them. The mission tells the agent to add such a finding with no checkpoint and
+  to say in its detail which call returned it. It then points at the run's last checkpoint, whose
+  screenshot does not show it.
+- **No check of a scenario run reads the app switcher's picture.** On Android the mission has the
+  agent look at it.
+
+The built-in [persona](personas.md) `tries-to-get-in` is `says-no` followed by `security`.
+
 ## JSON
 
 `tapdance --json tester list`, and the MCP tool `list_tester_types`:
@@ -333,8 +541,10 @@ g. Report: this tester type, how the session ended in one of three words (finish
 type of the project.
 
 `tapdance --json tester show <name>` gives `{ testerType, app?, platform?, brief }`: `testerType`
-is the list's entry with `mission` and `finding`, `app` and `platform` are what was passed, and
-`brief` is the text. The MCP tool `get_tester_brief` gives `{ testerType, brief }`.
+is the list's entry with `mission` and `finding`, and with `android` and `ios` when the type has
+[lines for one platform](#lines-for-one-platform), each as the file has it, whatever platform was
+asked for. `app` and `platform` are what was passed, and `brief` is the text. The MCP tool
+`get_tester_brief` gives `{ testerType, brief }`.
 
 ## Limits
 

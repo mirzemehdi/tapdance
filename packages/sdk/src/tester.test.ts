@@ -5,13 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { DEVICE_SETTING_READS, TapdanceError, loadConfig } from "@tapdance/core";
+import { DEVICE_SETTING_READS, TapdanceError, loadConfig, redactSecrets } from "@tapdance/core";
 import { deviceCommands } from "@tapdance/provider-simlock";
 import { ALL_VARIANTS, EXTRA, MATRIX_VARIANTS, MATRIX_VARIANT_NAMES } from "./matrix.js";
 import { STEP_ACTIONS, parseScenario } from "./scenario.js";
-import { TESTER_TYPES_FOLDER, VARIANT_SETTINGS, builtInTesterTypes, getTesterType, listTesterTypes, parseTesterType, testerBrief, testerTypesDir, testerVariantProblem, variantLines, type TesterType } from "./tester.js";
+import { TESTER_TYPES_FOLDER, VARIANT_SETTINGS, builtInTesterTypes, getTesterType, listTesterTypes, parseTesterType, testerBrief, testerTypeSummary, testerTypesDir, testerVariantProblem, variantLines, type TesterType } from "./tester.js";
 
-const BUILT_IN = ["accessibility-by-tree", "back-and-forth", "first-run", "in-a-hurry", "interrupted", "odd-input", "offline", "reads-everything", "says-no", "the-change"];
+const BUILT_IN = ["accessibility-by-tree", "back-and-forth", "first-run", "in-a-hurry", "interrupted", "odd-input", "offline", "reads-everything", "says-no", "security", "the-change"];
 
 const TYPE: TesterType = {
   name: "shopper",
@@ -154,6 +154,222 @@ describe("a variant and the platforms of one file", () => {
     expect(parseTesterType(yaml("variant: reduced-motion\nplatforms: [ios, android]")).variant).toBe("reduced-motion");
     expect(parseTesterType(yaml("variant: reduced-motion")).platforms).toBeUndefined();
     expect(parseTesterType(yaml("variant: landscape\nplatforms: [ios]")).variant).toBe("landscape");
+  });
+});
+
+describe("lines for one platform only", () => {
+  const blocks = ["android:", "  mission:", "    - Open the cart from a notification.", "  finding:", "    - A cart that a notification opens empty.", "ios:", "  mission:", "    - Open the cart from a widget.", "  finding:", "    - A cart that a widget opens empty."].join("\n");
+  // The lines of a type in a part of a brief: each starts with a dash, and a platform's lines may have a heading. The brief's own lines of that part do neither.
+  const part = (brief: string, n: 1 | 2): string[] =>
+    brief
+      .slice(brief.indexOf(n === 1 ? "1. The mission" : "2. What counts as a finding"), brief.indexOf(n === 1 ? "\n\n2. What counts" : "\n\n3. The device"))
+      .split("\n")
+      .filter((l) => l.startsWith("- ") || /^On (Android|iOS) only:$/.test(l));
+
+  it("a file may give extra mission and finding lines for android, for ios or for both, and a block may hold one of the two", () => {
+    const type = parseTesterType(yaml(blocks), { filename: "shopper.yaml" });
+    expect(type.android).toEqual({ mission: ["Open the cart from a notification."], finding: ["A cart that a notification opens empty."] });
+    expect(type.ios).toEqual({ mission: ["Open the cart from a widget."], finding: ["A cart that a widget opens empty."] });
+    expect(parseTesterType(yaml("ios:\n  finding:\n    - A cart that a widget opens empty.")).ios).toEqual({ finding: ["A cart that a widget opens empty."] });
+    expect(parseTesterType(yaml()).android).toBeUndefined();
+  });
+
+  it("refuses an unknown key in a block, an empty block, an empty list and a control character in a block's line, each with the block and what is wrong", () => {
+    expect(refusal(yaml("android:\n  budget: { steps: 5 }")).message).toMatch(/^Invalid tester type shopper\.yaml: android: .*"budget"/);
+    expect(refusal(yaml("ios: {}")).message).toBe("Invalid tester type shopper.yaml: ios: Give mission, finding or both");
+    expect(refusal(yaml("ios:\n  mission: []")).message).toContain("ios.mission: ");
+    expect(refusal(yaml("android:\n  mission: Open the cart.")).message).toContain("android.mission: ");
+    const hidden = refusal(yaml('android:\n  finding:\n    - "A cart\\u202Ethat"\nios:\n  mission:\n    - "Open\\ethe cart"'));
+    expect(hidden.message).toContain("android.finding[0]: ");
+    expect(hidden.message).toContain("ios.mission[0]: ");
+    expect(hidden.message).not.toMatch(/[\p{Cc}\u202E]/u);
+    // A thirteenth line is one too many, as in the type's own lists.
+    expect(refusal(yaml(`ios:\n  mission:\n${Array.from({ length: 13 }, (_, i) => `    - Line ${i}.`).join("\n")}`)).message).toContain("ios.mission: ");
+  });
+
+  it("with a platform the brief holds the type's own lines, then that platform's, and no line of the other platform", () => {
+    const type = parseTesterType(yaml(blocks), { filename: "shopper.yaml" });
+    const android = testerBrief(type, { platform: "android" });
+    expect(part(android, 1)).toEqual(["- Put one item into the cart.", "- Open the cart from a notification."]);
+    expect(part(android, 2)).toEqual(["- A total that is not the sum of its items.", "- A cart that a notification opens empty."]);
+    expect(android).not.toContain("widget");
+    const ios = testerBrief(type, { platform: "ios" });
+    expect(part(ios, 1)).toEqual(["- Put one item into the cart.", "- Open the cart from a widget."]);
+    expect(part(ios, 2)).toEqual(["- A total that is not the sum of its items.", "- A cart that a widget opens empty."]);
+    expect(ios).not.toContain("notification opens");
+    // A type written for one platform has that platform's lines without the flag.
+    const iosOnly = parseTesterType(yaml("platforms: [ios]\nios:\n  mission:\n    - Open the cart from a widget."));
+    expect(part(testerBrief(iosOnly), 1)).toEqual(["- Put one item into the cart.", "- Open the cart from a widget."]);
+  });
+
+  it("refuses lines for a platform the type is not written for: no brief could show them", () => {
+    expect(refusal(yaml(`platforms: [ios]\n${blocks}`)).message).toBe("Invalid tester type shopper.yaml: android: This type is written for ios only, so its lines for android could never be shown");
+    expect(refusal(yaml("platforms: [android]\nios:\n  finding:\n    - A cart that a widget opens empty.")).message).toBe("Invalid tester type shopper.yaml: ios: This type is written for android only, so its lines for ios could never be shown");
+    expect(parseTesterType(yaml(`platforms: [ios, android]\n${blocks}`)).android?.mission).toEqual(["Open the cart from a notification."]);
+    expect(parseTesterType(yaml("platforms: [android]\nandroid:\n  finding:\n    - A cart that a notification opens empty.")).android?.finding).toHaveLength(1);
+  });
+
+  it("with no platform the brief holds both platforms' lines, each under a plain heading, after the type's own", () => {
+    const type = parseTesterType(yaml(blocks), { filename: "shopper.yaml" });
+    const brief = testerBrief(type);
+    expect(part(brief, 1)).toEqual(["- Put one item into the cart.", "On Android only:", "- Open the cart from a notification.", "On iOS only:", "- Open the cart from a widget."]);
+    expect(part(brief, 2)).toEqual(["- A total that is not the sum of its items.", "On Android only:", "- A cart that a notification opens empty.", "On iOS only:", "- A cart that a widget opens empty."]);
+    // A block with findings only puts no heading into the mission.
+    const one = testerBrief(parseTesterType(yaml("ios:\n  finding:\n    - A cart that a widget opens empty.")));
+    expect(part(one, 1)).toEqual(["- Put one item into the cart."]);
+    expect(part(one, 2)).toEqual(["- A total that is not the sum of its items.", "On iOS only:", "- A cart that a widget opens empty."]);
+  });
+
+  it("a block adds its lines and changes nothing else of a brief, and a list shows no line of a block", () => {
+    const type = parseTesterType(yaml(`variant: dark-largest\n${blocks}`), { filename: "shopper.yaml" });
+    const { android: _android, ios: _ios, ...bare } = type;
+    for (const platform of ["android", "ios"] as const) {
+      const without = testerBrief(type, { appId: "dev.tapdance.demo", platform }).split("\n").filter((l) => !/notification|widget/.test(l));
+      expect(without.join("\n"), platform).toBe(testerBrief(bare, { appId: "dev.tapdance.demo", platform }));
+    }
+    expect(testerBrief(type).split("\n").filter((l) => !/notification|widget|^On (Android|iOS) only:$/.test(l)).join("\n")).toBe(testerBrief(bare));
+    expect(Object.keys(testerTypeSummary({ ...type, source: "project", path: "/p/tapdance-testers/shopper.yaml" })).sort()).toEqual(["budget", "name", "path", "source", "title", "variant"]);
+  });
+
+  it("of the built-in types only security has such lines: the others print no heading for a platform, and exactly the lines of their files", async () => {
+    const types = await builtInTesterTypes();
+    expect(types.filter((t) => t.android !== undefined || t.ios !== undefined).map((t) => t.name)).toEqual(["security"]);
+    for (const type of types.filter((t) => t.name !== "security")) {
+      for (const brief of [testerBrief(type), ...(type.platforms ?? (["android", "ios"] as const)).map((platform) => testerBrief(type, { appId: "dev.tapdance.demo", platform }))]) {
+        expect(brief, type.name).not.toMatch(/^On (Android|iOS) only:$/m);
+        expect(part(brief, 1), type.name).toEqual(type.mission.map((l) => `- ${l}`));
+        expect(part(brief, 2), type.name).toEqual(type.finding.map((l) => `- ${l}`));
+      }
+    }
+  });
+});
+
+describe("the built-in type security", () => {
+  const load = async () => (await builtInTesterTypes()).find((t) => t.name === "security")!;
+
+  it("runs on both platforms, names no device variant, and has lines for both platforms and lines for each", async () => {
+    const security = await load();
+    expect(security.platforms).toBeUndefined();
+    expect(security.variant).toBeUndefined();
+    for (const block of [security.android, security.ios]) {
+      expect(block?.mission?.length).toBeGreaterThanOrEqual(2);
+      expect(block?.finding?.length).toBeGreaterThanOrEqual(1);
+    }
+    for (const platform of ["android", "ios"] as const) {
+      const [mine, other] = platform === "android" ? [security.android!, security.ios!] : [security.ios!, security.android!];
+      const brief = testerBrief(security, { appId: "dev.tapdance.demo", platform });
+      for (const line of [...security.mission, ...security.finding, ...mine.mission!, ...mine.finding!]) expect(brief, platform).toContain(`- ${line}`);
+      // A line both platforms have in the same words (where a pulled file stays) is in each brief.
+      for (const line of [...other.mission!, ...other.finding!].filter((l) => !mine.mission!.includes(l))) expect(brief, platform).not.toContain(line);
+      expect(brief, platform).not.toMatch(/^On (Android|iOS) only:$/m);
+    }
+    const both = testerBrief(security);
+    for (const line of [...security.mission, ...security.finding, ...security.android!.mission!, ...security.android!.finding!, ...security.ios!.mission!, ...security.ios!.finding!]) expect(both).toContain(`- ${line}`);
+    expect(both.split("\n").filter((l) => /^On (Android|iOS) only:$/.test(l))).toEqual(["On Android only:", "On iOS only:", "On Android only:", "On iOS only:"]);
+  });
+
+  it("says what it is and what it is not: the user's own app, no penetration test, no proof, no traffic and no root or jailbreak detection", async () => {
+    const mission = (await load()).mission.join(" ");
+    expect(mission).toContain("your user's own app, on an emulator or a simulator");
+    expect(mission).toContain("not a penetration test");
+    expect(mission).toContain("a session with no finding is no proof that the app is secure");
+    expect(mission).toContain("no proxy, no certificate check");
+    expect(mission).toContain("root or jailbreak detection");
+  });
+
+  it("keeps a secret out of everything the session writes, and says where the test account's password ends up", async () => {
+    const security = await load();
+    const line = security.mission.find((l) => l.includes("A secret you find"))!;
+    expect(line).toContain("A secret you find goes into no report, finding, note or scenario file: name its kind, where it was and its length, never the value.");
+    expect(line).toContain("The scenario file holds its password as typed: tell your user.");
+    // No other line asks for the content of what a call returned.
+    const all = [...security.mission, ...security.android!.mission!, ...security.ios!.mission!].join(" ");
+    expect(all).not.toMatch(/write the answer down|masked/);
+    // What was on the clipboard before the session is not the app's, and may be the user's own.
+    expect(all).toContain("Count only what is new since the first read, which may be your user's own.");
+    expect(all).toContain("That call returns the clipboard's content to you: keep it out of everything you write, your messages to your user included. Of new content, note its kind and its length.");
+    // The redaction of printed secrets reads "secret: <word>" as one: the call's name does not follow such a word.
+    expect(all).toContain('Read the clipboard with clipboard {"action":"get"}  (shell: tapdance device clipboard get) before the sign-in');
+    for (const line of [...security.mission, ...security.finding, ...security.android!.mission!, ...security.android!.finding!, ...security.ios!.mission!, ...security.ios!.finding!]) expect(redactSecrets(line)).toBe(line);
+    // A file a call pulled is kept by Tapdance, on both platforms.
+    for (const block of [security.android!, security.ios!]) expect(block.mission!.join(" ")).toContain("A pulled file is written into this session's artifacts on your machine (the answer gives its path) and stays there after the session: delete it once you have read it, or tell your user where it is.");
+    expect(security.finding.join(" ")).toContain("on the clipboard that was not there at the first read");
+  });
+
+  it("a start by intent is no step of a scenario, and the Android lines say what that means for the replay and the finding", async () => {
+    const security = await load();
+    const scenario = (launch: string) => `name: x\nsteps:\n  - launch_app: ${launch}\n`;
+    expect(parseScenario(scenario("{ app_id: com.example.app, url: 'example://account' }")).steps).toHaveLength(1);
+    expect(() => parseScenario(scenario("{ app_id: com.example.app, intent: { component: com.example.app/.AccountActivity } }"))).toThrow(/intent/);
+    const line = security.android!.mission!.find((l) => l.includes("start by intent"))!;
+    expect(line).toContain("The replay does not repeat a start by intent: a scenario's launch_app step has no intent.");
+    // Over MCP every screenshot is a checkpoint, with a note or without one.
+    expect(line).toContain("Leave that start out of the scenario file, take no screenshot at such an activity, add its finding with no checkpoint");
+    expect(security.ios!.mission!.join(" ")).not.toContain("intent");
+  });
+
+  it("a platform's lines are printed after the type's own, so the ones that need the sign-in say to do them before signing out", async () => {
+    const security = await load();
+    const own = security.mission.findIndex((l) => l.startsWith("Last on the device, after every line below that begins Before you sign out: sign out. Then in turn: "));
+    expect(own).toBeGreaterThan(security.mission.findIndex((l) => l.startsWith("Sign in ")));
+    // In print the platform's lines are below that line, on each platform and with none.
+    for (const platform of ["android", "ios", undefined] as const) {
+      const lines = testerBrief(security, platform ? { platform } : {}).split("\n");
+      const signOut = lines.findIndex((l) => l.startsWith("- Last on the device, after every line below that begins Before you sign out: sign out."));
+      const before = lines.flatMap((l, i) => (l.startsWith("- Before you sign out, ") ? [i] : []));
+      expect(before.length, platform).toBeGreaterThanOrEqual(1);
+      for (const i of before) expect(i, platform).toBeGreaterThan(signOut);
+      expect(lines.filter((l) => /^- Sign out\b/.test(l)), platform).toEqual([]);
+    }
+    for (const block of [security.android!, security.ios!]) {
+      expect(block.mission!.join(" ")).not.toContain("After the sign-in");
+      expect(block.mission!.filter((l) => l.startsWith("Before you sign out, ")).length).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it("the app switcher's picture is a line for Android only: on the iOS simulator the key did not show the switcher", async () => {
+    const security = await load();
+    expect([...security.mission, ...security.finding, ...security.ios!.mission!, ...security.ios!.finding!].join(" ")).not.toMatch(/app switcher|app_switcher/);
+    expect(security.android!.mission!.filter((l) => l.startsWith("Before you sign out, ") && l.includes("open the app switcher") && l.includes("take a screenshot"))).toHaveLength(1);
+    expect(security.android!.finding!.filter((l) => l.includes("on the app's card in the app switcher"))).toHaveLength(1);
+    // Leaving the app and coming back after the sign-out is done with calls both platforms have.
+    expect(security.mission.find((l) => l.includes(": sign out. Then in turn: "))).toContain("press Home and return to the app with launch_app");
+  });
+
+  it("what the emulator's shell answers is read as text: an error of a provider's query has exit code 0, and a build that is not debuggable lists nothing", async () => {
+    const android = (await load()).android!.mission!;
+    const answer = android.find((l) => l.includes("Could not find provider"))!;
+    expect(answer).toContain("not its exit code");
+    expect(answer).toContain("Row:");
+    expect(answer).toMatch(/permission error is no finding/);
+    // The app's own folder is listed first: it needs no folder to exist.
+    const list = android.find((l) => l.includes("run-as"))!;
+    expect(list).toContain('device_shell {"command":"run-as com.example.app ls"}  (shell: tapdance device shell "run-as com.example.app ls")');
+    expect(list).not.toMatch(/ls shared_prefs files databases/);
+    // The answer a build that is not debuggable gives, and what it means for the pull.
+    expect(android[android.indexOf(list) + 1]).toBe("An answer package not debuggable to that call means this build is not debuggable (a debug-signed build is not always one): the listing and the pull are then not tried.");
+  });
+
+  it("says what is not tried: a refused call, and a line that needs what this app does not have", async () => {
+    const second = (await load()).mission[1]!;
+    expect(second).toContain("A refused call (");
+    expect(second).toContain("neither is a line that needs what this app does not have (a sign-out, a link, an exported activity, a provider): name each such line in your report as not tried.");
+  });
+
+  it("a result of a check that names nothing found is nothing to judge", async () => {
+    expect((await load()).mission.find((l) => l.includes("build_declarations"))).toContain("An info result that names nothing found is nothing to judge;");
+  });
+
+  it("a file an iOS app did not write is no finding", async () => {
+    expect((await load()).ios!.mission!.join(" ")).toContain("An answer that the file does not exist means the app wrote no such file: no finding.");
+  });
+
+  it("the device commands it sends through the emulator's shell are only for Android, and no line names a call for a backup, a service or a receiver", async () => {
+    const security = await load();
+    const shared = [...security.mission, ...security.finding, ...security.ios!.mission!, ...security.ios!.finding!].join(" ");
+    expect(shared).not.toContain("device_shell");
+    const all = `${shared} ${[...security.android!.mission!, ...security.android!.finding!].join(" ")}`;
+    expect(all).not.toMatch(/adb backup|bu backup|bmgr|am broadcast|start-service|startservice/);
   });
 });
 

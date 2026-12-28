@@ -116,7 +116,7 @@ describe("tapdance persona (built CLI, no device)", () => {
     expect(text.stdout).toMatch(/^The project's own personas: .*tapdance-personas\. A persona's brief: tapdance persona show <name>$/m);
     const listed = JSON.parse(tapdance(["--json", "persona", "list"], cwd).stdout) as { folder: string; personas: Array<Record<string, unknown>> };
     expect(listed.folder).toMatch(/tapdance-personas$/);
-    expect(listed.personas).toHaveLength(6);
+    expect(listed.personas).toHaveLength(7);
     expect(listed.personas.find((p) => p["name"] === "on-the-move")).toEqual({
       name: "on-the-move",
       title: "Someone on the move, who is interrupted and loses the connection",
@@ -171,7 +171,7 @@ describe("tapdance persona (built CLI, no device)", () => {
     expect(text.stdout.split("\n").filter((l) => reason.test(l))).toHaveLength(1);
     expect(text.stdout).toMatch(/^new-and-in-a-hurry\s+.*\s+both\s+built in$/m);
     const listed = JSON.parse(tapdance(["--json", "persona", "list"], cwd).stdout) as { personas: Array<Record<string, unknown>> };
-    expect(listed.personas).toHaveLength(6);
+    expect(listed.personas).toHaveLength(7);
     expect(listed.personas.find((p) => p["name"] === "on-the-move")).toMatchObject({ platforms: [], noPlatform: expect.stringMatching(reason) });
     expect(tapdance(["persona", "show", "new-and-says-no"], cwd).code).toBe(0);
     const refused = tapdance(["--json", "persona", "show", "on-the-move"], cwd);
@@ -220,10 +220,10 @@ describe("tapdance persona (built CLI, no device)", () => {
     expect(shown.stdout.replace(/this project's file .*tapdance-testers\/shopper\.yaml\./, "this project's file <project>/tapdance-testers/shopper.yaml.").split("\n")).toEqual([...SHOPPER_BRIEF, ""]);
   });
 
-  it("tapdance tester list is as it was: the ten types, and no persona among them", () => {
+  it("tapdance tester list is as it was: the built-in types, and no persona among them", () => {
     const listed = JSON.parse(tapdance(["--json", "tester", "list"]).stdout) as { folder: string; testerTypes: Array<Record<string, unknown>> };
     expect(Object.keys(listed)).toEqual(["folder", "testerTypes"]);
-    expect(listed.testerTypes.map((t) => t["name"])).toEqual(["accessibility-by-tree", "back-and-forth", "first-run", "in-a-hurry", "interrupted", "odd-input", "offline", "reads-everything", "says-no", "the-change"]);
+    expect(listed.testerTypes.map((t) => t["name"])).toEqual(["accessibility-by-tree", "back-and-forth", "first-run", "in-a-hurry", "interrupted", "odd-input", "offline", "reads-everything", "says-no", "security", "the-change"]);
     // The folder's own name is printed, so this one is named without the word.
     const cwd = mkdtempSync(join(tmpdir(), "td-types-cwd-"));
     expect(tapdance(["tester", "list"], cwd).stdout).not.toMatch(/persona/i);

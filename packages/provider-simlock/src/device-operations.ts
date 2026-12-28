@@ -451,7 +451,13 @@ async function pullFile(ctx: DeviceOperationContext, handle: LeaseHandle, op: Ex
   const source = resolve(container, op.relativePath ?? "");
   if (!source.startsWith(`${container}/`)) throw new TapdanceError("USAGE", "relative_path must stay inside the app's container (for example Documents/export.json)");
   await mkdir(dirname(op.outPath), { recursive: true });
-  await copyFile(source, op.outPath);
+  await copyFile(source, op.outPath).catch((error: unknown) => {
+    // The copy's own words name the container's path on the host.
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") throw new TapdanceError("USAGE", `pull file failed: ${op.relativePath} does not exist in ${op.appId}'s container`);
+    // Any other failure stays what it was, with its code; only its words change.
+    throw Object.assign(error as Error, { message: `pull file failed: ${op.relativePath} could not be read from ${op.appId}'s container (${code ?? "no code"})` });
+  });
   return { ok: true, message: `Pulled ${basename(source)}`, path: op.outPath };
 }
 
