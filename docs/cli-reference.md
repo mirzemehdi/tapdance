@@ -734,7 +734,8 @@ label) is noted, the system's own texts are left out, and a one-line text that e
 missed. On Android a custom font scale is put back to the nearest text size, and automatic night
 mode to light. It ran on an Android emulator inside a GitHub-hosted runner (Android 14, the Android
 demo app as it is and with `breaks/clipped-label.patch`:
-[evidence](testing/evidence/2026-12-26-screen-matrix-android.md)); iOS was not run.
+[evidence](testing/evidence/2026-12-26-screen-matrix-android.md)) and on an iOS simulator
+(iPhone 16, iOS 26.5: [evidence](testing/evidence/2026-12-26-screen-matrix-ios.md)).
 
 ### `finding add`
 
@@ -830,7 +831,10 @@ name only, so other changes to the scenario file are not seen. The command print
 each time. The whole
 example, the three outcomes and the refusals are in [Findings](findings.md#replay-a-finding).
 Unit-tested with a fake provider and with reports written by hand, and run on an Android
-emulator before the last fixes ([evidence](testing/evidence/2026-12-27-finding-replay.md)).
+emulator before the last fixes ([evidence](testing/evidence/2026-12-27-finding-replay.md)). The
+released command, `tapdance-cli` 0.15.0 from npm, gave `reproduced` and then `not-reproduced` on
+the Android emulator of a GitHub-hosted runner, and the release's code built from source gave the
+same on an iOS simulator ([evidence](testing/evidence/2026-12-28-release-0.15.0.md)).
 
 ### `tester`
 
@@ -927,7 +931,9 @@ the folder are read by the rules of the `tapdance-testers` folder: regular files
 (`NOT_SUPPORTED`) for a platform one of the persona's types cannot be done on (`on-the-move` with
 `--platform ios`); the message names the type. Unit-tested, and one brief was followed once from a
 shell on an Android emulator, before the fixes that followed its review
-([evidence](testing/evidence/2026-12-27-personas.md)).
+([evidence](testing/evidence/2026-12-27-personas.md)). `tapdance-cli` 0.15.0 from npm printed the
+list and one brief on a GitHub-hosted runner, and no agent followed it
+([evidence](testing/evidence/2026-12-28-release-0.15.0.md#one-workflow-run-for-what-the-two-releases-added)).
 
 ### `proof comment`
 

@@ -329,7 +329,10 @@ and each checkpoint's screenshot. Notes for the agent:
   finding then says `reproduced`, `not-reproduced` or `not-replayed`, and the proof page links the
   replay's own page. `reproduced` is as good as the expectation: a wrong one gives a false `reproduced`, and
   a replay shows the steps and the expectation, not the cause. The command ran on an Android
-  emulator ([evidence](testing/evidence/2026-12-27-finding-replay.md)); the MCP tool did not. See
+  emulator ([evidence](testing/evidence/2026-12-27-finding-replay.md)) and on an iOS simulator, and
+  the MCP tool ran on an Android emulator with `expect_visible` and `run_now`, where it gave
+  `reproduced` and then `not-reproduced`
+  ([evidence](testing/evidence/2026-12-28-release-0.15.0.md)); the MCP tool did not run on iOS. See
   [replay a finding](findings.md#replay-a-finding).
 - Over MCP the agent does not start from an empty file. The server keeps the session's successful
   actions as `session.scenario.yaml` in the session's artifacts folder, with refs written as id or
@@ -417,7 +420,9 @@ nothing of the brief but the device settings its calls set.
 
 Testing as a [persona](personas.md), which is several tester types one after another in one session
 (unit-tested, and one brief was followed once from a shell on an Android emulator:
-[evidence](testing/evidence/2026-12-27-personas.md)):
+[evidence](testing/evidence/2026-12-27-personas.md); the two MCP tools answered a script with the
+list and two briefs, and no agent has followed a brief it got from them:
+[evidence](testing/evidence/2026-12-28-release-0.15.0.md#the-mcp-tools-for-personas-and-for-a-replay-on-an-android-emulator)):
 
 > Call `list_personas`, then `get_persona_brief` for `new-and-in-a-hurry` with my app
 > `com.example.myapp` on Android, and follow the brief it returns: each tester type in its order,
