@@ -1,0 +1,14 @@
+A build broken on purpose: a button with a cross, between the Password field and Sign in,
+empties both fields. Its label is the icon's name, "xmark.circle", which does not say what the
+button does. The scenario does not tap it, so every step of signin.scenario.yaml passes, and
+the unit test passes.
+For the tester type accessibility-by-tree (a label that is an icon's name says nothing: a
+control with nothing to announce). Built, not run on a simulator.
+Apply from the repository root: git apply examples/ios-demo/breaks/icon-name-button.patch
+
+--- a/examples/ios-demo/DemoApp.swift
++++ b/examples/ios-demo/DemoApp.swift
+@@ -27,1 +27,3 @@
++            Button { email = ""; password = "" } label: { Image(systemName: "xmark.circle").frame(width: 44, height: 44) }
++                .accessibilityLabel("xmark.circle")
+             Button("Sign in") {

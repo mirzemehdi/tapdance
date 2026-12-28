@@ -1,0 +1,22 @@
+A build broken on purpose: a second tap on Sign in within five seconds of the one before signs in
+a second time, and from then on the welcome is on the screen twice. One tap shows one welcome,
+so every step of signin.scenario.yaml passes, and the unit test passes.
+For the tester type in-a-hurry (something done twice by two taps). Built, not run on a
+simulator: whether two tap calls of a session fall within five seconds is not known.
+Apply from the repository root: git apply examples/ios-demo/breaks/double-sign-in.patch
+
+--- a/examples/ios-demo/DemoApp.swift
++++ b/examples/ios-demo/DemoApp.swift
+@@ -13,1 +13,3 @@
++    @State private var lastTap = Date.distantPast
++    @State private var twice = false
+     @State private var email = ""
+@@ -29,2 +31,4 @@
++                if signInAccepts(email: email, password: password), Date().timeIntervalSince(lastTap) < 5 { twice = true }
++                lastTap = Date()
+             }
+             .buttonStyle(.borderedProminent)
+@@ -33,2 +37,3 @@
++            if twice { Text(message) }
+         }
+         .padding(24)

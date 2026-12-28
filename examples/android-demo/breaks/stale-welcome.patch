@@ -1,0 +1,17 @@
+A build broken on purpose: after the first sign-in that is accepted, a later one with another
+email still greets the first email. The scenario signs in once in a new start of the app, so
+every step of signin.scenario.yaml passes, and the unit test passes.
+For the tester type back-and-forth (a later screen that still shows the old value after an
+earlier answer changed; here the later text of the one screen). Built, not run on a device.
+Apply from the repository root: git apply examples/android-demo/breaks/stale-welcome.patch
+
+--- a/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
++++ b/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
+@@ -50,3 +50,7 @@
++            if (SignIn.accepts(e, p)) {
++                if (root.getTag() == null) root.setTag(e);
++                result.setText(SignIn.message((String) root.getTag(), p));
++            }
+         });
+ 
+         root.addView(title);

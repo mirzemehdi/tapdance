@@ -1,0 +1,32 @@
+A build broken on purpose. The patch adds a question under the title, "Send me news?" with Yes
+and No. Yes takes the question away for good. The break: three seconds after No the question is
+back, each time. The scenario answers neither, and the question is a row of its own, so every step of
+signin.scenario.yaml passes, and the unit test passes.
+For the tester type says-no (the same request again right after it was refused). Built, not run
+on a simulator.
+Apply from the repository root: git apply examples/ios-demo/breaks/asks-again.patch
+
+--- a/examples/ios-demo/DemoApp.swift
++++ b/examples/ios-demo/DemoApp.swift
+@@ -20,1 +20,2 @@
++            NewsQuestion()
+             TextField("Email", text: $email)
+@@ -36,1 +37,18 @@
+ }
++
++struct NewsQuestion: View {
++    @State private var answer = 0
++
++    var body: some View {
++        if answer == 0 {
++            HStack {
++                Text("Send me news?")
++                Button("Yes") { answer = 1 }
++                Button("No") {
++                    answer = 2
++                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { answer = 0 }
++                }
++            }
++        }
++    }
++}

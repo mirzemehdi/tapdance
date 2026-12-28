@@ -1,0 +1,11 @@
+A build broken on purpose: the title of the screen is misspelt, "Tapdance Dmeo". No step of
+signin.scenario.yaml reads the title, so every step passes, and the unit test passes.
+For the tester type reads-everything (a misspelling). Built, not run on a device.
+Apply from the repository root: git apply examples/android-demo/breaks/misspelt-title.patch
+
+--- a/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
++++ b/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
+@@ -26,2 +26,2 @@
+-        title.setText("Tapdance Demo");
++        title.setText("Tapdance Dmeo");
+         title.setTextSize(28);

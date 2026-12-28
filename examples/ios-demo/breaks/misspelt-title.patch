@@ -1,0 +1,11 @@
+A build broken on purpose: the title of the screen is misspelt, "Tapdance Dmeo". No step of
+signin.scenario.yaml reads the title, so every step passes, and the unit test passes.
+For the tester type reads-everything (a misspelling). Built, not run on a simulator.
+Apply from the repository root: git apply examples/ios-demo/breaks/misspelt-title.patch
+
+--- a/examples/ios-demo/DemoApp.swift
++++ b/examples/ios-demo/DemoApp.swift
+@@ -19,2 +19,2 @@
+-            Text("Tapdance Demo").font(.title).accessibilityIdentifier("title")
++            Text("Tapdance Dmeo").font(.title).accessibilityIdentifier("title")
+             TextField("Email", text: $email)

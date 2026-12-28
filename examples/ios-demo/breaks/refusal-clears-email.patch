@@ -1,0 +1,12 @@
+A build broken on purpose: when a sign-in is refused, the Email field is emptied, also when the
+password was the reason. The scenario's sign-in is accepted, so every step of
+signin.scenario.yaml passes, and the unit test passes.
+For the tester type odd-input (a form that loses what the other fields held when one field is
+refused). Built, not run on a simulator.
+Apply from the repository root: git apply examples/ios-demo/breaks/refusal-clears-email.patch
+
+--- a/examples/ios-demo/DemoApp.swift
++++ b/examples/ios-demo/DemoApp.swift
+@@ -28,1 +28,2 @@
++                if !signInAccepts(email: email, password: password) { email = "" }
+                 message = signInMessage(email: email, password: password)

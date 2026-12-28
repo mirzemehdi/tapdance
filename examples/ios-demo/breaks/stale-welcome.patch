@@ -1,0 +1,19 @@
+A build broken on purpose: after the first sign-in that is accepted, a later one with another
+email still greets the first email. The scenario signs in once in a new start of the app, so
+every step of signin.scenario.yaml passes, and the unit test passes.
+For the tester type back-and-forth (a later screen that still shows the old value after an
+earlier answer changed; here the later text of the one screen). Built, not run on a simulator.
+Apply from the repository root: git apply examples/ios-demo/breaks/stale-welcome.patch
+
+--- a/examples/ios-demo/DemoApp.swift
++++ b/examples/ios-demo/DemoApp.swift
+@@ -13,1 +13,2 @@
++    @State private var greeted = ""
+     @State private var email = ""
+@@ -29,2 +30,6 @@
++                if signInAccepts(email: email, password: password) {
++                    if greeted.isEmpty { greeted = email }
++                    message = signInMessage(email: greeted, password: password)
++                }
+             }
+             .buttonStyle(.borderedProminent)

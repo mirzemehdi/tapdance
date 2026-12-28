@@ -39,8 +39,9 @@ examples/android-demo/test.sh   # prints "6 passed"
 
 ## Builds broken on purpose
 
-`breaks/` holds three patch files. Each breaks the app in a way the unit test does not see and the
-scenario's steps do not see: the welcome text is still set and still in the UI tree.
+`breaks/` holds patch files. Each breaks the app in a way the unit test does not see and the
+scenario's steps do not see. Three of them have run on a device; with these the welcome text is still
+set and still in the UI tree.
 
 | Patch | What it does | What catches it |
 | --- | --- | --- |
@@ -51,6 +52,56 @@ scenario's steps do not see: the welcome text is still set and still in the UI t
 The first two were caught on a Tapdance Cloud Android emulator, with the unit test passing on each
 ([evidence](../../docs/testing/evidence/2026-12-13-proof-broken-builds.md)): the invisible welcome by the
 screenshot comparison (it passes without a baseline), the crash by the `crashes` check.
+
+`breaks/` also holds fourteen patches planted for the [tester types](../../docs/tester-types.md). Each
+puts into the app one thing that a type's list of what counts as a finding names. With each of them
+the app builds and the unit test passes (no patch touches the sign-in rule), and, read step by step, the
+scenario's own steps still pass. **None of the fourteen has been run on a device, and no agent has
+followed a brief against any of them: which type finds which is not known.** A row for `security` is
+for a tester type of that name; `tapdance tester list` shows whether your build has it.
+
+| Patch | What it does | Tester type whose list covers it | In the set, or alone |
+| --- | --- | --- | --- |
+| `breaks/clipped-label.patch` | In the table above. | `reads-everything` | set |
+| `breaks/misspelt-title.patch` | The title reads "Tapdance Dmeo". | `reads-everything` | set |
+| `breaks/error-at-start.patch` | The screen opens with "Invalid email or password", before anything was typed. | `first-run` | set |
+| `breaks/double-sign-in.patch` | A second tap on Sign in within five seconds signs in a second time: the welcome is on the screen twice. | `in-a-hurry` | set |
+| `breaks/forgets-email-on-return.patch` | After Home and a return to the app, the Email field is empty. | `interrupted` | set |
+| `breaks/refusal-clears-email.patch` | A refused sign-in empties the Email field, also when the password was the reason. | `odd-input` | set |
+| `breaks/colour-only-refusal.patch` | A refused sign-in shows a red bar and no text. | `accessibility-by-tree`, `odd-input` | set |
+| `breaks/unlabelled-button.patch` | Adds a button with a cross that empties both fields; it has an icon and no label. | `accessibility-by-tree` | set |
+| `breaks/back-does-nothing.patch` | Back does nothing on the screen, where it should leave the app. | `back-and-forth` | set |
+| `breaks/stale-welcome.patch` | After the first accepted sign-in, a sign-in with another email still greets the first email. | `back-and-forth` | set |
+| `breaks/asks-again.patch` | Adds a question, "Send me news?", with Yes and No; three seconds after No it is back. | `says-no` | set |
+| `breaks/waits-forever-offline.patch` | Makes Sign in ask for a network; with none it shows "Signing in..." and nothing more. | `offline` | set |
+| `breaks/sign-out-keeps-password.patch` | Adds a Sign out button; it leaves the password in the Password field. | `security` | set |
+| `breaks/plain-password-field.patch` | The Password field is an ordinary text field: the password is shown as typed. | `security` | set |
+| `breaks/enter-signs-in.patch` | A change, "the Enter key in the Password field signs in", that hands the two fields over the wrong way round. | `the-change` | alone: the type tests one change, and the patch is that change |
+| `breaks/crash-after-sign-in.patch` | In the table above. | the types whose list names a crash | alone: the crash ends the session |
+| `breaks/invisible-welcome.patch` | In the table above. | none: no list names a text that is in the UI tree and cannot be seen | alone: it hides the welcome that other patches change |
+
+The table also places the three patches of the table above. `waits-forever-offline` keeps the
+scenario passing on a device that has a network, and not on one that has none.
+
+Lines of the lists that have no patch, because the app has one screen, no list, no saved data, no
+permission request and no link into it: an item shown twice or a deleted item that is back, first-run
+screens shown again, a draft lost after the app was ended, a refused system permission, something sent
+twice once the network is back, a screen opened from outside the app with nobody signed in, and a
+neighbouring screen with old data.
+
+`breaks/planted-set.txt` names the patches that apply together, one a line, in the order to apply
+them: none of them ends the session or keeps a sign-in from succeeding. The app with all of them was
+built once, and not installed. To make that app in a copy of this folder outside the repository:
+
+```bash
+cp -R examples/android-demo /tmp/android-demo-planted && cd /tmp/android-demo-planted
+while read -r patch; do git apply -p3 "breaks/$patch"; done < breaks/planted-set.txt
+./test.sh      # still "6 passed"
+./build.sh
+```
+
+The planted patches carry context lines only below each change, so that several can change one place
+and still apply one after the other. `git apply` takes them; `patch` does not.
 
 The app has one look, a light theme only: in a screen matrix its dark row looks like its light row.
 

@@ -1,0 +1,12 @@
+A build broken on purpose: when a sign-in is refused, the Email field is emptied, also when the
+password was the reason. The scenario's sign-in is accepted, so every step of
+signin.scenario.yaml passes, and the unit test passes.
+For the tester type odd-input (a form that loses what the other fields held when one field is
+refused). Built, not run on a device.
+Apply from the repository root: git apply examples/android-demo/breaks/refusal-clears-email.patch
+
+--- a/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
++++ b/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
+@@ -48,1 +48,2 @@
++            if (!SignIn.accepts(e, password.getText().toString())) email.setText("");
+             String p = password.getText().toString();
