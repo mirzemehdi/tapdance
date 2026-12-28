@@ -32,6 +32,7 @@ const SHOPPER_BRIEF = [
   "1. The mission: what to try",
   "- Put one item into the cart.",
   "A line that needs a screen this app does not have (a list, a detail screen, a step that loads) is not a finding: skip that line and name it in your report as not tried.",
+  "Where the app asks for input this brief does not give (an account, a password, a name), use the test values the user or the project gives you. When there are none, make up values that are plainly test values, never a real account's or a real person's, and say in your report what you made up: what you type is written into the scenario file as typed.",
   "",
   "2. What counts as a finding",
   "- A total that is not the sum of its items.",
@@ -55,10 +56,12 @@ const SHOPPER_BRIEF = [
   "  inspect_screen {\"all\":true}  (shell: tapdance ui inspect --all): every element, also the texts that are no control (a title, an error text, a label). Read a screen with this one: the plain call leaves those texts out.",
   "  tap {\"text\":\"Sign in\"}  (shell: tapdance ui tap --text \"Sign in\"): by the visible text. By ref: tap {\"ref\":\"@e7\"}  (shell: tapdance ui tap --ref @e7)",
   "  type_text {\"text\":\"ada@example.com\",\"into_text\":\"Email\"}  (shell: tapdance ui type \"ada@example.com\" --text \"Email\"): replaces the field's content. By ref: type_text {\"text\":\"ada@example.com\",\"into_ref\":\"@e7\"}  (shell: tapdance ui type \"ada@example.com\" --ref @e7)",
-  "  swipe {\"direction\":\"down\"}  (shell: tapdance ui swipe --direction down): up, down, left or right, the way the finger moves (up scrolls the content down). wait_for (tapdance ui wait)",
+  "  A field that has content can show that content in place of its label (a password as bullets), and the label's text then no longer finds it: inspect the screen and name the field by its ref, or by the value it shows.",
+  "  swipe {\"direction\":\"down\"}  (shell: tapdance ui swipe --direction down): up, down, left or right, the way the finger moves. A swipe up brings what is below onto the screen. A reply names the swipe first and may name a scroll after it, which is the same move seen from the content: a swipe up is a scroll down, a swipe left a scroll right. wait_for (tapdance ui wait)",
   "  press_key {\"key\":\"home\"}  (shell: tapdance ui key home): back, home, enter, dismiss_keyboard or app_switcher",
   "  handle_alert (tapdance ui alert): get, accept or dismiss a system dialog",
-  "  launch_app (tapdance app launch), stop_app (tapdance app stop), kill_app (tapdance app kill: the app ended the way a user swipes it away), clear_app_data (tapdance app clear)",
+  "  launch_app {\"app_id\":\"dev.tapdance.demo\"}  (shell: tapdance app launch dev.tapdance.demo): with no relaunch it brings the app to the front and does not end it. It is a way back in after Back or Home left the app: a running app shows what it kept, and an app that is not running is started. With relaunch (--relaunch) it is ended first and started new.",
+  "  stop_app (tapdance app stop), kill_app (tapdance app kill: the app ended the way a user swipes it away), clear_app_data (tapdance app clear)",
   "  set_device_setting (tapdance device setting): a device setting. The same call with no value reads it, for the settings that have a read: text-size, high-contrast, orientation, animations. The others have no read, airplane and appearance among them: give them a value.",
   "  take_screenshot (tapdance screenshot), audit_screen (tapdance ui audit), get_crash_logs (tapdance logs --crash)",
   "At the end, put back what you set for the variant:",
@@ -99,7 +102,7 @@ const SHOPPER_BRIEF = [
   "d. Add the findings to that run (part 5).",
   "e. Put back the variant's settings (part 3).",
   "f. Release the device: release_device {}  (shell: tapdance device release)",
-  "g. Report: this tester type, how the session ended in one of three words (finished, out of budget, or stuck), the steps and minutes you used, each finding with its evidence label, the run's verdict with its proofPath, each line of the mission you did not try, and each device setting you could not put back.",
+  "g. Report: this tester type, how the session ended in one of three words (finished, out of budget, or stuck), the steps and minutes you used, each finding with its evidence label, the run's verdict with its proofPath, each line of the mission you did not try, each input you made up, and each device setting you could not put back.",
 ];
 
 describe("tapdance persona (built CLI, no device)", () => {

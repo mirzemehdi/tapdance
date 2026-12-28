@@ -467,3 +467,56 @@ describe("a tester type's brief", () => {
     expect(example.slice(-3, -1)).toEqual(["        - swipe: { direction: down }", "        - press_key: { key: home }"]);
   });
 });
+
+// What a session that followed a brief on a device had to work out for itself (docs/testing/evidence/2026-12-27-personas.md): each is a line of the brief.
+describe("what a session had to work out from a brief", () => {
+  const filled = { appId: "dev.tapdance.demo", platform: "android" } as const;
+  const builtIn = async (name: string) => (await builtInTesterTypes()).find((t) => t.name === name)!;
+  const part = (brief: string, from: string, to: string) => brief.slice(brief.indexOf(from), brief.indexOf(to)).split("\n");
+
+  it("reads-everything takes a picture of the first screen before its variant is set, to compare with; no other built-in type has that line", async () => {
+    const brief = testerBrief(await builtIn("reads-everything"), filled);
+    expect(part(brief, "1. The mission", "2. What counts")[1]).toBe(
+      "- Do this line after the lease and before you set the device variant, whatever part 3 says about the order: start the app new (launch_app with relaunch) and take a screenshot of its first screen. It shows that screen at the device's own text size, to compare with when a text seems to keep its size.",
+    );
+    // The finding it is for, and the variant the other lines of the mission run on.
+    expect(brief).toContain("- A text that keeps its size while its neighbours grew.");
+    expect(brief).toContain("The device variant of this type is light-largest");
+    for (const type of await builtInTesterTypes()) {
+      if (type.name !== "reads-everything") expect(testerBrief(type), type.name).not.toMatch(/before you set the device variant|the device's own text size/);
+    }
+  });
+
+  it("back-and-forth has the call that brings the app back after Back left it, in both forms, and what that call does", async () => {
+    const tools = part(testerBrief(await builtIn("back-and-forth"), filled), "The tools you drive it with", "4. The budget");
+    expect(tools).toContain(
+      '  launch_app {"app_id":"dev.tapdance.demo"}  (shell: tapdance app launch dev.tapdance.demo): with no relaunch it brings the app to the front and does not end it. It is a way back in after Back or Home left the app: a running app shows what it kept, and an app that is not running is started. With relaunch (--relaunch) it is ended first and started new.',
+    );
+    expect(tools).toContain("  stop_app (tapdance app stop), kill_app (tapdance app kill: the app ended the way a user swipes it away), clear_app_data (tapdance app clear)");
+    expect(part(testerBrief(TYPE), "The tools you drive it with", "4. The budget").join("\n")).toContain(`launch_app {"app_id":"<the app's id>"}  (shell: tapdance app launch <the app's id>): with no relaunch`);
+  });
+
+  it("says how to name a field that has content: by its ref, or by the value it shows", () => {
+    const tools = part(testerBrief(TYPE, filled), "The tools you drive it with", "4. The budget");
+    const typed = tools.findIndex((l) => l.startsWith("  type_text {"));
+    expect(tools[typed + 1]).toBe("  A field that has content can show that content in place of its label (a password as bullets), and the label's text then no longer finds it: inspect the screen and name the field by its ref, or by the value it shows.");
+  });
+
+  it("says what to type where the brief gives no input: the test values given, else plain test values, named in the report", () => {
+    const mission = part(testerBrief(TYPE), "1. The mission", "2. What counts");
+    expect(mission.slice(-4, -2)).toEqual([
+      "A line that needs a screen this app does not have (a list, a detail screen, a step that loads) is not a finding: skip that line and name it in your report as not tried.",
+      "Where the app asks for input this brief does not give (an account, a password, a name), use the test values the user or the project gives you. When there are none, make up values that are plainly test values, never a real account's or a real person's, and say in your report what you made up: what you type is written into the scenario file as typed.",
+    ]);
+    // The report's own list has it, beside the lines of the mission that were not tried.
+    expect(testerBrief(TYPE).split("\n").at(-1)).toContain("each line of the mission you did not try, each input you made up, and each device setting you could not put back.");
+  });
+
+  it("says which way a swipe goes in the words a reply uses: the finger's way, and the scroll it is", () => {
+    const brief = testerBrief(TYPE, filled);
+    expect(brief).toContain(
+      '  swipe {"direction":"down"}  (shell: tapdance ui swipe --direction down): up, down, left or right, the way the finger moves. A swipe up brings what is below onto the screen. A reply names the swipe first and may name a scroll after it, which is the same move seen from the content: a swipe up is a scroll down, a swipe left a scroll right. wait_for (tapdance ui wait)',
+    );
+    expect(brief).not.toContain("up scrolls the content down");
+  });
+});

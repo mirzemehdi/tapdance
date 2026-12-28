@@ -10,6 +10,39 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Changed
+
+- A tester type's brief and a persona's brief say five things a session that followed one had to
+  work out for itself (Y-30;
+  [evidence](docs/testing/evidence/2026-12-27-personas.md#what-the-brief-did-not-say)). The mission
+  of `reads-everything` starts with a line the agent does after the lease and before it sets the
+  device variant: start the app new and take a screenshot of its first screen, at the device's own
+  text size, to compare with when a text seems to keep its size. The tools list gives `launch_app` with no relaunch
+  (`tapdance app launch <appId>`) in both forms and says what it does: it brings the app to the
+  front and does not end it, which is a way back after Back or Home left the app. It says how to
+  name a field that has content: by its ref, or by the value it shows. The mission part says what
+  to type where the brief gives no input: the test values the user or the project gives, else
+  plain test values, never a real account's or a real person's, named in the report (the report's
+  list has them), since typed text is written into the scenario file as typed. The swipe line says
+  that a swipe up brings what is below onto the screen and is the scroll down a reply may name.
+  Unit-tested, and no session has followed these lines. Before the review fixes, three things were
+  checked by hand on an Android emulator
+  ([evidence](docs/testing/evidence/2026-12-28-brief-lines.md)): a filled field was no longer
+  found by its label and was found by the value it showed; a launch with no relaunch brought the
+  app back after Home with the typed text kept, and after Back with the fields empty; and a swipe
+  by direction answered as below. The screenshot before the variant, input the brief does not
+  give and iOS were not run.
+
+### Fixed
+
+- `tapdance ui swipe --direction <dir>` (MCP `swipe`) with no `--until` answers with the finger's
+  direction first, for example `Swiped up: Sent a scroll down. Movement was not verified.`. It
+  answered with agent-device's sentence about the scroll alone, which names the content's
+  direction, the other word than the one the caller gave. What a swipe does is unchanged.
+  Unit-tested with a mocked client, and the answers for `up`, `down` and `left` were seen on an
+  Android emulator, on a screen with nothing to scroll
+  ([evidence](docs/testing/evidence/2026-12-28-brief-lines.md)).
+
 ## [0.15.0] - 2026-12-28
 
 ### Added

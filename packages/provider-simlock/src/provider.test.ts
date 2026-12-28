@@ -1195,6 +1195,23 @@ describe("iOS gaps (#48-#50)", () => {
   };
   const androidHandle = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "android", deviceId: "emulator-5554", providerData: { baseUrl: "http://x", agentDeviceSession: "td-x", deviceKey: "android:mobile:emulator-5554", tenant: "local", runId: "r", clientId: "c" } } as never;
 
+  it("a swipe's reply names the finger's direction first, then what agent-device said of the scroll it sent (MOCKED client)", async () => {
+    const scrolled: Array<Record<string, unknown>> = [];
+    const swipes = (reply: Record<string, unknown>) =>
+      new (class extends SimlockProvider {
+        protected override agentClient() {
+          return { interactions: { scroll: async (o: Record<string, unknown>) => (scrolled.push(o), reply) } } as never;
+        }
+      })({ kind: "local", baseUrl: "http://x", token: "t", tenant: "local", runId: "r", clientId: "c", source: "test" });
+    // agent-device names the scroll, the way the content goes: the other word than the one the caller gave.
+    const up = await swipes({ message: "Sent a scroll down. Movement was not verified." }).swipe(androidHandle, { kind: "direction", direction: "up" });
+    expect(up.message).toBe("Swiped up: Sent a scroll down. Movement was not verified.");
+    expect((await swipes({ message: "Scrolled right by 0.5" }).swipe(androidHandle, { kind: "direction", direction: "left", amount: 0.5 })).message).toBe("Swiped left: Scrolled right by 0.5");
+    expect((await swipes({}).swipe(androidHandle, { kind: "direction", direction: "down" })).message).toBe("Swiped down");
+    // What a swipe does is as it was: a finger going up is a scroll down.
+    expect(scrolled.map((o) => [o["direction"], o["amount"]])).toEqual([["down", undefined], ["right", 0.5], ["up", undefined]]);
+  });
+
   it("refuses to type with no target when no field has focus, with a hint to pass one (#72, MOCKED client)", async () => {
     const unfocused = androidWith([
       { ref: "e1", type: "android.widget.EditText", placeholder: "Your code", focused: false, editable: true },
