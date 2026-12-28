@@ -571,8 +571,8 @@ verdict and how the run ended. A folder with no report is a row that says so, an
 then never a pass ([reference](cli-reference.md#proof-summary)). A run whose folder holds a
 [`findings.json`](findings.md) has its findings counted in its row: the ones Tapdance decided and
 the ones the agent claims, with evidence and without, and how many a replay in the folder
-reproduced; a count changes no verdict (unit-tested with folders written by hand; not in release
-0.15.0). `tapdance proof comment` takes a
+reproduced; a count changes no verdict (unit-tested with folders written by hand; in release
+0.16.0 and later). `tapdance proof comment` takes a
 matrix folder too, as one run. Both have read the folders of real runs, all of them passed and
 finished ([evidence](testing/evidence/2026-12-27-runs-summary.md)), and `tapdance proof summary`
 has read seven failed runs among thirteen
@@ -673,7 +673,7 @@ Y-27). They are in release 0.14.0 and later. `reduced-motion` also ran on an iOS
 command line, with the code as it is: `--variants light-default,reduced-motion` passed, and the
 animations were read `on` before and after ([evidence](testing/evidence/2026-12-28-reduce-motion-ios.md)). Not seen there: that an app
 draws with less motion, and whether an app that is running takes Reduce Motion without a restart;
-`reduced-motion` on iOS is in no release yet. `right-to-left` and `long-words` are unit-tested with a fake
+`reduced-motion` on iOS is in release 0.16.0 and later. `right-to-left` and `long-words` are unit-tested with a fake
 provider, and both ran from the command line on an Android emulator (API 34) and on an iOS
 simulator, with the demo apps
 ([evidence](testing/evidence/2026-12-27-matrix-variants-language.md)). The demo apps have no Arabic

@@ -439,7 +439,7 @@ A finding that was replayed has the same words after its evidence label, and no 
 `proof.md`, `report.md` and the comment of `tapdance proof comment` do not show findings.
 [`tapdance proof summary`](cli-reference.md#proof-summary) counts them for each run it is given:
 decided by Tapdance, claimed by the agent with evidence and without, and reproduced by a replay
-(unit-tested with folders written by hand; not in release 0.15.0).
+(unit-tested with folders written by hand; in release 0.16.0 and later).
 
 ## Merge the findings of several runs
 
