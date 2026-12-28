@@ -117,6 +117,11 @@ file means the code exists, not that it has been tested on every platform.
   `odd-input` says what a kind of value is: one of its three lines of values. Unit-tested, and no
   session has followed these lines.
 
+- Docs: the README has four sentences to say to your agent for testing as a tester type or a
+  persona, and [personas](docs/personas.md#several-at-once-on-one-machine) says how several run at
+  the same time on one machine: one session each, with a session id of its own. No such run was
+  recorded. STATUS.md row Y-30 counts eleven built-in tester types and seven personas.
+
 ### Fixed
 
 - `tapdance ui swipe --direction <dir>` (MCP `swipe`) with no `--until` answers with the finger's
