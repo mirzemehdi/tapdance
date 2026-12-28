@@ -38,8 +38,8 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > and once with the action at `@v0.13.0`
 > ([evidence](../testing/evidence/2026-12-26-release-0.13.0.md#the-proof-run-and-the-command)).
 > Several testers at once, as the legs of a job matrix (`leg` of the verify action, `legs` of the
-> comment action): checked by unit tests, and run twice on GitHub, three legs that all passed and
-> then one leg made to fail
+> comment action): checked by unit tests, and run four times on GitHub: three legs that all
+> passed, one leg made to fail, and a leg left out of `legs`
 > ([evidence](../testing/evidence/2026-12-28-testers-at-once.md)). The two inputs are not in release 0.15.0
 > ([several testers at once](#several-testers-at-once)).
 
@@ -548,18 +548,21 @@ Tapdance Cloud device. The input is in release 0.11.0 and later.
 
 > The workflow below and the two inputs it uses, `leg` of the verify action and `legs` of the
 > comment action, are checked by unit tests: the files as text, and the two actions' scripts with
-> fake commands and with run folders written by hand. Run twice on GitHub, in the public test
-> repository, with the two actions as they were before the fixes of their review, in a workflow
-> started by hand: three legs at the same time, each on a GitHub-hosted runner with an Android
+> fake commands and with run folders written by hand. Run four times on GitHub, in the public test
+> repository, in a workflow started by hand, twice with the two actions as they were before the
+> fixes of their review: three legs at the same time, each on a GitHub-hosted runner with an Android
 > emulator of its own, each replaying one scenario under a name of its own. The legs started within
 > two seconds of each other and all passed, each uploaded an artifact `tapdance-proof-<leg>`, and
 > the last job changed the pull request's one comment to PASS with three rows and uploaded
 > `tapdance-summary`; the run took 5 minutes 18 seconds. In the second run one leg was made to fail
 > before its verify step: the other two finished, and the comment was NO RESULT with a row named
-> by that leg ([evidence](../testing/evidence/2026-12-28-testers-at-once.md)). Not seen on GitHub: a
-> `pull_request` event starting it, a leg whose scenario fails, a leg not named in `legs`, the
-> fixes of the review, findings counted in the result (the client installed was release 0.15.0),
-> and a live session in a leg. The two inputs are not in
+> by that leg. And twice after the fixes: three legs green, with the one result written after the
+> comment was posted; and a run whose last job left one leg out of `legs`, which gave the warning,
+> a comment that was NO RESULT with the row `runs of legs not named`, and every job green
+> ([evidence](../testing/evidence/2026-12-28-testers-at-once.md)). Not seen on GitHub: a
+> `pull_request` event starting it, a leg whose scenario fails, a leg named twice, a name over 64
+> characters, findings counted in the result (the client installed was release 0.15.0), and a
+> live session in a leg. The two inputs are not in
 > release 0.15.0: until a release holds them, name the two actions at a commit that does, in place
 > of the tag.
 
@@ -670,7 +673,8 @@ scenario files are the ones the sessions saved in the project, `persona-<name>.s
   PASS. Keep the two lists the same.
 - **A leg with nothing to show is a row, and never a pass.** A leg that uploaded nothing (its job
   ended before a scenario ran, or was cancelled) is one run with NO RESULT, named by the leg. When
-  the download fails, every leg is.
+  the download fails, every leg is. That is what the comment says: the last job itself stays green
+  whatever its comment says, and a job fails where a leg's own verify step does.
 - **One result.** After the comment is posted, the last job writes
   [`tapdance proof summary`](../cli-reference.md#proof-summary)
   for the same runs and uploads it as the artifact `tapdance-summary`: `summary.html`,

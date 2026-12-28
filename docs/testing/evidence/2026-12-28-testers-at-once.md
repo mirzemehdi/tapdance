@@ -1,16 +1,20 @@
 # Evidence: three testers at once as a job matrix on GitHub — 2026-12-28
 
-Real, on GitHub: two workflow runs in the public test repository of the earlier records, started by
-hand. In the first, three legs of a job matrix ran at the same time, each on a GitHub-hosted runner
+Real, on GitHub: four workflow runs in the public test repository of the earlier records, started by
+hand: two with the actions before the fixes of their review, and two with the actions after them.
+In the first, three legs of a job matrix ran at the same time, each on a GitHub-hosted runner
 with an Android emulator of its own, a last job read all three, and all four jobs ended green. In
 the second, one leg was made to fail before its verify step: the other two finished, and the one
-comment said NO RESULT with a row for the leg that left nothing.
+comment said NO RESULT with a row for the leg that left nothing. After the fixes: three legs green
+again, with the one result written after the comment was posted; and a run whose last job left one
+leg out of `legs`, where the comment said NO RESULT with a row for the runs of legs not named.
 
 **What this is not.** No agent ran: each leg replayed a scenario file, which is not a session. The
 workflow was not started by a `pull_request` event. The leg that failed did so in a step before
 the emulator and before verify: a leg whose scenario fails was not seen. The summaries of these
 runs have no findings counts: the client the actions installed was the released one, which does
-not count them. The actions were the ones before the fixes of their review. Between the two runs,
+not count them. Of the review fixes, only two were seen on GitHub: the one result written after
+the comment is posted, and a leg left out of `legs`. Between the first two runs,
 one more run of the same workflow was started with a wrong value for its commit input and was
 cancelled within seconds, before any job did work. The comment these runs changed belongs to a
 pull request whose own proof run had written it.
@@ -20,7 +24,7 @@ pull request whose own proof run had written it.
 | Item | Value |
 | --- | --- |
 | Repository under test | The public test repository of the earlier records ([pull-request-command](2026-12-26-pull-request-command.md)). |
-| Workflow | Started by hand (`workflow_dispatch`), with the pull request's number and commit as inputs. Its three Tapdance steps (`actions/android-emulator`, `actions/verify`, `actions/comment`) named the actions of the branch `feat/testers-at-once` before its review fixes. |
+| Workflow | Started by hand (`workflow_dispatch`), with the pull request's number and commit as inputs. Its three Tapdance steps (`actions/android-emulator`, `actions/verify`, `actions/comment`) named the actions of the branch `feat/testers-at-once`: before its review fixes in the first two runs, after them in the last two. The pull request and its commit were the same in all four. |
 | Runners | GitHub-hosted `ubuntu-latest`, one per leg and one for the last job. |
 | Devices | One Android emulator per leg, made by `actions/android-emulator` on the leg's own runner: Pixel 8 profile, API 34. |
 | Tapdance client | `tapdance-cli` 0.15.0 from npm, installed by the actions. |
@@ -85,8 +89,40 @@ before the emulator and before verify.
 
 ### The actions after their review fixes
 
-Not recorded yet. This section is for a run with the actions of the branch after the fixes of
-their review.
+Two runs of the same workflow, with the three actions as they are after the fixes of their review.
+
+All three legs named: [run 52277159615](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52277159615).
+
+1. ✅ The three legs started within 13 seconds of each other (10:36:09, 10:36:09 and 10:36:22 UTC)
+   and ended between 10:40:36 and 10:41:19, all green.
+2. ✅ The `result` job ran from 10:41:26 to 10:41:41, green. Its log: `Wrote .../comment.md: PASS,
+   3 scenarios`; then, after the step that posts the comment, a step named `Write the one result`
+   with `Wrote .../summary/summary.html: PASS, 3 runs`; then the upload of the summary's artifact.
+   No warning.
+
+One leg left out of `legs`: [run 52278102676](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52278102676).
+All three legs ran and uploaded, and the `legs` input of the last job did not name `on-the-move`.
+
+1. ✅ Every job was green, the `result` job too: a comment that says NO RESULT does not fail that
+   job. A job fails where a leg's own verify step does.
+2. ✅ The `result` job's log has the warning: `1 run folders were downloaded that belong to no leg
+   the legs input names: they are not in the comment, which has one run with no result in their
+   place`.
+3. ✅ The comment, changed in place:
+
+   ```text
+   ## Tapdance proof: NO RESULT
+   3 scenarios: 1 no result · 0 failed · 0 unsure · 2 passed
+   | `runs of legs not named` | NO RESULT | | | no report |
+   | `Persona new-and-in-a-hurry` | PASS | `Pixel 8 (Android API 34)` | 147.4 s | finished |
+   | `Persona reads-and-goes-back` | PASS | `Pixel 8 (Android API 34)` | 175.6 s | finished |
+   ```
+
+4. ✅ The step `Write the one result` wrote `summary.html: NO RESULT, 3 runs, 1 with no report`.
+5. ⚠️ The log line of the step that writes the comment says `Wrote .../comment.md: UNSURE, 3
+   scenarios, 1 with no result`, where the comment's own heading says NO RESULT. That line is
+   `tapdance proof comment`'s, for every comment with a run that left no report; the actions do
+   not change it.
 
 ## Not seen
 
@@ -94,8 +130,8 @@ their review.
 - A live agent session in a leg.
 - A leg whose verify step itself fails (a FAIL row), and a failed leg run again.
 - Findings counted in the summary: the counts are in no release yet.
-- The actions after the review fixes of their branch: a leg whose name is not in `legs`, a leg
-  named twice, a name that is refused.
+- Of the review fixes: a leg named twice, a leg's name over 64 characters, a file over the size
+  cap and a link in a leg's folder. These are unit-tested only.
 - A private repository, a Tapdance Cloud device, more than three legs.
 
 ## Result
@@ -103,4 +139,6 @@ their review.
 Three legs of a job matrix ran at the same time on three runners, each with an emulator of its
 own, each uploaded an artifact of its own, and the last job wrote one comment for all three and
 uploaded one result. With one leg failed before its verify step, the other two finished, and the
-comment was NO RESULT with a row named by the leg that left nothing, not PASS.
+comment was NO RESULT with a row named by the leg that left nothing, not PASS. After the review
+fixes, the one result was written after the comment was posted, and a leg that ran and was left
+out of `legs` gave a warning and a comment that was NO RESULT, not PASS, with every job green.

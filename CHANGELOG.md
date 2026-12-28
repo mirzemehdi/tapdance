@@ -55,8 +55,9 @@ file means the code exists, not that it has been tested on every platform.
   persona sessions, each on its runner's own emulator
   ([guide](docs/guides/pull-request-proof.md#several-testers-at-once)). It runs no agent: a live
   session is a step of your own. Unit-tested (the files as text, the scripts with fake
-  commands), and run twice on GitHub before the fixes of its review: three legs at once on three
-  runners, all passed, and then one leg made to fail, which was a NO RESULT row of the one comment
+  commands), and run four times on GitHub: three legs at once on three runners, all passed; one
+  leg made to fail, which was a NO RESULT row of the one comment; and, after the fixes of its
+  review, three legs green again and a leg left out of `legs`, which gave a warning and NO RESULT
   ([evidence](docs/testing/evidence/2026-12-28-testers-at-once.md)).
 
 - `tapdance device setting animations` (MCP `set_device_setting`) on the iOS simulator: `off` turns
