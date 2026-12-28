@@ -183,7 +183,8 @@ The rules, each the smallest one that is true:
 - **One session.** One device, one lease, one scenario file (`persona-<name>.scenario.yaml`), one
   replay, one run folder (`runs/persona-<name>`), one `findings.json` and one release, at the end
   and not once per type. A brief printed with `--platform` has the platform in both names:
-  `persona-<name>-android.scenario.yaml` and `runs/persona-<name>-android`. When a type ends, the agent puts back the device settings its mission
+  `persona-<name>-android.scenario.yaml` and `runs/persona-<name>-android`. When a type ends, the
+  agent puts back the device settings its mission
   changed and its device variant, writes down how it ended (finished, out of budget or stuck), and
   starts the next one. A type that is stuck does not end the session.
 - **A finding names its type.** The brief's call has the type's name at the start of the finding's
@@ -419,7 +420,7 @@ writes `summary.html`, `summary.json` and `summary-message.txt`
 ([`tapdance proof summary`](cli-reference.md#proof-summary)):
 
 ```bash
-tapdance proof summary runs/persona-new-and-in-a-hurry runs/persona-reads-and-goes-back runs/persona-tries-to-get-in --out runs/summary
+tapdance proof summary runs/persona-new-and-in-a-hurry-android runs/persona-reads-and-goes-back-android runs/persona-tries-to-get-in-android --out runs/summary
 ```
 
 It gives one verdict for all the runs, a row for each run, and what each run found, counted. A

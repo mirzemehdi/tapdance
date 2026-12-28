@@ -43,6 +43,7 @@ jobs:
       # own key, which Tapdance never sees or stores. Tapdance runs no agent and calls no model.
 
       # The scenario file a session of this tester saved, replayed on this leg's device.
+      # The name is from a brief with no platform: with `--platform` it ends in -android or -ios.
       - uses: mirzemehdi/tapdance/actions/verify@v0.16.0
         with:
           leg: ${{ matrix.tester }}

@@ -654,6 +654,8 @@ describe("tapdance CLI (built)", () => {
     expect(readFileSync(gone, "utf8")).toContain("| `empty` | NO RESULT |");
     // Without --json: the line names the verdict as the comment's heading does.
     expect(tapdance(["proof", "comment", a, join(dir, "empty"), "--allow-missing", "--out", gone]).stdout.trim()).toBe(`Wrote ${gone}: NO RESULT, 2 scenarios, 1 with no result`);
+    // A run that failed leads, as in the heading.
+    expect(tapdance(["proof", "comment", b, join(dir, "empty"), "--allow-missing", "--out", gone]).stdout.trim()).toBe(`Wrote ${gone}: FAIL, 2 scenarios, 1 with no result`);
     expect([missing().code, missing("--fail-on", "fail").code, missing("--fail-on", "unsure").code]).toEqual([0, 12, 12]);
     expect(tapdance(["proof", "comment", join(dir, "bad"), "--allow-missing"]).code).toBe(2);
     writeFileSync(join(dir, "bad", "report.json"), `{"scenario":"${"x".repeat(2_000_001)}"}`);
