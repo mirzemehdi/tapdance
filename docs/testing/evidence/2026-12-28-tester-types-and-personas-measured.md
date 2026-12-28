@@ -350,7 +350,8 @@ checked again:
   for the button with no label hit Sign in.
 - On the iOS simulator `tapdance ui key dismiss_keyboard` answered `NOT_SUPPORTED` (two sessions),
   and `tapdance ui key back` on the one screen answered `DEVICE_ERROR` with "The back swipe
-  changed nothing" (three sessions).
+  changed nothing" (two sessions quote the error; a third said the brief does not say what
+  applies on iOS, where a first screen has no Back).
 - The first `tapdance app clear` on a newly leased iOS simulator failed and worked on the second
   try (three sessions; two of them quote a timeout).
 - `tapdance ui type` refuses a value of only spaces (two sessions).
