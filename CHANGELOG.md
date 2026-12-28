@@ -89,8 +89,10 @@ file means the code exists, not that it has been tested on every platform.
   account). It starts and restarts nothing: a guard reads its policy when it starts, so a running
   guard keeps its limit until it is restarted. No guard route changes the limit. With the limit above 1 each token still reaches only
   the leases it allocated, on every guard route and device command that names a lease. Unit-tested
-  with a guard that runs inside the test and a fake Simlock; not run through a real guard and not
-  run on a device. What the guard does not separate between sessions on one host is in
+  with a guard that runs inside the test and a fake Simlock, and run once through a real guard on a
+  Mac with the limit at 2: two tokens each held an Android emulator at the same time, and one got
+  `404` or `403` for the other's lease
+  ([evidence](docs/testing/evidence/2026-12-28-guard-two-sessions.md)). What the guard does not separate between sessions on one host is in
   [device-only mode](docs/security/device-only-mode.md#several-sessions-at-once).
 
 ### Changed
@@ -104,7 +106,11 @@ file means the code exists, not that it has been tested on every platform.
   for. The guard marks that refusal with `error.data.details.reason: "SESSION_LIMIT"`; a client
   from before this change ignores the mark, and against a guard from before this change a lease
   asks once, as before. Tapdance Cloud is unchanged: a second lease on its machine is refused at
-  once. Unit-tested only.
+  once. Unit-tested, and seen once through a real guard at limit 2: a third `tapdance device lease`
+  asked again every 5 s, ended with `DEVICE_ERROR` (exit code 7) and the guard's message when its
+  wait was over, and was granted once another lease was released
+  ([evidence](docs/testing/evidence/2026-12-28-guard-two-sessions.md)). The MCP tool and the self-test of
+  `tapdance host up` were not run there.
 
 - A tester type's brief and a persona's brief say five things a session that followed one had to
   work out for itself (Y-30;
@@ -187,8 +193,13 @@ file means the code exists, not that it has been tested on every platform.
   it which lease the request is about. The guard now refuses such a request when the header names a lease that is
   not the caller's (`403`), as it already did for uploads.
 - The four fixes above are unit-tested with a guard that runs inside the test and a fake Simlock
-  (`packages/cli/src/guard/guard.test.ts` 23, 27, 28, 30, 31); not run through a real guard on a
-  device.
+  (`packages/cli/src/guard/guard.test.ts` 23, 27, 28, 30, 31). Two of them were seen once through
+  a real guard with two Android emulators
+  ([evidence](docs/testing/evidence/2026-12-28-guard-two-sessions.md)): the answer to `devices` held the
+  caller's own device and not the other session's, and an artifact or diagnostics request with the
+  other session's lease id in the header was refused. A release that Simlock refuses, a release
+  sent while the allocate still runs and an answer to `devices` that is not JSON are unit-tested
+  only.
 - A worker guard passes two more exact argument lists: the read and the boolean write of the iOS
   simulator's `ReduceMotionEnabled` default (`simctl spawn … defaults read|write
   com.apple.Accessibility ReduceMotionEnabled`, the write with `-bool true` or `-bool false`), and no

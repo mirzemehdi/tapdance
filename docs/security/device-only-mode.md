@@ -234,7 +234,8 @@ either ([scoped tokens](#scoped-tokens)).
 ask again every 5 s while the guard answers that its session limit is reached, for as long as the
 lease may wait in the queue: `--wait`, by default `session.leaseWaitSeconds` (330), at most 330 s. A
 progress line says "Waiting for a free session on the host". When the wait ends, or with `--wait 0`,
-the lease fails with the guard's refusal, as before. The guard keeps no queue and no list of who
+the lease fails with the guard's refusal, as before: the client reports `DEVICE_ERROR` (exit code 7),
+"lease failed: This worker allows N session(s) at a time". The guard keeps no queue and no list of who
 waits: the order among waiting clients is not kept, and the session goes to whichever client asks
 first after it is free. Only the session limit is waited for, not a host that is powering off, a build
 that is running or any other refusal. A client older than this, or a guard older than this, behaves as
@@ -242,8 +243,15 @@ before: one ask, and the refusal. Tapdance Cloud's machines are not changed by t
 there is refused at once.
 
 Unit-tested with a guard that runs inside the test and a fake Simlock
-([how it was tested](#how-it-was-tested)). Not run through a real guard, and not on a device: no two
-sessions have held leases on one real host at the same time in a test of this.
+([how it was tested](#how-it-was-tested)), and run once through a real guard, on a Mac, on loopback,
+with the limit at 2 ([evidence](../testing/evidence/2026-12-28-guard-two-sessions.md)). In that run two
+tokens each held an Android emulator at the same time; one token got `404` for the other's lease and
+`403` for a device command on it; its answer to `devices` held its own device only; an artifact or
+diagnostics request with the other's lease id in the header was refused; a third lease waited, asking
+again every 5 s, and ended with `DEVICE_ERROR` (exit code 7) and the guard's message; and it was
+granted once one of the two was released. Unit tests only: a release that Simlock refuses, a release
+sent while the allocate still runs, an answer to `devices` that is not JSON, a limit above 2, iOS,
+a guard reached over a network, and tokens held by two people.
 
 ## What the guard enforces, on the host
 
@@ -380,7 +388,9 @@ sessions have held leases on one real host at the same time in a test of this.
   gets the refusal it got before. The client's wait is also tested with a
   fake device client (`packages/provider-simlock/src/provider.test.ts`), the `--max-sessions` option
   against the built CLI (`packages/cli/src/cli.test.ts`), and Tapdance Cloud's unchanged refusal in
-  `packages/sdk/src/cloud/cloud.test.ts`. None of it ran through a real guard or on a device.
+  `packages/sdk/src/cloud/cloud.test.ts`. One run through a real guard with two Android emulators
+  saw part of it ([evidence](../testing/evidence/2026-12-28-guard-two-sessions.md)); the rest is unit tests
+  only.
 - The full MCP agent loop ran through the guard against a real simulator (custom app upload and install,
   interaction, recording, screenshot, logs, release) with nothing denied but a diagnostics fetch
   ([evidence](../testing/evidence/2026-11-01-worker-guard.md)).
