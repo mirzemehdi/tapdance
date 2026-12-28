@@ -194,9 +194,9 @@ events, builds, installs from CI, crash reports, console, timed taps, share link
 device command or a renewal. Uploads, artifacts and diagnostics are bound to the token that made
 them, and `/v1/status` shows a token its own leases only. The answer to the `devices` command holds
 the device of the caller's own lease and no other. A request for an artifact or for diagnostics
-whose `x-agent-device-lease-id` header names a lease that is not the caller's is refused. A lease
-that is released frees one session, and only when Simlock says it released it. All of this is tested
-with a guard that runs inside the test.
+whose `x-agent-device-lease-id` header names a lease that is not the caller's is refused. A
+release frees one session, unless Simlock refused it or the lease call for that lease is still
+running. All of this is tested with a guard that runs inside the test.
 
 **What the guard does not separate.** The guard's checks are on its own routes. The devices of all
 sessions run on one host, under one hosting account, and there the sessions are not kept apart. Read
@@ -369,12 +369,13 @@ sessions have held leases on one real host at the same time in a test of this.
   devices, concurrent allocates, filtered status. They run against a recording fake Simlock, so they
   also prove denied requests never reach Simlock.
 - Several sessions at once, in the same file, with the limit at 2 and two tokens that each hold a
-  lease (tests 23 to 29, and 6b): neither token reaches the other's lease on any route or device
+  lease (tests 23 to 31, and 6b): neither token reaches the other's lease on any route or device
   command that names a lease, by a lease id in a header of an artifact or diagnostics request, or in
   the answer to `devices` on its own lease, and none of the refused requests reaches the fake
   Simlock; a third lease is refused with the mark; a lease id taken meanwhile is refused without it;
-  releasing one lease frees one session, a release Simlock refuses frees none, and a lease that
-  ended on Simlock is dropped at the next lease; one token can hold every session; no route changes
+  releasing one lease frees one session, a release Simlock refuses frees none, nor does one sent
+  while that lease's allocate still runs, and a lease that ended on Simlock is dropped at the next
+  lease that finds the guard full; an answer to `devices` that is not JSON is an empty list; one token can hold every session; no route changes
   the limit or the policy file; a client at a full guard asks again until its wait ends and then
   gets the refusal it got before. The client's wait is also tested with a
   fake device client (`packages/provider-simlock/src/provider.test.ts`), the `--max-sessions` option

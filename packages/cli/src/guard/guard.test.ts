@@ -47,6 +47,12 @@ interface FakeOptions {
   udids?: Record<string, string>;
   /** Replaces the whole answer to a `devices` command. */
   devicesAnswer?: unknown;
+  /** Answers a `devices` command with this body and content type, as it is. */
+  devicesRaw?: { contentType: string; body: string };
+  /** Delay before lease.allocate is granted, in ms: the allocate is still running meanwhile. */
+  allocateDelayMs?: number;
+  /** Delay before a lease.release or a DELETE of a lease is answered, in ms, after it took effect. */
+  releaseAnswerDelayMs?: number;
   /** Platform in GET /v1/leases/<id> (default "ios"). */
   leasePlatform?: string;
   /** What `simctl get_app_container … data` prints (an app's data container on the "Mac"). */
@@ -89,9 +95,15 @@ async function fakeSimlock(options: FakeOptions = {}): Promise<Upstream> {
         res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: 1, error: options.releaseError }));
         return;
       }
+      if (call.method.endsWith("lease.allocate") && options.allocateDelayMs) await new Promise((r) => setTimeout(r, options.allocateDelayMs));
       if (call.method.endsWith("lease.allocate")) live.add(call.params.leaseId);
       if (call.method.endsWith("lease.release")) live.delete(call.params.leaseId);
+      if (call.method.endsWith("lease.release") && options.releaseAnswerDelayMs) await new Promise((r) => setTimeout(r, options.releaseAnswerDelayMs));
       const command = (call.params as { command?: string }).command;
+      if (command === "devices" && options.devicesRaw !== undefined) {
+        res.writeHead(200, { "content-type": options.devicesRaw.contentType }).end(options.devicesRaw.body);
+        return;
+      }
       if (command === "devices" && options.devicesAnswer !== undefined) {
         res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(options.devicesAnswer));
         return;
@@ -111,6 +123,7 @@ async function fakeSimlock(options: FakeOptions = {}): Promise<Upstream> {
       );
       return;
     }
+    if (lease && req.method === "DELETE" && options.releaseAnswerDelayMs) await new Promise((r) => setTimeout(r, options.releaseAnswerDelayMs));
     if (req.url === "/v1/status" && options.status !== undefined) {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(options.status));
       return;
@@ -1755,6 +1768,83 @@ describe("worker guard: several sessions at once (limits.maxSessions above 1; ma
     expect((await t.allocate(t.mallory.secret, A)).status).toBe(200);
     expect((await t.allocate(t.mallory.secret, B)).status).toBe(200);
     expect((await t.allocate(t.alice.secret, C)).status).toBe(429);
+  });
+
+  it("30. a release or a DELETE sent while that lease's allocate still runs is answered as the daemon answered it and frees nothing: the lease the allocate then gets has its owner and is counted", async () => {
+    const fake: FakeOptions = { allocateDelayMs: 300 };
+    const t = await setup({}, fake);
+    const soon = () => new Promise((r) => setTimeout(r, 50));
+    // The release reaches the daemon before the lease exists there; the allocate is granted after it.
+    const first = t.allocate(t.alice.secret, A);
+    await soon();
+    const early = await t.rpc(t.alice.secret, "agent_device.lease.release", { leaseId: A });
+    expect(early.status).toBe(200);
+    expect(await early.json()).toMatchObject({ result: { ok: true, echo: { method: "agent_device.lease.release", params: { leaseId: A } } } });
+    expect((await first).status).toBe(200);
+    expect([...t.upstream.live]).toEqual([A]);
+    // The lease is its owner's and takes the one session, for its owner and for anyone else.
+    expect((await t.rpc(t.alice.secret, "agent_device.command", { command: "press", leaseId: A })).status).toBe(200);
+    expect((await t.rpc(t.mallory.secret, "agent_device.command", { command: "press", leaseId: A })).status).toBe(403);
+    expect((await t.allocate(t.alice.secret, B)).status).toBe(429);
+    expect((await t.allocate(t.mallory.secret, B)).status).toBe(429);
+    expect([...t.upstream.live]).toEqual([A]);
+    // Once the allocate has answered, a release frees the session as before.
+    expect((await t.rpc(t.alice.secret, "agent_device.lease.release", { leaseId: A })).status).toBe(200);
+    // The same through the route that ends a lease.
+    const second = t.allocate(t.alice.secret, C);
+    await soon();
+    expect((await t.call(t.alice.secret, "DELETE", `/v1/leases/${C}`)).status).toBe(200);
+    expect((await second).status).toBe(200);
+    expect((await t.rpc(t.alice.secret, "agent_device.command", { command: "press", leaseId: C })).status).toBe(200);
+    expect((await t.allocate(t.mallory.secret, D)).status).toBe(429);
+    expect([...t.upstream.live]).toEqual([C]);
+    // The same when the daemon answers the release only after it granted the lease: what counts is
+    // that the release was sent while the allocate ran.
+    expect((await t.rpc(t.alice.secret, "agent_device.lease.release", { leaseId: C })).status).toBe(200);
+    fake.releaseAnswerDelayMs = 400;
+    for (const [id, release] of [
+      [D, () => t.rpc(t.alice.secret, "agent_device.lease.release", { leaseId: D })],
+      [B, () => t.call(t.alice.secret, "DELETE", `/v1/leases/${B}`)],
+    ] as const) {
+      const allocate = t.allocate(t.alice.secret, id);
+      await soon();
+      const late = release();
+      expect((await allocate).status).toBe(200);
+      expect((await late).status).toBe(200);
+      expect((await t.rpc(t.alice.secret, "agent_device.command", { command: "press", leaseId: id })).status).toBe(200);
+      expect((await t.allocate(t.mallory.secret, C)).status).toBe(429);
+      expect([...t.upstream.live]).toEqual([id]);
+      delete fake.releaseAnswerDelayMs;
+      expect((await t.rpc(t.alice.secret, "agent_device.lease.release", { leaseId: id })).status).toBe(200);
+      fake.releaseAnswerDelayMs = 400;
+    }
+  });
+
+  it("31. an answer to `devices` that is not JSON, or that says it is and cannot be read, is an empty list or the caller's own device, never what the daemon sent", async () => {
+    const mine = "AAAAAAAA-803F-4A80-AAA5-457DAF09EC13";
+    const theirs = "BBBBBBBB-803F-4A80-AAA5-457DAF09EC13";
+    const fake: FakeOptions = { udids: { [A]: mine, [B]: theirs } };
+    const t = await setup(two, fake);
+    expect((await t.allocate(t.alice.secret, A)).status).toBe(200);
+    expect((await t.allocate(t.mallory.secret, B)).status).toBe(200);
+    const devices = async () => {
+      const answer = await t.rpc(t.alice.secret, "agent_device.command", { command: "devices", leaseId: A });
+      expect(answer.headers.get("content-type")).toBe("application/json");
+      const text = await answer.text();
+      expect(text).not.toContain(theirs);
+      return JSON.parse(text) as unknown;
+    };
+    const empty = { jsonrpc: "2.0", id: 1, result: { ok: true, data: { devices: [] } } };
+    const both = JSON.stringify({ jsonrpc: "2.0", id: 1, result: { ok: true, data: { devices: [{ id: mine }, { id: theirs }] } } });
+    // Text that names the other session's device.
+    fake.devicesRaw = { contentType: "text/plain", body: `${mine}\n${theirs}\n` };
+    expect(await devices()).toEqual(empty);
+    // A device list sent as text is read as one and filtered like any other.
+    fake.devicesRaw = { contentType: "text/plain", body: both };
+    expect(await devices()).toEqual({ jsonrpc: "2.0", id: 1, result: { ok: true, data: { devices: [{ id: mine }] } } });
+    // Called JSON, but two lines of it (a progress line, then the result).
+    fake.devicesRaw = { contentType: "application/x-ndjson", body: `{"progress":1}\n${both}\n` };
+    expect(await devices()).toEqual(empty);
   });
 
   it("24. at limit 2 a third lease is refused with the session-limit mark, whoever asks; releasing one frees exactly one slot", async () => {

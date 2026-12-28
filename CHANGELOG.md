@@ -165,21 +165,30 @@ file means the code exists, not that it has been tested on every platform.
   the host, whichever token asked, because Simlock lists the devices of all leases of its one local
   principal and the guard passed the answer on. With `limits.maxSessions` above 1 a token saw the
   other sessions' devices. The guard now passes on only the device of the caller's own lease, and an
-  answer it cannot read as a device list becomes an empty list. With one session the answer is
-  what it was.
+  answer it cannot read as a device list, JSON or not, becomes an empty list. With one session the
+  answer is what it was.
 - Worker guard: a `lease.release` that Simlock answered with an error still freed the guard's
   session, while the lease went on running on Simlock. This applied at every limit before this
   change, at 1 too: a client could hold more live leases than `limits.maxSessions` allows, by
   releasing each one in a way Simlock refuses and leasing again. The guard now frees the session
-  only when Simlock says the lease was released, as it takes one only when Simlock granted the
-  lease. A lease that ended on Simlock without that (its TTL ran out, or the session was closed) is
-  dropped when the next lease finds the guard full, as before.
+  only for a release Simlock did not refuse (an answer with no error), as it takes one only when
+  Simlock granted the lease. A lease that ended on Simlock without that (its TTL ran out, or the
+  session was closed) is dropped when the next lease finds the guard full, as before.
+- Worker guard: a `lease.release`, or a `DELETE` of the lease, sent while the `lease.allocate` of the
+  same lease id was still running freed the session the guard had reserved for it. When the lease
+  was then granted, the guard had no owner for it and did not count it: a client could hold more
+  live leases than `limits.maxSessions` allows by releasing each lease id while its lease call was
+  still running. This applied at every limit before this change, at 1 too. Such a release is still
+  passed on and answered as Simlock answers it (a client that stopped waiting for a lease withdraws
+  it this way), but it frees nothing on the guard: the session stays reserved until the allocate has
+  answered, and a lease it gets is counted and belongs to the token that asked for it.
 - Worker guard: a request for an artifact or for a failed request's diagnostics passed the client's
-  `x-agent-device-lease-id` header on to Simlock unchecked, and Simlock reads from it whose lease
-  the request is about. The guard now refuses such a request when the header names a lease that is
+  `x-agent-device-lease-id` header on unchecked, and the device daemon behind the guard reads from
+  it which lease the request is about. The guard now refuses such a request when the header names a lease that is
   not the caller's (`403`), as it already did for uploads.
-- The three fixes above are unit-tested with a guard that runs inside the test and a fake Simlock
-  (`packages/cli/src/guard/guard.test.ts` 23, 27, 28); not run through a real guard on a device.
+- The four fixes above are unit-tested with a guard that runs inside the test and a fake Simlock
+  (`packages/cli/src/guard/guard.test.ts` 23, 27, 28, 30, 31); not run through a real guard on a
+  device.
 - A worker guard passes two more exact argument lists: the read and the boolean write of the iOS
   simulator's `ReduceMotionEnabled` default (`simctl spawn … defaults read|write
   com.apple.Accessibility ReduceMotionEnabled`, the write with `-bool true` or `-bool false`), and no

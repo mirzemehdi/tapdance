@@ -272,7 +272,8 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
     return Buffer.concat(chunks);
   };
 
-  const forward = async (req: IncomingMessage, res: ServerResponse, body?: Buffer | Readable, rewrite?: (data: unknown) => unknown, observe?: (text: string) => void) => {
+  /** `always`: the answer goes through `rewrite` even when it is not JSON or cannot be read as JSON (it then gets `undefined`), so it is never passed on as it came. */
+  const forward = async (req: IncomingMessage, res: ServerResponse, body?: Buffer | Readable, rewrite?: (data: unknown) => unknown, observe?: (text: string) => void, always = false) => {
     const headers: Record<string, string> = { ...upstreamHeaders };
     for (const [h, v] of Object.entries(req.headers)) {
       if (typeof v !== "string") continue;
@@ -296,8 +297,8 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
     answer.headers.forEach((value, key) => {
       if (!["content-length", "content-encoding", "transfer-encoding", "connection"].includes(key)) passHeaders[key] = value;
     });
-    if (rewrite && (answer.headers.get("content-type") ?? "").includes("json")) {
-      const data = rewrite(await answer.json());
+    if (rewrite && (always || (answer.headers.get("content-type") ?? "").includes("json"))) {
+      const data = rewrite(always ? await answer.json().catch(() => undefined) : await answer.json());
       const text = JSON.stringify(data);
       observe?.(text);
       res.writeHead(answer.status, { ...passHeaders, "content-type": "application/json" }).end(text);
@@ -1025,8 +1026,10 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
             return;
           }
           await decide("allow", { leaseId: r.leaseId, command: r.action });
+          // Not when sent while this lease's allocate still runs: the session stays reserved for what it answers.
+          const reserved = allocating.has(r.leaseId);
           const answer = await forward(req, res);
-          if (r.action === "delete" && answer.ok) {
+          if (r.action === "delete" && answer.ok && !reserved) {
             owners.delete(r.leaseId);
             physicalLeases.delete(r.leaseId);
             await shareLinks.endLease(r.leaseId, "lease released");
@@ -1147,14 +1150,18 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
             const own = new Set([lease?.udid, lease?.address, lease?.deviceId].filter((v): v is string => typeof v === "string" && v !== ""));
             rewrite = (data) => ownDevices(data, own, (parsed as { id?: unknown }).id);
           }
-          // A release frees the session only when Simlock says it released the lease, as an allocate
-          // takes one only when Simlock granted it: a refused release leaves the lease running there.
+          // A release frees the session only when the daemon did not refuse it, as an allocate takes
+          // one only when it was granted: a refused release leaves the lease running there.
           let released = false;
           if (call.method === "lease.release") rewrite = (data) => ((released = rpcSucceeded(data)), data);
-          const answer = await forward(req, res, Buffer.from(JSON.stringify(parsed)), rewrite, (text) => learnIds(text, "artifactId", artifacts, owner_));
+          const reserved = allocating.has(call.leaseId!);
+          const answer = await forward(req, res, Buffer.from(JSON.stringify(parsed)), rewrite, (text) => learnIds(text, "artifactId", artifacts, owner_), call.command === "devices");
           // `close` ends the session; ownership lasts until the lease is released or expires
           // (`activeLeases` drops a lease that ended without a release that succeeded).
-          if (call.method === "lease.release" && answer.ok && released) {
+          // A release sent while this lease's allocate still runs is passed on like any other (a client
+          // withdraws a lease it stopped waiting for this way) and frees nothing here: the session stays
+          // reserved until the allocate has answered, and the lease it gets is counted and owned.
+          if (call.method === "lease.release" && answer.ok && released && !reserved) {
             owners.delete(call.leaseId!);
             physicalLeases.delete(call.leaseId!);
             await shareLinks.endLease(call.leaseId!, "lease released");
@@ -1232,8 +1239,8 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
             await decide("deny", { reason: "artifact belongs to another client or is unknown" });
             return send(res, 404, "NOT_FOUND", "No such artifact for this token");
           }
-          // Simlock reads the lease, and with it whose artifacts these are, from this header, which is
-          // passed on: it may only name one of this token's leases, as for an upload.
+          // The header is passed on, and what answers reads from it which lease the request is about:
+          // it may only name one of this token's leases, as for an upload.
           const artifactLease = req.headers["x-agent-device-lease-id"];
           if (artifactLease !== undefined && (typeof artifactLease !== "string" || owners.get(artifactLease) !== token.id)) {
             await decide("deny", { reason: "artifact request names a lease that is not this token's" });
