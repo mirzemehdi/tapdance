@@ -3,7 +3,7 @@
 > **Status:** unit-tested, and one brief (`reads-and-goes-back`) was followed once, from a shell,
 > on an Android emulator, before the fixes that followed the review of its branch
 > ([evidence](testing/evidence/2026-12-27-personas.md)), and before the lines that session led to
-> ([the brief](#the-brief)), which are unit-tested only and not released. The MCP tools, iOS and
+> ([the brief](#the-brief)), which are not released and which no session has followed. The MCP tools, iOS and
 > the other five built-in personas have not run on a device. In release 0.15.0 and later.
 > [STATUS.md](../STATUS.md), row Y-30.
 
@@ -179,8 +179,10 @@ each once: what `launch_app` with no relaunch does, how to name a field that has
 type where the brief gives no input, and which way a swipe goes. The line that has
 `reads-everything` take a screenshot before its device variant is set is the first line of that
 type's mission, in a persona as in the type's own brief. In a persona of your own where the type
-before `reads-everything` left the same variant set, that line cannot be followed. These lines are
-unit-tested only: no session has followed them.
+before `reads-everything` left the same variant set, that line cannot be followed. What each type
+writes down for the report has each input the agent made up. These lines are unit-tested, and no
+session has followed them; what three of them say was checked by hand on an Android emulator
+([tester types](tester-types.md#the-brief)).
 
 `--app <appId>` and `--platform <platform>` (MCP: `app_id`, `platform`) write the app and the
 platform into the calls, as for a tester type.
@@ -250,7 +252,7 @@ The tools you drive it with, each with the same for a shell:
   swipe {"direction":"down"}  (shell: tapdance ui swipe --direction down): up, down, left or right, the way the finger moves. A swipe up brings what is below onto the screen. A reply names the swipe first and may name a scroll after it, which is the same move seen from the content: a swipe up is a scroll down, a swipe left a scroll right. wait_for (tapdance ui wait)
   press_key {"key":"home"}  (shell: tapdance ui key home): back, home, enter, dismiss_keyboard or app_switcher
   handle_alert (tapdance ui alert): get, accept or dismiss a system dialog
-  launch_app {"app_id":"dev.tapdance.demo"}  (shell: tapdance app launch dev.tapdance.demo): with no relaunch it brings the app to the front and does not end it. It is the way back in after Back or Home left the app: a running app shows what it kept, and an app that is not running is started. With relaunch (--relaunch) it is ended first and started new.
+  launch_app {"app_id":"dev.tapdance.demo"}  (shell: tapdance app launch dev.tapdance.demo): with no relaunch it brings the app to the front and does not end it. It is a way back in after Back or Home left the app: a running app shows what it kept, and an app that is not running is started. With relaunch (--relaunch) it is ended first and started new.
   stop_app (tapdance app stop), kill_app (tapdance app kill: the app ended the way a user swipes it away), clear_app_data (tapdance app clear)
   set_device_setting (tapdance device setting): a device setting. The same call with no value reads it, for the settings that have a read: text-size, high-contrast, orientation, animations. The others have no read, airplane and appearance among them: give them a value.
   take_screenshot (tapdance screenshot), audit_screen (tapdance ui audit), get_crash_logs (tapdance logs --crash)
@@ -280,7 +282,7 @@ A finding is written into findings.json of a scenario run and points at a checkp
 A type ends when its mission is done, when its budget is used up, or when you are stuck (the same screen after three different tries). Then, however it ended:
 a. Put back every device setting the mission had you change, to the value it had before the mission changed it: what you read, or, for a setting with no read, what a device has when it is leased (airplane: off). Do this at the end of every type, also when it ended out of budget or stuck.
 b. Put back the type's device variant, when it set one and the next type does not run on the same (part 3).
-c. Write down for the report: the type, how it ended in one of three words (finished, out of budget, or stuck), the steps and minutes it used, and each line of its mission you did not try. Then start the next type.
+c. Write down for the report: the type, how it ended in one of three words (finished, out of budget, or stuck), the steps and minutes it used, each line of its mission you did not try, and each input you made up. Then start the next type.
 After the last type, in this order:
 d. Save the session as a scenario file in the project, persona-new-and-in-a-hurry.scenario.yaml. Over MCP: get_test_artifacts {} names session.scenario.yaml, your successful actions as a scenario with a checkpoint for each screenshot; copy it, read the comments at its top and change what they name. From a shell nothing is written down for you: write the steps you took as a scenario file, with a checkpoint step at each screen you took a note at. Name targets by text or id: a ref does not outlive its screen. For example:
       name: persona new-and-in-a-hurry

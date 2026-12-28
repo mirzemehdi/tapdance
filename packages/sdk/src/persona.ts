@@ -253,7 +253,7 @@ export function personaBrief(persona: Persona & Partial<Listed>, types: Readonly
   const end = [
     `${say.putBack} Do this at the end of every type, also when it ended out of budget or stuck.`,
     "Put back the type's device variant, when it set one and the next type does not run on the same (part 3).",
-    "Write down for the report: the type, how it ended in one of three words (finished, out of budget, or stuck), the steps and minutes it used, and each line of its mission you did not try. Then start the next type.",
+    "Write down for the report: the type, how it ended in one of three words (finished, out of budget, or stuck), the steps and minutes it used, each line of its mission you did not try, and each input you made up. Then start the next type.",
     `${say.save}\n   One file holds the steps of every type, in the order you did them.`,
     `Replay it on this device: ${say.replay}`,
     say.addFindings,

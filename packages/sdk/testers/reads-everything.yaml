@@ -2,7 +2,7 @@ name: reads-everything
 title: A person who reads every word, at the largest text size
 variant: light-largest
 mission:
-  - "This line alone comes before the device variant is set (part 3): start the app and take a screenshot of its first screen. It shows that screen at the device's own text size, to compare with when a text seems to keep its size."
+  - "Do this line after the lease and before you set the device variant, whatever part 3 says about the order: start the app new (launch_app with relaunch) and take a screenshot of its first screen. It shows that screen at the device's own text size, to compare with when a text seems to keep its size."
   - Go through the app's main task and its settings, screen by screen. On each screen read every text from top to bottom, and scroll to the end.
   - "Compare the screenshot with the labels of the screen's elements: a label that is whole in the list and cut in the picture is a clipped text."
   - "Read each button, title and error as a sentence. Check its spelling, that it says what happens next, and that one thing has one name on every screen."

@@ -441,7 +441,7 @@ describe("a persona's brief", () => {
     const goesBack = (await builtInPersonas()).find((p) => p.name === "reads-and-goes-back")!;
     const brief = personaBrief(goesBack, types, filled);
     const own = testerBrief(types.find((t) => t.name === "back-and-forth")!, filled).split("\n");
-    const before = "- This line alone comes before the device variant is set (part 3): start the app and take a screenshot of its first screen. It shows that screen at the device's own text size, to compare with when a text seems to keep its size.";
+    const before = "- Do this line after the lease and before you set the device variant, whatever part 3 says about the order: start the app new (launch_app with relaunch) and take a screenshot of its first screen. It shows that screen at the device's own text size, to compare with when a text seems to keep its size.";
     expect(part(brief, "Type 1 of 2: reads-everything", "Type 2 of 2:").split("\n")[1]).toBe(before);
     expect(brief.split(before)).toHaveLength(2);
     // The lines of the type's own brief: the call that brings the app back, a field that has content, input the brief does not give, the swipe.
@@ -451,9 +451,12 @@ describe("a persona's brief", () => {
       expect(brief.split("\n").filter((l) => l === line), line).toHaveLength(1);
     }
     expect(part(brief, "1. The mission", "2. What counts").split("\n").at(-3)).toBe(shared[2]);
+    // What each type writes down for the report has it, and the report holds what was written down.
+    expect(brief).toContain("c. Write down for the report: the type, how it ended in one of three words (finished, out of budget, or stuck), the steps and minutes it used, each line of its mission you did not try, and each input you made up. Then start the next type.");
+    expect(brief).toContain("for each type what you wrote down in c, or that you did not start it");
     // A persona with no type that compares with the device's own text size has no such line.
     const inAHurry = (await builtInPersonas()).find((p) => p.name === "new-and-in-a-hurry")!;
-    expect(personaBrief(inAHurry, types, filled)).not.toMatch(/before the device variant is set|the device's own text size/);
+    expect(personaBrief(inAHurry, types, filled)).not.toMatch(/before you set the device variant|the device's own text size/);
   });
 
   it("every built-in persona has a brief on each platform it runs on, made of its types' own lines", async () => {
