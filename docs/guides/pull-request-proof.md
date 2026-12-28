@@ -554,12 +554,13 @@ Tapdance Cloud device. The input is in release 0.11.0 and later.
 > emulator of its own, each replaying one scenario under a name of its own. The legs started within
 > two seconds of each other and all passed, each uploaded an artifact `tapdance-proof-<leg>`, and
 > the last job changed the pull request's one comment to PASS with three rows and uploaded
-> `tapdance-summary`; the run took 5 minutes 18 seconds. In the second run one leg was made to fail
+> `tapdance-summary`; the run took 5 minutes 25 seconds. In the second run one leg was made to fail
 > before its verify step: the other two finished, and the comment was NO RESULT with a row named
 > by that leg. And twice after the fixes: three legs green, with the one result written after the
 > comment was posted; and a run whose last job left one leg out of `legs`, which gave the warning,
 > a comment that was NO RESULT with the row `runs of legs not named`, and every job green
-> ([evidence](../testing/evidence/2026-12-28-testers-at-once.md)). Not seen on GitHub: a
+> ([evidence](../testing/evidence/2026-12-28-testers-at-once.md)). The fixes of a second review
+> came after these runs and are unit-tested only. Not seen on GitHub: a
 > `pull_request` event starting it, a leg whose scenario fails, a leg named twice, a name over 64
 > characters, findings counted in the result (the client installed was release 0.15.0), and a
 > live session in a leg. The two inputs are not in
@@ -665,7 +666,7 @@ scenario files are the ones the sessions saved in the project, `persona-<name>.s
 - **The last job names the same legs in `legs`**, one per line. The comment action downloads every
   artifact of the workflow run named `tapdance-proof-<something>` and reads the runs of the legs
   named: `<leg>-01`, `<leg>-02`, ... side by side, in the order of `legs`. It posts one comment,
-  headed by the worst verdict of all the runs. A name that is no leg's name, or is there twice, is
+  headed by the worst verdict of all the runs. A name with other characters, or one that is there twice, is
   refused.
 - **A leg that ran and is not named in `legs` is not passed over.** Its runs are not read, but the
   comment gets one run with NO RESULT in their place, named `runs of legs not named`, and the job's

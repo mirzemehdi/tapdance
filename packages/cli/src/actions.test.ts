@@ -3,7 +3,7 @@
 // Some tests run a step's script with bash on this machine: with FAKE `tapdance` and `sdkmanager` executables
 // that only write down their arguments, or with the built CLI on reports written by hand.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -818,13 +818,14 @@ describe("the pull request proof workflow and its actions", () => {
     const real = `#!/bin/bash\nexec "${process.execPath}" "${cli}" "$@"\n`;
     // A report as a run writes it has the folder it was written to, on the machine that ran it.
     const named = (scenario: string, verdict = "pass") => JSON.stringify({ ...JSON.parse(report(verdict)), scenario, evidenceDir: "/runner/temp/tapdance-proof/runs/01" });
-    const write = (legs: string, files: Record<string, string>, download = "success") => {
+    const write = (legs: string, files: Record<string, string>, download = "success", more?: (runs: string) => void) => {
       const temp = mkdtempSync(join(tmpdir(), "td-act-"));
       // What the download leaves: each leg's artifact holds a folder of the leg's name.
       for (const [path, content] of Object.entries(files)) {
         mkdirSync(join(temp, "tapdance-proof", "runs", path, ".."), { recursive: true });
         writeFileSync(join(temp, "tapdance-proof", "runs", path), content);
       }
+      more?.(join(temp, "tapdance-proof", "runs"));
       // The step of the one mode ran, and the step of the other was skipped.
       const r = runStep(step.run!, real, {
         RUNNER_TEMP: temp,
@@ -853,9 +854,8 @@ describe("the pull request proof workflow and its actions", () => {
       "new-and-in-a-hurry/01/findings.json": claims,
       "new-and-in-a-hurry/02/no-report.txt": "No report from the run of b.yaml\n",
       "on-the-move/01/no-report.txt": "No report from the run of a.yaml\n",
-      // The runs of a base commit are no runs of their own.
+      // A leg's runs on the base commit are no runs of their own.
       "new-and-in-a-hurry/base/01/report.json": named("New and in a hurry"),
-      "base/01/report.json": named("Signin"),
     });
     expect([three.code, three.result]).toEqual([0, 0]);
     expect(three.stdout).not.toContain("::warning::");
@@ -921,6 +921,26 @@ describe("the pull request proof workflow and its actions", () => {
       expect([legs, refused.code, refused.comment]).toEqual([legs, 1, ""]);
       expect(refused.stdout).toContain("::error::The legs input");
     }
+    // A leg can be named `base`: left out of `legs`, its failed run leaves no pass either.
+    const base = write("new-and-in-a-hurry\n", { "new-and-in-a-hurry/01/report.json": named("New and in a hurry"), "base/01/report.json": named("Base", "fail") });
+    expect(base.comment).toContain("## Tapdance proof: NO RESULT");
+    expect(base.comment).toContain("| `runs of legs not named` | NO RESULT |");
+    expect(base.stdout).toContain("::warning::1 run folders were downloaded");
+    // A link named as a run's folder in a leg's folder is not followed: what it points at is not read.
+    const linked = write("on-the-move\n", { "on-the-move/01/report.json": named("On the move") }, "success", (runs) => {
+      mkdirSync(join(runs, "..", "elsewhere"));
+      writeFileSync(join(runs, "..", "elsewhere", "report.json"), named("Elsewhere", "fail"));
+      symlinkSync(join(runs, "..", "elsewhere"), join(runs, "on-the-move", "02"));
+    });
+    expect([linked.code, linked.result]).toEqual([0, 0]);
+    expect(linked.comment).toContain("## Tapdance proof: PASS");
+    expect(linked.comment).not.toContain("Elsewhere");
+    expect(readdirSync(join(linked.dir, "legs"))).toEqual(["on-the-move-01"]);
+    // A `legs` of spaces and empty lines names no leg: the comment is the one of no legs, and the step after it
+    // has no result to write and does not fail the job.
+    const blank = write("  \n\t\n", { "on-the-move/01/report.json": named("On the move") });
+    expect([blank.code, blank.result, blank.summary]).toEqual([0, 0, undefined]);
+    expect(blank.comment).toContain("## Tapdance proof: NO RESULT");
     // A leg named twice would be a second row with no result: it is refused.
     const twice = write("on-the-move\nnew-and-in-a-hurry\non-the-move\n", { "on-the-move/01/report.json": named("On the move") });
     expect([twice.code, twice.comment]).toEqual([1, ""]);

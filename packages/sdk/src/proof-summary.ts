@@ -36,13 +36,21 @@ export interface ProofFindings {
   reproduced: number;
 }
 
+/** Whether `folder` is a folder, no link, with a report.json that is a file of at most 2 MB, no link. */
+async function plainReport(folder: string): Promise<boolean> {
+  const [dir, file] = await Promise.all([lstat(folder), lstat(join(folder, "report.json"))]).catch(() => []);
+  return Boolean(dir?.isDirectory() && file?.isFile() && file.size <= MAX_FINDINGS_BYTES);
+}
+
 /**
  * The findings.json of the run in `dir`, counted; nothing for a run with no such file. A file that
  * is not counted gives the reason instead, with the file by its name: one the parser refuses, one
  * over 2 MB, and one with a finding marked as decided by Tapdance whose check did not fail in the
  * run's report. A replay's outcome is read from the report of the replay's run, as the proof page
- * reads it, never from the file. The folder may be one that was downloaded: only a file is read, no
- * link, and a replay's report over 2 MB counts for nothing.
+ * reads it, never from the file. The folder may be one that was downloaded: the findings file and
+ * a report are read only when they are a file, in a folder that is a folder, so no link at the
+ * run's folder, at a replay's folder or at one of these files is followed; and a report over 2 MB
+ * is not read.
  */
 export async function proofFindings(dir: string): Promise<ProofFindings | { refused: string } | undefined> {
   const file = join(dir, FINDINGS_FILE);
@@ -52,13 +60,13 @@ export async function proofFindings(dir: string): Promise<ProofFindings | { refu
     const info = await lstat(file).catch(() => undefined);
     if (info && !info.isFile()) return { refused: `${FINDINGS_FILE} is not a file, so it is not read` };
     if (info && info.size > MAX_FINDINGS_BYTES) return { refused: `${FINDINGS_FILE} is over 2 MB, so it is not read` };
+    if (info && !(await plainReport(dir))) return { refused: `report.json of the run is not a file in a folder, or is over 2 MB, so ${FINDINGS_FILE} is not counted` };
     findings = await readFindings(dir);
     if (!findings) return undefined;
     report = await reportIn(dir);
   } catch (error) {
     // The files by their names: the folder's path is the reading machine's.
-    const folder = file.slice(0, -FINDINGS_FILE.length);
-    return { refused: (error as Error).message.split(folder).join("").split(`The folder ${folder.slice(0, -1)} has`).join("The folder has") };
+    return { refused: (error as Error).message.split(file.slice(0, -FINDINGS_FILE.length)).join("") };
   }
   const unbacked = findings.find((f) => f.source === "tapdance" && !report.checks.some((c) => c.id === f.check && c.status === "fail"));
   if (unbacked) return { refused: `${FINDINGS_FILE} holds a finding decided by Tapdance for the check ${unbacked.check}, and that check did not fail in this run's report.json` };
@@ -69,8 +77,8 @@ export async function proofFindings(dir: string): Promise<ProofFindings | { refu
       const folder = join(dir, run);
       replays.set(
         run,
-        lstat(join(folder, "report.json"))
-          .then((info) => (info.isFile() && info.size <= MAX_FINDINGS_BYTES ? reportIn(folder) : undefined))
+        plainReport(folder)
+          .then((plain) => (plain ? reportIn(folder) : undefined))
           .catch(() => undefined),
       );
     }

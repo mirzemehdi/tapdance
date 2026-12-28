@@ -41,7 +41,9 @@ file means the code exists, not that it has been tested on every platform.
   the proof page). `summary.json` has `findings` in a row and the sums beside `verdict`, the page
   shows them, and `summary-message.txt` gets one line. A run with no `findings.json` has no count,
   a file that cannot be counted is said in its row (`findingsRefused`), and no verdict changes.
-  Only a file is read, no link, and a replay's report over 2 MB counts for nothing.
+  For the count, the findings file and a report are read only when they are a file in a folder:
+  no link at the run's folder, at a replay's folder or at one of these files is followed, and a
+  report over 2 MB is not read.
   SDK: `proofFindings`. Unit-tested with folders written by hand.
 - **Several testers at once on GitHub, as a job matrix.** `actions/verify` takes `leg`: the leg
   then has a Tapdance session of its own, and so a device of its own, and uploads its runs as the

@@ -1,7 +1,8 @@
 # Evidence: three testers at once as a job matrix on GitHub — 2026-12-28
 
 Real, on GitHub: four workflow runs in the public test repository of the earlier records, started by
-hand: two with the actions before the fixes of their review, and two with the actions after them.
+hand: two with the actions before the fixes of their first review, and two with the actions after
+them. All four were made before the fixes of a second review.
 In the first, three legs of a job matrix ran at the same time, each on a GitHub-hosted runner
 with an Android emulator of its own, a last job read all three, and all four jobs ended green. In
 the second, one leg was made to fail before its verify step: the other two finished, and the one
@@ -13,7 +14,7 @@ leg out of `legs`, where the comment said NO RESULT with a row for the runs of l
 workflow was not started by a `pull_request` event. The leg that failed did so in a step before
 the emulator and before verify: a leg whose scenario fails was not seen. The summaries of these
 runs have no findings counts: the client the actions installed was the released one, which does
-not count them. Of the review fixes, only two were seen on GitHub: the one result written after
+not count them. Of the first review's fixes, only two were seen on GitHub: the one result written after
 the comment is posted, and a leg left out of `legs`. Between the first two runs,
 one more run of the same workflow was started with a wrong value for its commit input and was
 cancelled within seconds, before any job did work. The comment these runs changed belongs to a
@@ -43,14 +44,15 @@ Run: https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52271867841
 3. ✅ The artifacts of the run: `tapdance-proof-new-and-in-a-hurry`, `tapdance-proof-on-the-move`
    and `tapdance-proof-reads-and-goes-back`, about 86 kB each, and `tapdance-summary`, about 5 kB.
 
-The whole run took 5 minutes 18 seconds.
+The whole run took 5 minutes 25 seconds from its start to its end, and 5 minutes 18 seconds from
+the first leg's start.
 
 4. ✅ The `result` job changed the pull request's one proof comment in place at 10:08:37 UTC: one
-   comment, not three. Its head, with the commit's id left out here:
+   comment, not three. Its head:
 
    ```text
    ## Tapdance proof: PASS
-   3 scenarios: 0 failed · 0 unsure · 3 passed · commit <the pull request's commit>
+   3 scenarios: 0 failed · 0 unsure · 3 passed · commit 39e847fd1bcc
    | `Persona new-and-in-a-hurry` | PASS | `Pixel 8 (Android API 34)` | 148.0 s | finished |
    | `Persona reads-and-goes-back` | PASS | `Pixel 8 (Android API 34)` | 175.7 s | finished |
    | `Persona on-the-move` | PASS | `Pixel 8 (Android API 34)` | 151.8 s | finished |
@@ -78,7 +80,7 @@ before the emulator and before verify.
 
    ```text
    ## Tapdance proof: NO RESULT
-   3 scenarios: 1 no result · 0 failed · 0 unsure · 2 passed · commit <the pull request's commit>
+   3 scenarios: 1 no result · 0 failed · 0 unsure · 2 passed · commit 39e847fd1bcc
    | `on-the-move` | NO RESULT | | | no report |
    | `Persona new-and-in-a-hurry` | PASS | `Pixel 8 (Android API 34)` | 166.2 s | finished |
    | `Persona reads-and-goes-back` | PASS | `Pixel 8 (Android API 34)` | 158.7 s | finished |
@@ -89,7 +91,9 @@ before the emulator and before verify.
 
 ### The actions after their review fixes
 
-Two runs of the same workflow, with the three actions as they are after the fixes of their review.
+Two runs of the same workflow, with the three actions as they were after the fixes of their first
+review. A second review's fixes came after all four runs of this record: they are unit-tested, and
+were not run on GitHub ([not seen](#not-seen)).
 
 All three legs named: [run 52277159615](https://github.com/mirzemehdi/tapdance-proof-demo/actions/runs/52277159615).
 
@@ -112,7 +116,7 @@ All three legs ran and uploaded, and the `legs` input of the last job did not na
 
    ```text
    ## Tapdance proof: NO RESULT
-   3 scenarios: 1 no result · 0 failed · 0 unsure · 2 passed
+   3 scenarios: 1 no result · 0 failed · 0 unsure · 2 passed · commit 39e847fd1bcc
    | `runs of legs not named` | NO RESULT | | | no report |
    | `Persona new-and-in-a-hurry` | PASS | `Pixel 8 (Android API 34)` | 147.4 s | finished |
    | `Persona reads-and-goes-back` | PASS | `Pixel 8 (Android API 34)` | 175.6 s | finished |
@@ -130,8 +134,13 @@ All three legs ran and uploaded, and the `legs` input of the last job did not na
 - A live agent session in a leg.
 - A leg whose verify step itself fails (a FAIL row), and a failed leg run again.
 - Findings counted in the summary: the counts are in no release yet.
-- Of the review fixes: a leg named twice, a leg's name over 64 characters, a file over the size
-  cap and a link in a leg's folder. These are unit-tested only.
+- Of the first review's fixes: a leg named twice, a leg's name over 64 characters, a file over the
+  size cap and a link in a leg's folder. These are unit-tested only.
+- The second review's fixes, made after these four runs and unit-tested only: runs of a leg named
+  `base` that `legs` leaves out are counted like any other leg's; the count of a run's findings
+  follows no link at the run's folder, at its `report.json` or at a replay's folder; a link named
+  as a run's folder in a leg's folder is not read; and a `legs` of only spaces and empty lines
+  does not fail the step that writes the one result.
 - A private repository, a Tapdance Cloud device, more than three legs.
 
 ## Result

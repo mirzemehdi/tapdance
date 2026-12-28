@@ -1,12 +1,19 @@
 // Pure functions on text: no device, no provider, no network. The reports are written here by hand, in the shape `tapdance run` and `tapdance matrix` write.
 // The tests of `proofFindings` read run folders a test wrote to a temporary folder, by hand too.
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import * as fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TapdanceError } from "@tapdance/core";
 import { parseProofMatrix, parseProofReport } from "./proof-comment.js";
 import { proofFindings, proofSummary, renderSummaryHtml, renderSummaryMessage } from "./proof-summary.js";
+
+// The real functions, with `lstat` counted: what a folder is asked is how many times it is read.
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  return { ...actual, lstat: vi.fn(actual.lstat) };
+});
 
 type Json = Record<string, unknown>;
 
@@ -274,12 +281,43 @@ describe("proofFindings: a run folder's findings.json, counted (folders written 
     expect(await refused({ "findings.json": `{"version":1,"findings":[]}${" ".repeat(2_000_001)}` })).toBe("findings.json is over 2 MB, so it is not read");
     // The folder's path on the machine that read it is not in the reason.
     expect(await refused({ "findings.json": "{" })).not.toContain(tmpdir());
-    // A folder with a findings file and no report of a run: the reason names no path either.
+  });
+
+  it("follows no link: the run's report.json and the run's folder are read only when they are a file in a folder, and a replay's folder only when it is a folder", async () => {
+    const noReport = "report.json of the run is not a file in a folder, or is over 2 MB, so findings.json is not counted";
+    const claims = { "findings.json": { version: 1, findings: [claim("Slow")] } };
+    const whole = runFolder(claims);
+    expect(await proofFindings(whole)).toMatchObject({ agentWithoutEvidence: 1 });
+    // The run's report.json is a link to a report elsewhere.
+    const linkedReport = mkdtempSync(join(tmpdir(), "td-sum-"));
+    writeFileSync(join(linkedReport, "findings.json"), JSON.stringify(claims["findings.json"]));
+    symlinkSync(join(whole, "report.json"), join(linkedReport, "report.json"));
+    expect(await proofFindings(linkedReport)).toEqual({ refused: noReport });
+    // The run's folder is a link to a run's folder.
+    const linkedRun = join(mkdtempSync(join(tmpdir(), "td-sum-")), "run");
+    symlinkSync(whole, linkedRun);
+    expect(await proofFindings(linkedRun)).toEqual({ refused: noReport });
+    // A folder with a findings file and no report of a run: the same, and no path of this machine.
     const bare = mkdtempSync(join(tmpdir(), "td-sum-"));
     writeFileSync(join(bare, "findings.json"), JSON.stringify({ version: 1, findings: [] }));
-    const reason = (await proofFindings(bare)) as { refused: string };
-    expect(reason.refused).toContain("has no report.json");
-    expect(reason.refused).not.toContain(tmpdir());
+    expect(await proofFindings(bare)).toEqual({ refused: noReport });
+    // A replay's folder that is a link to the folder of a run that reproduces the finding.
+    const file = { "findings.json": { version: 1, findings: [seen("The total is wrong", replayed("replay-1"))] } };
+    const replay = runFolder({ "report.json": replayReport("The total is wrong", "fail") });
+    const linkedReplay = runFolder(file);
+    symlinkSync(replay, join(linkedReplay, "replay-1"));
+    expect(await proofFindings(linkedReplay)).toMatchObject({ agentWithEvidence: 1, reproduced: 0 });
+  });
+
+  it("reads each replay's folder once, however many findings name it", async () => {
+    const dir = runFolder({
+      "findings.json": { version: 1, findings: [seen("The total is wrong", replayed("replay-1")), seen("The price is wrong", replayed("replay-1")), seen("The badge is stale", replayed("replay-1"))] },
+      "replay-1/report.json": replayReport("The total is wrong", "fail"),
+    });
+    const lstat = vi.mocked(fsPromises.lstat);
+    lstat.mockClear();
+    expect(await proofFindings(dir)).toMatchObject({ reproduced: 1 });
+    expect(lstat.mock.calls.filter(([path]) => path === join(dir, "replay-1", "report.json"))).toHaveLength(1);
   });
 
   it("reads only a file: a findings.json that is a link is not followed, and a replay's report over 2 MB, or one that is a link, counts for nothing", async () => {

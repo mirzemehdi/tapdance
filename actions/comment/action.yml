@@ -125,7 +125,8 @@ runs:
             n="$#"
             if [ "$LEGS_DOWNLOAD" = success ]; then
               for run in "$dir/runs/$leg"/[0-9][0-9]; do
-                [ -d "$run" ] || continue
+                # A folder, and no link to one: nothing outside the leg's own folder is read.
+                [ -d "$run" ] && [ ! -L "$run" ] || continue
                 mv "$run" "$dir/legs/$leg-${run##*/}"
                 set -- "$@" "$dir/legs/$leg-${run##*/}"
               done
@@ -137,10 +138,10 @@ runs:
           # Runs that came down and that no named leg owns: a leg whose name is missing from the input, or
           # an artifact that is no leg's. They are not read, and they are not passed over: one run with no
           # result stands for them, so a leg that failed and was not named does not leave a pass. The log
-          # gets their number, and no name from an artifact. The runs of a base commit are no runs of their own.
+          # gets their number, and no name from an artifact. A leg's runs on a base commit are a folder deeper.
           left=0
           if [ "$LEGS_DOWNLOAD" = success ] && [ -d "$dir/runs" ]; then
-            left="$(find "$dir/runs" -mindepth 1 -maxdepth 2 -type d -name '[0-9][0-9]' ! -path "$dir/runs/base/*" | wc -l | tr -d ' ')"
+            left="$(find "$dir/runs" -mindepth 1 -maxdepth 2 -type d -name '[0-9][0-9]' | wc -l | tr -d ' ')"
           fi
           if [ "$left" -gt 0 ]; then
             echo "::warning::$left run folders were downloaded that belong to no leg the legs input names: they are not in the comment, which has one run with no result in their place"
@@ -182,6 +183,8 @@ runs:
       shell: bash
       run: |
         dir="$RUNNER_TEMP/tapdance-proof"
+        # A `legs` of only spaces and empty lines named no leg: there is no result to write.
+        [ -f "$dir/folders" ] || exit 0
         set --
         while IFS= read -r folder; do
           set -- "$@" "$folder"
