@@ -513,8 +513,9 @@ of every scenario. It is off unless you write it: replace the steps of the `veri
 
 The first call runs the scenario files as they are on the base commit and keeps the runs' folders. It
 gives no verdict and uploads nothing. It releases a Tapdance Cloud device and leaves the machine
-running; a device of a worker on the runner's own machine, such as the runner's own emulator, it
-[keeps leased for the second call](#the-device-between-the-two-calls). The second call runs the
+running; on a GitHub-hosted runner, a device of a worker on the runner's own machine, such as the
+runner's own emulator, it [keeps leased for the second call](#the-device-between-the-two-calls).
+The second call runs the
 scenarios again and compares each one with the run that has the
 same place in the list, so both calls name the same files in the same order. Its artifact holds the
 base commit's runs too, under `base/`. The second checkout removes what the first build left in the
@@ -547,26 +548,42 @@ device. The input is in release 0.11.0 and later.
 
 ### The device between the two calls
 
-With Tapdance Cloud, and with a device of another machine, the device is free between the two calls:
-another pull request's job can take it, and the second call then waits for it ([limits](#limits)).
+With Tapdance Cloud, with a device of another machine, and on a runner that GitHub does not host,
+the first call releases the device and it is free between the two calls: another job can take it,
+and the second call then waits for it ([limits](#limits)).
 
-A device of a worker on the runner's own machine stays leased after the first call, and the second
-call's runs use it. This is the device `actions/android-emulator` gives the job. Before the first
-call ends, the verify action removes the app of each scenario whose run installed one, so the pull
-request's build is installed as on a new device. It undoes nothing else: the data of an app a
-scenario only starts, or a device setting a scenario changed, is as the first call's runs left it.
-A lease that nothing uses for 30 minutes is released (`session.idleReleaseMinutes`), and the second
-call then leases a device again. A job that ends before its second call leaves the lease to end by
-itself.
+On a GitHub-hosted runner, a device of a worker on the runner's own machine stays leased after the
+first call, and the second call's runs use it. This is the device `actions/android-emulator` gives
+the job. It is kept on a GitHub-hosted runner only (`RUNNER_ENVIRONMENT` is `github-hosted`),
+because that machine is thrown away with its job. On a machine that stays, a lease kept for a
+second call that never runs, because the build failed or the job was cancelled, would hold the
+device from that machine's other jobs for up to 30 minutes; there the first call releases the
+device as in release 0.15.0, and the second call can wait as described below.
+
+Before the first call ends, the verify action removes one app per base run: the one its report
+names, which is the scenario's `app.id` or, without one, the first app the run installed or
+started. It removes it only where the run installed an app before it started one, since an app a
+run started first may have been on the device before; a report does not say which app a step
+installed. So the pull request's build is installed as on a new device when a scenario installs
+its own `app.id` and nothing else. A second app a scenario
+installs, and an APK whose package is not the scenario's `app.id`, stay with what the base commit's
+build wrote. It undoes nothing else: the data of an app a scenario only starts, or a device setting
+a scenario changed, is as the first call's runs left it. The second call uses the kept device as it
+is: a pull request that changes a scenario's `device:` block (`device`, `os_version` or
+`image_tag`) still runs on the device the base commit's scenario named, and one that changes the
+platform is refused. A lease that nothing uses for 30 minutes is released
+(`session.idleReleaseMinutes`), and the second call then leases a device again. A job that ends
+before its second call leaves the lease to end with the runner.
 
 The device is kept because of a wait. With release 0.15.0 the first call released the runner's own
 emulator, and in the test repository the second call, which asked for a device 12 to 41 seconds
 later, then waited more than five minutes for it: in two attempts of one run it got the device
 after 320 and 323 seconds, and in two its lease gave up at 330 seconds. The reason: on a worker
 with room for one device, the place of the released device goes to a copy of the image that the
-worker boots to save it, for up to five minutes after that copy is ready, and a lease that arrives
-in that time waits for it to end. That wait is the worker's behaviour and is not changed: a job
-that releases its device and asks for one again within those minutes still waits.
+worker boots to save it, and a lease that arrives while that copy runs waits for it to end. In the
+run that showed it, the copy ended at its time limit, about 340 seconds after it started. That wait
+is the worker's behaviour and is not changed: a job that releases its device and asks for one again
+while such a copy runs still waits.
 
 Seen on GitHub, on the runner's own emulator, in four runs started by hand
 ([evidence](../testing/evidence/2026-12-28-proof-base-then-pr-wait.md)). With the actions before
@@ -574,9 +591,11 @@ the change (v0.15.0), once: the worker began to boot the copy as soon as the rel
 gone, the second call's run waited 323 seconds with no device running, and the call took 382
 seconds. With the actions with the change, three runs in a row: the second call's run used the
 kept device, asked the worker for none, and the call took 52, 53 and 44 seconds. Those runs had
-one scenario and one app, and both calls ran the same build. A removal that fails, more than one
-app, a job matrix and a workflow started by a pull request are unit-tested only, with a fake
-`tapdance` and reports written by hand. Keeping the device is not in release 0.15.0.
+one scenario and one app, both calls ran the same build, and they were made before the fixes of
+the change's review. Unit-tested only, with a fake `tapdance` and reports written by hand: that the
+device is kept on a GitHub-hosted runner only, that an app started before one is installed stays,
+a removal that fails, more than one app, a job matrix and a workflow started by a pull request.
+Keeping the device is not in release 0.15.0.
 
 ## Several testers at once
 

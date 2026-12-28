@@ -14,7 +14,10 @@ all.
 posted no comment. Both calls ran the same commit of the app: it shows the device between the two
 calls, not a comparison of two builds. The reason for the wait was seen once, in one run with the
 actions before the change. Of what the change does, only one path ran: one scenario, one app, the
-removal of the app succeeding. The other paths are unit-tested only ([not seen](#not-seen)).
+removal of the app succeeding. The three runs used the actions with the change before the fixes of
+its review, which kept the device of any worker on the runner's own machine; after those fixes it
+is kept on a GitHub-hosted runner only, as these runners were. The other paths are unit-tested only
+([not seen](#not-seen)).
 
 ## Environment
 
@@ -116,6 +119,10 @@ attempts printed no worker events, so they show the wait and not its reason.
 - A run where the removal of an app fails, and a first call whose runs installed more than one
   app. Unit-tested only.
 - A job matrix (`leg`). Unit-tested only.
+- What the fixes of the change's review change, unit-tested only: on a runner GitHub does not host
+  the first call releases the device as before; an app a run started before it installed one is
+  not removed; the report's place and app are read apart; an app's id over 255 characters is not
+  removed.
 - A pull request's build that takes longer than the idle release of 30 minutes, after which the
   second call leases a device again.
 - A Tapdance Cloud device and a device of another machine: the change leaves that path as it was,

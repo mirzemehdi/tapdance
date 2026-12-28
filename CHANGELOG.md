@@ -167,22 +167,29 @@ file means the code exists, not that it has been tested on every platform.
 - `actions/verify` with `baseline-run: true` on the runner's own emulator: the call released the
   device, and the call after it, on the pull request, then waited more than five minutes for one.
   In the test repository, with release 0.15.0, two attempts of one run got the device after 320
-  and 323 seconds and two gave up at 330 seconds, the longest a lease waits. A device of a worker
-  on the runner's own machine now stays leased after the runs on the base commit, and the call
-  after it uses it; the app of each scenario whose run installed one is removed first, so the
-  pull request's build is installed as on a new device, and what else those runs did to the
-  device stays. A Tapdance Cloud device and a device of another machine are released as before.
-  The reason for the wait: with room for one device, the worker gives the released device's
-  place to a copy of the image that it boots to save it, for up to five minutes after the copy is
-  ready ([the device between the two calls](docs/guides/pull-request-proof.md#the-device-between-the-two-calls)).
+  and 323 seconds and two gave up at 330 seconds, the longest a lease waits. On a GitHub-hosted
+  runner, a device of a worker on the runner's own machine now stays leased after the runs on the
+  base commit, and the call after it uses it. The app each of those runs' reports names (the
+  scenario's `app.id`, or without one the first app the run installed or started) is removed
+  first, where the run installed an app before it started one; so the pull request's build is
+  installed as on a new device when a scenario installs its own `app.id` and nothing else, and
+  what else those runs did to the device stays. On a runner GitHub does not host the device is
+  released as before: that machine stays after its job, and a lease kept for a call that never
+  runs would hold the device from its other jobs. A Tapdance Cloud device and a device of
+  another machine are released as before. The reason for the wait: with room for one device, the worker gives
+  the released device's place to a copy of the image that it boots to save it, which in the run
+  that showed it ended at its time limit, about 340 seconds after it started
+  ([the device between the two calls](docs/guides/pull-request-proof.md#the-device-between-the-two-calls)).
   That wait is the worker's behaviour and is not changed. Run on GitHub, on the runner's own
   emulator, in four runs started by hand
   ([evidence](docs/testing/evidence/2026-12-28-proof-base-then-pr-wait.md)): with the actions
   before the change (v0.15.0), once, the second call's run waited 323 seconds behind such a copy
   and the call took 382 seconds; with the actions with the change, three runs in a row, the
-  second call's run used the kept device and the call took 52, 53 and 44 seconds. A removal that
-  fails, more than one app, a job matrix and a workflow started by a pull request are
-  unit-tested only, with a fake `tapdance` and reports written by hand.
+  second call's run used the kept device and the call took 52, 53 and 44 seconds. Those runs
+  were made before the fixes of the change's review. Unit-tested only, with a fake `tapdance`
+  and reports written by hand: that the device is kept on a GitHub-hosted runner only, that an
+  app started before one is installed stays, a removal that fails, more than one app, a job
+  matrix and a workflow started by a pull request.
 
 ### Security
 

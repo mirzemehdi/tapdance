@@ -273,20 +273,21 @@ describe("the pull request proof workflow and its actions", () => {
     expect([released("true"), released("false")]).toEqual([["device release"], ["device release --stop-machine"]]);
   });
 
-  it("after the runs on the base commit a device of this machine's own worker stays leased for the call after it, without the apps those runs installed; any other device is released as before (fake tapdance, reports written by hand)", () => {
+  it("after the runs on the base commit a device of the worker on a GitHub-hosted runner's own machine stays leased for the call after it, without the apps those runs installed; any other device is released as before (fake tapdance, reports written by hand)", () => {
     const release = steps(VERIFY).find((x) => x.run?.includes("tapdance device release"))!;
     // FAKE executable: writes down its arguments, and fails for one app. No device.
     const fake = '#!/bin/bash\necho "$*" >> "$RUNNER_TEMP/calls"\ncase "$3" in *broken*) exit 12 ;; esac\n';
     // What a run's report says about its device and its app; `installed` is a run whose first step installed the app.
-    const baseReport = (location: string, app?: string, installed = true) =>
-      JSON.stringify({ device: { location }, ...(app === undefined ? {} : { app: { id: app } }), steps: [{ index: 1, action: installed ? "install_app" : "launch_app", status: "pass" }] });
-    const step = (reports: Record<string, string>, env: Record<string, string>) => {
+    const baseReport = (location: string, app?: string, installed = true, actions = [installed ? "install_app" : "launch_app"]) =>
+      JSON.stringify({ device: { location }, ...(app === undefined ? {} : { app: { id: app } }), steps: actions.map((action, i) => ({ index: i + 1, action, status: "pass" })) });
+    // `hosted` is a runner GitHub hosts, which is thrown away with its job; without it the runner says nothing of itself.
+    const step = (reports: Record<string, string>, env: Record<string, string>, hosted = true) => {
       const temp = mkdtempSync(join(tmpdir(), "td-act-"));
       for (const [folder, text] of Object.entries(reports)) {
         mkdirSync(join(temp, "tapdance-proof", "runs", folder), { recursive: true });
         writeFileSync(join(temp, "tapdance-proof", "runs", folder, "report.json"), text);
       }
-      const r = runStep(release.run!, fake, { RUNNER_TEMP: temp, STOP_MACHINE: "true", BASELINE_RUN: "true", ...env });
+      const r = runStep(release.run!, fake, { RUNNER_TEMP: temp, STOP_MACHINE: "true", BASELINE_RUN: "true", ...(hosted ? { RUNNER_ENVIRONMENT: "github-hosted" } : {}), ...env });
       return { code: r.code, stdout: r.stdout, calls: existsSync(join(temp, "calls")) ? readFileSync(join(temp, "calls"), "utf8").trimEnd().split("\n") : [] };
     };
     // Nothing is released: the call after it finds the session's device. An app two runs installed is removed once,
@@ -295,6 +296,10 @@ describe("the pull request proof workflow and its actions", () => {
     expect(step(local, {})).toEqual({ code: 0, stdout: "", calls: ["app uninstall dev.tapdance.demo"] });
     // The call on the pull request releases it, with the base commit's reports still there.
     expect(step(local, { BASELINE_RUN: "false" }).calls).toEqual(["device release"]);
+    // A runner that stays after its job, and one that does not say what it is: released as in 0.15.0. If the call
+    // after it never runs, a kept lease would hold the device from that machine's other jobs.
+    expect(step(local, { RUNNER_ENVIRONMENT: "self-hosted" }).calls).toEqual(["device release"]);
+    expect(step(local, {}, false).calls).toEqual(["device release"]);
     // A run with no app, and one that left no report beside it: the device still stays.
     expect(step({ "base/01": baseReport("local"), "base/02": "" }, {}).calls).toEqual([]);
     // A removal that fails is a warning, and the other apps are still removed.
@@ -302,7 +307,20 @@ describe("the pull request proof workflow and its actions", () => {
     expect([failed.code, failed.calls]).toEqual([0, ["app uninstall dev.broken.app", "app uninstall dev.tapdance.demo"]]);
     expect(failed.stdout).toBe("::warning::Exit code 12 from the removal of dev.broken.app from the device\n");
     // What is no app id is never handed to the command.
-    for (const id of ["--help", "a b", "$(touch x)", "*", "é", ".a"]) expect([id, step({ "base/01": baseReport("local", id) }, {}).calls]).toEqual([id, []]);
+    for (const id of ["--help", "a b", "$(touch x)", "*", "é", ".a", "a\nb", "a".repeat(256)]) expect([id, step({ "base/01": baseReport("local", id) }, {}).calls]).toEqual([id, []]);
+    expect(step({ "base/01": baseReport("local", "a".repeat(255)) }, {}).calls).toEqual([`app uninstall ${"a".repeat(255)}`]);
+    // Also where the shell's own language counts an accented letter among a to z, as bash 3.2 does: the step
+    // reads its patterns as ASCII.
+    expect(release.run).toMatch(/^LC_ALL=C$/m);
+    for (const id of ["é.x", "aé.x"]) expect([id, step({ "base/01": baseReport("local", id) }, { LC_ALL: "en_US.UTF-8" }).calls]).toEqual([id, []]);
+    // An app a run started before it installed one may be an app that was there before: it stays.
+    expect(step({ "base/01": baseReport("local", "com.android.settings", true, ["launch_app", "install_app"]) }, {}).calls).toEqual([]);
+    expect(step({ "base/01": baseReport("local", "dev.tapdance.demo", true, ["tap", "install_app", "launch_app"]) }, {}).calls).toEqual(["app uninstall dev.tapdance.demo"]);
+    // The place and the app are read apart: neither is taken for the other.
+    expect(step({ "base/01": baseReport("", "local") }, {}).calls).toEqual(["device release"]);
+    expect(step({ "base/01": baseReport("local evil.app") }, {}).calls).toEqual(["device release"]);
+    expect(step({ "base/01": baseReport("local\nevil.app") }, {}).calls).toEqual(["device release"]);
+    expect(step({ "base/01": baseReport("remote", "x\ntrue") }, {}).calls).toEqual(["device release"]);
     // A device of another machine, a Tapdance Cloud device, and runs that left no report: released, as before.
     expect(step({ "base/01": baseReport("remote", "dev.tapdance.demo") }, {}).calls).toEqual(["device release"]);
     expect(step({ "base/01": baseReport("cloud", "dev.tapdance.demo") }, { TAPDANCE_PROVIDER: "cloud" }).calls).toEqual(["device release"]);
