@@ -166,7 +166,8 @@ describe("tapdance CLI (built)", () => {
     const set = policy("--max-sessions", "3");
     expect(set.code).toBe(0);
     const three = { ...shown.policy, limits: { ...shown.policy.limits, maxSessions: 3 } };
-    expect(JSON.parse(set.stdout)).toEqual({ path: shown.path, policy: three, maxSessions: { from: 1, to: 3 }, appliesAt: "guard-start" });
+    const sharedHost = "With more than one session, the devices of every session run on this one host under this one account, and the guard does not keep them apart there: read \"Several sessions at once\" in docs/security/device-only-mode.md.";
+    expect(JSON.parse(set.stdout)).toEqual({ path: shown.path, policy: three, maxSessions: { from: 1, to: 3 }, appliesAt: "guard-start", sharedHost });
     expect(JSON.parse(readFileSync(shown.path, "utf8"))).toEqual(three);
     expect(statSync(shown.path).mode & 0o777).toBe(0o600);
     const text = tapdance(["worker", "guard", "policy", "--max-sessions", "2"], env);
@@ -174,17 +175,22 @@ describe("tapdance CLI (built)", () => {
     expect(text.stdout).toContain(shown.path);
     expect(text.stdout).toContain("limits.maxSessions: 3 → 2");
     expect(text.stdout).toMatch(/A guard reads its policy only when it starts: one that is running keeps the limit it started with until it is restarted/);
+    expect(text.stdout).toContain(sharedHost);
     // The same value again: said, and the file is left as it is.
     const bytes = readFileSync(shown.path, "utf8");
     expect(tapdance(["worker", "guard", "policy", "--max-sessions", "2"], env).stdout).toContain("limits.maxSessions is already 2");
     expect(JSON.parse(policy("--max-sessions", "2").stdout)).toMatchObject({ maxSessions: { from: 2, to: 2 } });
-    for (const bad of ["0", "17", "2.5", "1e1", "abc", "", " 2"]) {
+    for (const bad of ["0", "17", "2.5", "1e1", "abc", "", " 2", "016", "01", "+2", "0x2"]) {
       const r = policy("--max-sessions", bad);
       expect({ bad, code: r.code }).toEqual({ bad, code: 2 });
       expect(JSON.parse(r.stdout).error).toMatchObject({ code: "USAGE", message: expect.stringContaining("--max-sessions must be a whole number from 1 to 16") });
     }
     expect(readFileSync(shown.path, "utf8")).toBe(bytes);
     for (const edge of ["1", "16"]) expect(JSON.parse(policy("--max-sessions", edge).stdout).policy.limits.maxSessions).toBe(Number(edge));
+    // Back at 1 there is one session, and nothing to say about a shared host.
+    const one = policy("--max-sessions", "1");
+    expect(JSON.parse(one.stdout)).not.toHaveProperty("sharedHost");
+    expect(tapdance(["worker", "guard", "policy", "--max-sessions", "1"], env).stdout).not.toContain("Several sessions at once");
     // No other limit has a flag.
     const help = tapdance(["worker", "guard", "policy", "--help"]).stdout;
     expect(help.match(/^\s+--[a-z-]+/gm)?.map((f) => f.trim())).toEqual(["--max-sessions"]);

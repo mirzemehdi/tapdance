@@ -184,24 +184,51 @@ running keeps the limit it started with until it is restarted: `tapdance worker 
 Do that when no lease is running. No other limit has an option, and no guard route reads or changes
 the limit: it is set from a shell on the host only.
 
-The limit counts leases. Whether the host can run that many devices is Simlock's capacity and the
-machine's ([dedicated Linux server](../deployment/dedicated-linux-server.md)), which this command does
-not change.
+With the limit above 1 the command also prints, and puts in `--json` as `sharedHost`, one line that
+says the devices of every session share the host and its account, and names this section.
 
 **What each session reaches through the guard.** Every route and device command that names a lease is
 checked against the token that allocated the lease before anything is sent to Simlock. Another
 token's lease answers `404` on a lease route (the device's commands, release, files, stream, input,
 events, builds, installs from CI, crash reports, console, timed taps, share links) and `403` on a
 device command or a renewal. Uploads, artifacts and diagnostics are bound to the token that made
-them, and `/v1/status` shows a token its own leases only. Releasing one lease frees one session.
+them, and `/v1/status` shows a token its own leases only. The answer to the `devices` command holds
+the device of the caller's own lease and no other. A request for an artifact or for diagnostics
+whose `x-agent-device-lease-id` header names a lease that is not the caller's is refused. A lease
+that is released frees one session, and only when Simlock says it released it. All of this is tested
+with a guard that runs inside the test.
 
-**What the guard does not separate.** The devices of all sessions run on one host, under one hosting
-account. An app installed on an iOS simulator runs as that account, and code inside an Android
-emulator (the device shell, or an installed app) can reach the host's loopback services, which can
-include the host's own device tools ([threat model](threat-model.md)). The guard's checks are on its own
-routes: how far code on one session's device can reach another session's device through the host was
-not tested. Raise the limit for clients you would let use each other's devices, or turn `allow.install`
-and `allow.deviceShell` off.
+**What the guard does not separate.** The guard's checks are on its own routes. The devices of all
+sessions run on one host, under one hosting account, and there the sessions are not kept apart. Read
+from the code and the [threat model](threat-model.md); none of it was tried on a device:
+
+- **Android.** Simlock's adb server listens on the host's loopback (port 5038 by default) and takes
+  commands for every emulator on the host without a credential. Code inside an emulator, the device
+  shell or an installed app, reaches the host's loopback through the emulator's network (10.0.2.2).
+  So code on one session's emulator can reach the tool that controls the other sessions' emulators.
+- **iOS.** An app installed on a simulator is a process of the hosting account, with that account's
+  access to files. That includes the data of the other sessions' simulators, and the account's
+  Tapdance and Simlock folders (`~/.tapdance`, `~/.simlock`).
+
+Raise the limit only for clients you trust with each other's devices, or turn `allow.install` and
+`allow.deviceShell` off in the policy. A token scoped without `install` and `deviceShell` cannot do
+either ([scoped tokens](#scoped-tokens)).
+
+**What the limit does not do.**
+
+- It counts leases, not tokens: one token can hold every session (tested in-process).
+- It keeps no queue. A client that waits asks again on its own, and the session goes to whichever
+  client asks first after it is free, so a waiting client can be passed over again and again (read
+  from the code).
+- It does not add devices. A limit above what Simlock's capacity and the machine can run
+  ([dedicated Linux server](../deployment/dedicated-linux-server.md)) moves the wait into Simlock's
+  queue: the lease waits there for a device, and holds one of the guard's sessions while it waits
+  (read from the code).
+- With several [connect targets](../cli-reference.md#connect), a guard that is full is not passed
+  over: a lease goes to the first target that serves the platform and answers, and waits there
+  (read from the code).
+- Host builds and installs from CI stay one at a time for the whole host, whatever the limit (read
+  from the code).
 
 **A lease that finds the guard full waits.** `tapdance device lease` and the MCP tool `lease_device`
 ask again every 5 s while the guard answers that its session limit is reached, for as long as the
@@ -342,11 +369,14 @@ sessions have held leases on one real host at the same time in a test of this.
   devices, concurrent allocates, filtered status. They run against a recording fake Simlock, so they
   also prove denied requests never reach Simlock.
 - Several sessions at once, in the same file, with the limit at 2 and two tokens that each hold a
-  lease (tests 23 to 26, and 6b): neither token reaches the other's lease on any route or device
-  command that names a lease, and none of those requests reaches the fake Simlock; a third lease is
-  refused with the mark; a lease id taken meanwhile is refused without it; releasing one lease frees
-  one session; no route changes the limit or the policy file; a client at a full guard asks again
-  until its wait ends and then gets the refusal it got before. The client's wait is also tested with a
+  lease (tests 23 to 29, and 6b): neither token reaches the other's lease on any route or device
+  command that names a lease, by a lease id in a header of an artifact or diagnostics request, or in
+  the answer to `devices` on its own lease, and none of the refused requests reaches the fake
+  Simlock; a third lease is refused with the mark; a lease id taken meanwhile is refused without it;
+  releasing one lease frees one session, a release Simlock refuses frees none, and a lease that
+  ended on Simlock is dropped at the next lease; one token can hold every session; no route changes
+  the limit or the policy file; a client at a full guard asks again until its wait ends and then
+  gets the refusal it got before. The client's wait is also tested with a
   fake device client (`packages/provider-simlock/src/provider.test.ts`), the `--max-sessions` option
   against the built CLI (`packages/cli/src/cli.test.ts`), and Tapdance Cloud's unchanged refusal in
   `packages/sdk/src/cloud/cloud.test.ts`. None of it ran through a real guard or on a device.

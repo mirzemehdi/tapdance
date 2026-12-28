@@ -84,9 +84,10 @@ file means the code exists, not that it has been tested on every platform.
 - `tapdance worker guard policy --max-sessions <n>` sets the worker guard's `limits.maxSessions`, how
   many leases remote clients may hold through the guard at once: a whole number from 1 to 16 (the
   default stays 1). It runs on the host, writes the policy file and prints the old and the new value
-  (`--json`: `maxSessions.from`, `maxSessions.to`, `appliesAt: "guard-start"`). It starts and restarts
-  nothing: a guard reads its policy when it starts, so a running guard keeps its limit until it is
-  restarted. No guard route changes the limit. With the limit above 1 each token still reaches only
+  (`--json`: `maxSessions.from`, `maxSessions.to`, `appliesAt: "guard-start"`, and with the limit
+  above 1 `sharedHost`, a line that says the devices of every session share the host and its
+  account). It starts and restarts nothing: a guard reads its policy when it starts, so a running
+  guard keeps its limit until it is restarted. No guard route changes the limit. With the limit above 1 each token still reaches only
   the leases it allocated, on every guard route and device command that names a lease. Unit-tested
   with a guard that runs inside the test and a fake Simlock; not run through a real guard and not
   run on a device. What the guard does not separate between sessions on one host is in
@@ -160,6 +161,25 @@ file means the code exists, not that it has been tested on every platform.
 
 ### Security
 
+- Worker guard: the answer to the `devices` command held the device (id and name) of every lease on
+  the host, whichever token asked, because Simlock lists the devices of all leases of its one local
+  principal and the guard passed the answer on. With `limits.maxSessions` above 1 a token saw the
+  other sessions' devices. The guard now passes on only the device of the caller's own lease, and an
+  answer it cannot read as a device list becomes an empty list. With one session the answer is
+  what it was.
+- Worker guard: a `lease.release` that Simlock answered with an error still freed the guard's
+  session, while the lease went on running on Simlock. This applied at every limit before this
+  change, at 1 too: a client could hold more live leases than `limits.maxSessions` allows, by
+  releasing each one in a way Simlock refuses and leasing again. The guard now frees the session
+  only when Simlock says the lease was released, as it takes one only when Simlock granted the
+  lease. A lease that ended on Simlock without that (its TTL ran out, or the session was closed) is
+  dropped when the next lease finds the guard full, as before.
+- Worker guard: a request for an artifact or for a failed request's diagnostics passed the client's
+  `x-agent-device-lease-id` header on to Simlock unchecked, and Simlock reads from it whose lease
+  the request is about. The guard now refuses such a request when the header names a lease that is
+  not the caller's (`403`), as it already did for uploads.
+- The three fixes above are unit-tested with a guard that runs inside the test and a fake Simlock
+  (`packages/cli/src/guard/guard.test.ts` 23, 27, 28); not run through a real guard on a device.
 - A worker guard passes two more exact argument lists: the read and the boolean write of the iOS
   simulator's `ReduceMotionEnabled` default (`simctl spawn … defaults read|write
   com.apple.Accessibility ReduceMotionEnabled`, the write with `-bool true` or `-bool false`), and no

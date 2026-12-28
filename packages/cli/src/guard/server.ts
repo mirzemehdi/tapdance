@@ -684,6 +684,20 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(value));
   };
 
+  /**
+   * The answer to `devices` with only the entries whose id is one of `own` (the caller's lease's
+   * device). A refusal (an `error` and no `result`) names no device and is kept; an answer of any
+   * other shape becomes an empty list, since what it holds cannot be told apart.
+   */
+  const ownDevices = (data: unknown, own: ReadonlySet<string>, requestId: unknown): unknown => {
+    const record = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+    if (record(data) && record(data["error"]) && data["result"] === undefined) return data;
+    const inner = record(data) && record(data["result"]) && record(data["result"]["data"]) ? data["result"]["data"] : undefined;
+    if (!record(data) || !inner || !Array.isArray(inner["devices"])) return { jsonrpc: "2.0", id: requestId ?? null, result: { ok: true, data: { devices: [] } } };
+    inner["devices"] = inner["devices"].filter((d) => record(d) && own.has(String(d["id"])));
+    return data;
+  };
+
   /** A JSON-RPC reply that reports success: no `error` member and no `result.ok === false`. */
   const rpcSucceeded = (data: unknown): boolean => {
     if (data === null || typeof data !== "object" || Array.isArray(data)) return false;
@@ -1124,9 +1138,23 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
           }
           await decide("allow", { command: call.command ?? call.method, ...(call.leaseId ? { leaseId: call.leaseId } : {}) });
           const owner_ = token.id;
-          await forward(req, res, Buffer.from(JSON.stringify(parsed)), undefined, (text) => learnIds(text, "artifactId", artifacts, owner_));
-          // `close` ends the session; ownership lasts until the lease is released or expires.
-          if (call.method === "lease.release") {
+          let rewrite: ((data: unknown) => unknown) | undefined;
+          if (call.command === "devices") {
+            // Simlock answers `devices` with the device of every lease its principal holds, and every
+            // guard token is that one principal: only the device of the caller's own lease is passed on.
+            const detail = await doFetch(`${upstream.baseUrl}/v1/leases/${call.leaseId!}`, { headers: upstreamHeaders }).catch(() => undefined);
+            const lease = detail?.ok ? ((await detail.json().catch(() => ({}))) as { lease?: { udid?: unknown; address?: unknown; deviceId?: unknown } }).lease : undefined;
+            const own = new Set([lease?.udid, lease?.address, lease?.deviceId].filter((v): v is string => typeof v === "string" && v !== ""));
+            rewrite = (data) => ownDevices(data, own, (parsed as { id?: unknown }).id);
+          }
+          // A release frees the session only when Simlock says it released the lease, as an allocate
+          // takes one only when Simlock granted it: a refused release leaves the lease running there.
+          let released = false;
+          if (call.method === "lease.release") rewrite = (data) => ((released = rpcSucceeded(data)), data);
+          const answer = await forward(req, res, Buffer.from(JSON.stringify(parsed)), rewrite, (text) => learnIds(text, "artifactId", artifacts, owner_));
+          // `close` ends the session; ownership lasts until the lease is released or expires
+          // (`activeLeases` drops a lease that ended without a release that succeeded).
+          if (call.method === "lease.release" && answer.ok && released) {
             owners.delete(call.leaseId!);
             physicalLeases.delete(call.leaseId!);
             await shareLinks.endLease(call.leaseId!, "lease released");
@@ -1204,6 +1232,13 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
             await decide("deny", { reason: "artifact belongs to another client or is unknown" });
             return send(res, 404, "NOT_FOUND", "No such artifact for this token");
           }
+          // Simlock reads the lease, and with it whose artifacts these are, from this header, which is
+          // passed on: it may only name one of this token's leases, as for an upload.
+          const artifactLease = req.headers["x-agent-device-lease-id"];
+          if (artifactLease !== undefined && (typeof artifactLease !== "string" || owners.get(artifactLease) !== token.id)) {
+            await decide("deny", { reason: "artifact request names a lease that is not this token's" });
+            return send(res, 403, "FORBIDDEN", "refused: lease is not one of yours on this worker");
+          }
           await decide("allow", { command: "artifact download" });
           await forward(req, res);
           return;
@@ -1220,6 +1255,12 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
           if (!leaseId) {
             await decide("deny", { reason: "diagnostics of a session this token does not own" });
             return send(res, 404, "NOT_FOUND", "No such session for this token");
+          }
+          // The lease header is passed on to Simlock: it may only name the lease this session is of.
+          const diagnosticsLease = req.headers["x-agent-device-lease-id"];
+          if (diagnosticsLease !== undefined && diagnosticsLease !== leaseId) {
+            await decide("deny", { reason: "diagnostics request names a lease that is not this session's", leaseId });
+            return send(res, 403, "FORBIDDEN", "refused: lease is not one of yours on this worker");
           }
           await decide("allow", { command: "diagnostics", leaseId });
           await forward(req, res);

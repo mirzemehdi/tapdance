@@ -302,16 +302,22 @@ export function registerGuardCommands(worker: Command, globals: () => GlobalOpti
         const { policy, path } = await loadPolicy();
         if (o.maxSessions !== undefined) {
           const raw = JSON.parse(await readFile(path, "utf8")) as Record<string, any>;
-          raw["limits"] = { ...(raw["limits"] ?? {}), maxSessions: /^\d+$/.test(o.maxSessions) ? Number(o.maxSessions) : o.maxSessions };
+          raw["limits"] = { ...(raw["limits"] ?? {}), maxSessions: /^[1-9]\d?$/.test(o.maxSessions) ? Number(o.maxSessions) : o.maxSessions };
           const next = GuardPolicySchema.safeParse(raw);
           if (!next.success) throw new TapdanceError("USAGE", `--max-sessions must be a whole number from 1 to 16, not "${o.maxSessions}"`);
           const from = policy.limits.maxSessions;
           const to = next.data.limits.maxSessions;
           if (to !== from) await writeFile(path, `${JSON.stringify(next.data, null, 2)}\n`, { mode: 0o600 });
-          out.result({ path, policy: next.data, maxSessions: { from, to }, appliesAt: "guard-start" }, () =>
+          // Said wherever the limit is above 1: this output is what every owner who raises it reads.
+          const sharedHost =
+            to > 1
+              ? 'With more than one session, the devices of every session run on this one host under this one account, and the guard does not keep them apart there: read "Several sessions at once" in docs/security/device-only-mode.md.'
+              : undefined;
+          out.result({ path, policy: next.data, maxSessions: { from, to }, appliesAt: "guard-start", ...(sharedHost ? { sharedHost } : {}) }, () =>
             [
               path,
               to === from ? `limits.maxSessions is already ${to}; nothing changed.` : `limits.maxSessions: ${from} → ${to}`,
+              ...(sharedHost ? [sharedHost] : []),
               "A guard reads its policy only when it starts: one that is running keeps the limit it started with until it is restarted.",
               dim("This command restarts nothing. When no lease is running: `tapdance worker guard uninstall`, then `tapdance worker guard install` (or stop and start `tapdance worker guard start`)."),
             ].join("\n"),

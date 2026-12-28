@@ -521,6 +521,11 @@ describe("a session lease this computer has no guard token for any more (mocked 
       hint: "Release it in the session that holds it with `tapdance device release`, or wait until it ends, then lease again.",
       retryable: true,
     });
+    // The rest of what a user of Tapdance Cloud gets: the exit code of the same refusal without the
+    // mark, nothing of the self-hosted advice, and the guard's mark beside what the details held before.
+    expect(e.exitCode).toBe(new TapdanceError("NO_CAPACITY", "x").exitCode);
+    expect(JSON.stringify(e)).not.toContain("policy.json");
+    expect(e.details).toEqual({ action: "lease", backendCode: "COMMAND_FAILED", reason: "SESSION_LIMIT" });
     expect(asks).toHaveLength(1);
     expect(asks[0]).toContain("lease.allocate");
   });
