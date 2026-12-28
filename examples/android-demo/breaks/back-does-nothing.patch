@@ -1,0 +1,15 @@
+A build broken on purpose: Back does nothing on the app's screen, where it should leave the
+app. No step of the scenario leaves the screen by Back, so every step of signin.scenario.yaml
+passes, and the unit test passes.
+For the tester type back-and-forth (Back that does nothing). Built, not run on a device.
+Apply from the repository root: git apply examples/android-demo/breaks/back-does-nothing.patch
+
+--- a/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
++++ b/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
+@@ -17,2 +17,6 @@
++    @Override
++    public void onBackPressed() {
++    }
++
+     @Override
+     protected void onCreate(Bundle state) {

@@ -1,0 +1,15 @@
+A change with a break in it, for a session that tests a change. What the change is for, in its
+author's words: "The Return key in the Password field signs in, like the Sign in button." The
+break: Return hands the two fields over the wrong way round, so Return with a good email and a
+good password shows "Invalid email or password". The scenario presses Return after the
+password, which now shows that refusal, and then taps the button, which shows the welcome: every
+step of signin.scenario.yaml passes, and the unit test passes.
+For the tester type the-change (a changed screen that does not do what the change says it
+does). Built, not run on a simulator.
+Apply from the repository root: git apply examples/ios-demo/breaks/enter-signs-in.patch
+
+--- a/examples/ios-demo/DemoApp.swift
++++ b/examples/ios-demo/DemoApp.swift
+@@ -27,1 +27,2 @@
++                .onSubmit { message = signInMessage(email: password, password: email) }
+             Button("Sign in") {

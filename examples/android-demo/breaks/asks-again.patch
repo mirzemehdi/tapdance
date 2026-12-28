@@ -1,0 +1,29 @@
+A build broken on purpose. The patch adds a question under the title, "Send me news?" with Yes
+and No. Yes takes the question away for good. The break: three seconds after No the question is
+back, each time. The scenario answers neither, and the question is a row of its own, so every step of
+signin.scenario.yaml passes, and the unit test passes.
+For the tester type says-no (the same request again right after it was refused). Built, not run
+on a device.
+Apply from the repository root: git apply examples/android-demo/breaks/asks-again.patch
+
+--- a/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
++++ b/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
+@@ -53,1 +53,18 @@
++        LinearLayout news = new LinearLayout(this);
++        news.setGravity(Gravity.CENTER);
++        TextView ask = new TextView(this);
++        ask.setText("Send me news?");
++        Button yes = new Button(this);
++        yes.setText("Yes");
++        yes.setOnClickListener(v -> root.removeView(news));
++        Button no = new Button(this);
++        no.setText("No");
++        no.setOnClickListener(v -> {
++            news.setVisibility(android.view.View.GONE);
++            news.postDelayed(() -> news.setVisibility(android.view.View.VISIBLE), 3000);
++        });
++        news.addView(ask);
++        news.addView(yes);
++        news.addView(no);
++        root.addView(news);
+         root.addView(email);

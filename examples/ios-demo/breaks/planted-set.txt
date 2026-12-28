@@ -1,0 +1,13 @@
+fixed-text-size.patch
+misspelt-title.patch
+error-at-start.patch
+plain-password-field.patch
+refusal-clears-email.patch
+stale-welcome.patch
+double-sign-in.patch
+colour-only-refusal.patch
+password-in-preferences.patch
+icon-name-button.patch
+asks-again.patch
+forgets-email-on-return.patch
+sign-out-keeps-password.patch

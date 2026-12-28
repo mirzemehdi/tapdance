@@ -75,6 +75,12 @@ file means the code exists, not that it has been tested on every platform.
   change without a restart, and a simulator that has no such default. The MCP tools and a tester
   type's brief on iOS were not run.
 
+- The demo apps (`examples/android-demo`, `examples/ios-demo`) have more builds broken on purpose as
+  patch files under `breaks/`: fourteen for the Android app and thirteen for the iOS app, each putting
+  into the app one thing that a tester type's list of findings names, and `breaks/planted-set.txt`,
+  the list of those that apply together. Each was built and passes the unit test. None has been run
+  on a device or followed by an agent.
+
 ### Changed
 
 - A tester type's brief and a persona's brief say five things a session that followed one had to

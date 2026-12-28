@@ -1,0 +1,21 @@
+A build broken on purpose: when the app comes back to the front after it was left with Home,
+the Email field is empty, while the app was running all the time. The scenario never leaves the
+app, so every step of signin.scenario.yaml passes, and the unit test passes.
+For the tester type interrupted (typed text lost after coming back). Built, not run on a device.
+Apply from the repository root: git apply examples/android-demo/breaks/forgets-email-on-return.patch
+
+--- a/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
++++ b/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
+@@ -54,1 +54,2 @@
++        emailField = email;
+         root.addView(password);
+@@ -59,1 +60,9 @@
++
++    private EditText emailField;
++
++    @Override
++    protected void onRestart() {
++        super.onRestart();
++        emailField.setText("");
++    }
+ }

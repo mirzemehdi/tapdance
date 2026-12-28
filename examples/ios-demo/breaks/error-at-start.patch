@@ -1,0 +1,14 @@
+A build broken on purpose: the screen opens with "Invalid email or password" under the button,
+before anything was typed. A sign-in replaces the text, so every step of signin.scenario.yaml
+passes, and the unit test passes.
+For the tester type first-run (an error before you entered anything). Built, not run on a
+simulator.
+Apply from the repository root: git apply examples/ios-demo/breaks/error-at-start.patch
+
+--- a/examples/ios-demo/DemoApp.swift
++++ b/examples/ios-demo/DemoApp.swift
+@@ -15,3 +15,3 @@
+-    @State private var message = ""
++    @State private var message = signInMessage(email: "", password: "")
+ 
+     var body: some View {

@@ -1,0 +1,18 @@
+A change with a break in it, for a session that tests a change. What the change is for, in its
+author's words: "The Enter key in the Password field signs in, like the Sign in button." The
+break: Enter hands the two fields over the wrong way round, so Enter with a good email and a
+good password shows "Invalid email or password". The scenario taps the button and does not
+press Enter, so every step of signin.scenario.yaml passes, and the unit test passes.
+For the tester type the-change (a changed screen that does not do what the change says it
+does). Built, not run on a device.
+Apply from the repository root: git apply examples/android-demo/breaks/enter-signs-in.patch
+
+--- a/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
++++ b/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
+@@ -51,2 +51,6 @@
++        password.setOnEditorActionListener((v, action, event) -> {
++            result.setText(SignIn.message(password.getText().toString(), email.getText().toString()));
++            return true;
++        });
+ 
+         root.addView(title);

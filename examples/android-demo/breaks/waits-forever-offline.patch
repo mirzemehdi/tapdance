@@ -1,0 +1,23 @@
+A build broken on purpose. The patch makes Sign in ask whether the device has a network (the
+app sends nothing). The break: with no network, a tap on Sign in shows "Signing in..." and
+nothing more, with no word that the network is gone, also after the network is back. With a
+network the app is as before, so every step of signin.scenario.yaml passes on a device that
+has one, and fails at the welcome on a device that has none. The unit test passes.
+For the tester type offline (a spinner that never ends, with no word that the network is gone;
+here a text in place of a spinner). Built, not run on a device.
+Apply from the repository root: git apply examples/android-demo/breaks/waits-forever-offline.patch
+
+--- a/examples/android-demo/AndroidManifest.xml
++++ b/examples/android-demo/AndroidManifest.xml
+@@ -3,1 +3,2 @@
++    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+--- a/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
++++ b/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
+@@ -47,1 +47,6 @@
++            android.net.ConnectivityManager net = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
++            if (net.getActiveNetwork() == null) {
++                result.setText("Signing in...");
++                return;
++            }
+             String e = email.getText().toString();

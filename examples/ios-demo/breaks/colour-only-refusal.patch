@@ -1,0 +1,22 @@
+A build broken on purpose: a refused sign-in shows a red bar under the button and no text, so
+the refusal is a colour only and is not in the UI tree. The scenario's sign-in is accepted and
+shows the welcome as before, so every step of signin.scenario.yaml passes, and the unit test
+passes.
+For the tester types accessibility-by-tree (an error that is not in the tree) and odd-input (a
+value refused with no message). Built, not run on a simulator.
+Apply from the repository root: git apply examples/ios-demo/breaks/colour-only-refusal.patch
+
+--- a/examples/ios-demo/DemoApp.swift
++++ b/examples/ios-demo/DemoApp.swift
+@@ -13,1 +13,2 @@
++    @State private var refused = false
+     @State private var email = ""
+@@ -29,2 +30,4 @@
++                refused = !signInAccepts(email: email, password: password)
++                if refused { message = "" }
+             }
+             .buttonStyle(.borderedProminent)
+@@ -33,2 +36,3 @@
++            if refused { Color.red.frame(height: 24).accessibilityHidden(true) }
+         }
+         .padding(24)

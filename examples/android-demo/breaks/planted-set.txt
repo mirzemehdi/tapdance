@@ -1,0 +1,14 @@
+clipped-label.patch
+misspelt-title.patch
+plain-password-field.patch
+error-at-start.patch
+waits-forever-offline.patch
+refusal-clears-email.patch
+double-sign-in.patch
+stale-welcome.patch
+colour-only-refusal.patch
+unlabelled-button.patch
+asks-again.patch
+back-does-nothing.patch
+forgets-email-on-return.patch
+sign-out-keeps-password.patch

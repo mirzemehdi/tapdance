@@ -1,0 +1,19 @@
+A build broken on purpose: a button with a cross, between the Password field and Sign in,
+empties both fields. It has an icon and no label, so a screen reader has nothing to announce
+for it. The scenario does not tap it, so every step of signin.scenario.yaml passes, and the
+unit test passes.
+For the tester type accessibility-by-tree (a control with nothing to announce). Built, not run
+on a device.
+Apply from the repository root: git apply examples/android-demo/breaks/unlabelled-button.patch
+
+--- a/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
++++ b/examples/android-demo/src/dev/tapdance/demo/MainActivity.java
+@@ -55,1 +55,8 @@
++        android.widget.ImageButton clear = new android.widget.ImageButton(this);
++        clear.setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
++        int side = (int) (48 * getResources().getDisplayMetrics().density);
++        clear.setMinimumWidth(side);
++        clear.setMinimumHeight(side);
++        clear.setOnClickListener(v -> { email.setText(""); password.setText(""); });
++        root.addView(clear, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+         root.addView(signIn);
