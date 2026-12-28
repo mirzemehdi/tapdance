@@ -336,6 +336,78 @@ platform: it says why, and names the type and its file.
 list's entry with `task` when the file has one, `app` and `platform` are what was passed, and
 `brief` is the text. The MCP tool `get_persona_brief` gives `{ persona, brief }`.
 
+## Several at once on one machine
+
+> **Status:** not run. What this section says about sessions and leases is how every Tapdance
+> session works ([session identity](cli-reference.md#session-identity)). Several sessions that each
+> follow a brief at the same time on one machine have not been recorded, and
+> `tapdance proof summary` has not read a real run's findings ([STATUS.md](../STATUS.md), rows Y-30
+> and Y-32). The count of findings in the summary is not in release 0.15.0.
+
+One session follows one brief on one device. Tapdance starts no session. For several personas or
+tester types at the same time, your agent starts one session for each, and each session does its
+whole brief by itself: its own lease, its own scenario file, its own run folder, its own release.
+
+**Each session needs a session id of its own.** Tapdance ties a lease to the session id, and reads
+that id from the environment: `TAPDANCE_SESSION_ID` first, then your agent's own session variable,
+then one id for your user ([session identity](cli-reference.md#session-identity)). Sessions your
+agent starts from inside one session get the same id: they inherit your agent's variable, or there
+is none and they are all your user's one session. So each session sets `TAPDANCE_SESSION_ID` before
+its first `tapdance` command:
+
+```bash
+export TAPDANCE_SESSION_ID=persona-new-and-in-a-hurry
+tapdance persona show new-and-in-a-hurry --app com.example.app --platform android
+```
+
+The id is a name of letters, digits, dots, dashes, underscores and colons, at most 128 characters,
+and each session has a different one. The variable must be set for every `tapdance` command of that
+session. `tapdance --session <id>` does the same for one command.
+
+The MCP server your agent starts (`tapdance mcp`) has one session for all the calls it gets.
+Sessions that share one MCP server therefore share one device, whatever each sets in its shell.
+Such sessions use the commands (a brief gives every call as a command too), or each starts an MCP
+server of its own with its `TAPDANCE_SESSION_ID` in the server's `env`:
+[connect your agent](agents.md#step-2-add-the-mcp-server) shows where that is set.
+
+**Without ids of their own, the sessions are one session.** They share one lease: the first
+`tapdance device lease` gets a device, the next is refused with `LEASE_ALREADY_HELD` (the MCP tool
+`lease_device` returns the device already held), and every tap, text and start of the app goes to
+that one device. The sessions then change each other's screens.
+
+**Each session writes into its own folder.** A persona's brief names the scenario file
+`persona-<name>.scenario.yaml` and the run folder `runs/persona-<name>`; a tester type's brief names
+`tester-<name>.scenario.yaml` and `runs/tester-<name>`. Two sessions on different personas or types
+therefore write different files. Two sessions that follow the same persona or type in one project
+folder would write the same files.
+
+**One result for all of them.** When the sessions are done, one command reads their run folders and
+writes `summary.html`, `summary.json` and `summary-message.txt`
+([`tapdance proof summary`](cli-reference.md#proof-summary)):
+
+```bash
+tapdance proof summary runs/persona-new-and-in-a-hurry runs/persona-reads-and-goes-back runs/persona-tries-to-get-in --out runs/summary
+```
+
+It gives one verdict for all the runs, a row for each run, and what each run found, counted. A
+finding changes no verdict. A session that left no run folder is a row that says so when its
+folder is named, and the verdict is then not a pass.
+
+**A machine holds only so many devices.** How many emulators or simulators run at the same time
+depends on the machine: an 8 GB machine runs one, 16 GB or more runs several
+([quick start](quick-start.md)). A lease that finds no free device waits in the queue for one:
+`tapdance device lease --wait <seconds>` says how long (330 seconds by default). After that the
+lease is refused with `NO_CAPACITY` or `TIMEOUT`, and the session can ask again. A machine behind
+the [worker guard](security/device-only-mode.md) serves one session at a time until its owner
+raises `limits.maxSessions`. The budgets add up the same whether the sessions run at once or one
+after another. On iOS the persona `on-the-move` and the tester type `offline` get no brief: they
+are for Android only.
+
+On GitHub, [several testers at once](guides/pull-request-proof.md#several-testers-at-once) is a
+different thing: a job matrix replays scenario files that sessions saved before, each on a runner
+with an emulator of its own. Here the sessions are live: your agent follows the briefs, on one
+machine.
+
 ## Limits
 
 - **The replay runs once, with every device variant put back.** It comes after the last type, so a
@@ -353,7 +425,9 @@ list's entry with `task` when the file has one, `app` and `platform` are what wa
 
 - It runs nothing. There is no command that makes an agent follow a brief, and no model is called.
 - It does not run types at the same time, and it does not run one persona on several devices.
-  Several personas at the same time on one machine are not built, and were not run. The run
+  Several personas at the same time on one machine are several sessions of your agent
+  ([several at once on one machine](#several-at-once-on-one-machine)): Tapdance has no command
+  that starts them, and no such run was recorded. The run
   folders of sessions that are done are read into one result by
   [`tapdance proof summary`](cli-reference.md#proof-summary), and on GitHub the saved sessions can
   be replayed at the same time, as the legs of a job matrix

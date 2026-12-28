@@ -579,7 +579,10 @@ asked for. `app` and `platform` are what was passed, and `brief` is the text. Th
 - One brief is one type. Several types one after another in one session are a
   [persona](personas.md): a name, one line and the types it is made of, printed as one brief by
   `tapdance persona show` (unit-tested, and one brief was followed once on an Android emulator).
-  Types done at the same time are not built. The saved sessions of several types can be replayed
+  Types done at the same time are not built. Several types at the same time on one machine are
+  several sessions of your agent, each with a session id of its own
+  ([several at once on one machine](personas.md#several-at-once-on-one-machine)); no such run was
+  recorded. The saved sessions of several types can be replayed
   at the same time on GitHub, as the legs of a job matrix
   ([several testers at once](guides/pull-request-proof.md#several-testers-at-once)).
 - The SDK has the same as functions: `listTesterTypes`, `getTesterType`, `testerBrief`,

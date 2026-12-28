@@ -101,6 +101,10 @@ drives your app, and brings back screenshots, videos and logs. You don't need to
 | [Find out why it crashed](docs/use-cases.md#find-out-why-it-crashed) | "The app crashes after login. Get the crash log and tell me why." | The crash log, the steps that cause it, and the agent's explanation. |
 | [Make a repeatable test](docs/use-cases.md#make-a-repeatable-test) ◐ | "Turn what you just did into a scenario file and run it again on iOS and Android." | A scenario file in your repo, and PASS, FAIL or UNSURE for each run. Each run also writes `proof.html`, one page with the result and the screenshots of its checkpoints. |
 | [Check accessibility](docs/use-cases.md#check-accessibility) | "Check the sign-up screens for unlabelled buttons and small touch targets, then try the largest text size." | A list of problems per screen, with screenshots. |
+| [Test as one kind of person](docs/tester-types.md) ◐ | "Be the tester who reads everything, on the sign-up flow. Tell me what you found." | How the session ended and each finding with its evidence label: `screenshot` when the run holds a picture of that screen, `none` when it does not. Also a scenario file of what your agent did, and PASS, FAIL or UNSURE for its replay. |
+| [Run the security tester](docs/tester-types.md#the-security-type) ◐ | "Run the Tapdance security tester on my app." | The same, from the tester type `security`: what it could get at that the app should keep from it. A session with no finding is no proof that the app is secure. |
+| [Test as each persona](docs/personas.md#several-at-once-on-one-machine) ◐ | "Test my app the way each Tapdance persona would, and give me one result." | A run folder for each persona, with its `proof.html` and its findings. Then `summary.html`: one verdict for all the runs, and a row for each run with its findings counted. |
+| [Run every tester type](docs/personas.md#several-at-once-on-one-machine) ◐ | "Run every Tapdance tester type on my app and give me one summary of the findings." | A run folder for each tester type, and the same `summary.html` for all of them. |
 | [See a screen in light, dark and large text](docs/scenarios.md#a-screen-matrix) ◐ | "Run the sign-in scenario as a screen matrix and show me the picture." | The last screen in light and dark, each at the default and the largest text size, side by side in one picture, with a note for texts that may be cut off. |
 | [Measure performance](docs/use-cases.md#measure-performance) ◐ | "Scroll the feed for 30 seconds and tell me how many frames were janky." | Frame and memory numbers. |
 | [Test in-app purchases](docs/use-cases.md#test-in-app-purchases) ◐ | "Buy the monthly subscription with the test account and check that the premium badge appears." | The purchase checked; the agent asks you when a sign-in needs a person. |
@@ -110,6 +114,24 @@ drives your app, and brings back screenshots, videos and logs. You don't need to
 Each row links to a page that shows what the agent does behind the scenes, how to do the same by hand,
 and where the files land. Rows marked ◐ work in part: for example, iPhone simulators report memory but
 not frame health. The linked page says what has not run on a real phone yet.
+
+### Testing as a kind of person
+
+A [tester type](docs/tester-types.md) is one kind of person using your app: someone in a hurry,
+someone who reads every word. A [persona](docs/personas.md) is tester types in a row, done in one
+session. `tapdance tester list` and `tapdance persona list` name them. When you ask for one, your
+agent prints its brief (`tapdance tester show <name>` or `tapdance persona show <name>`), follows it
+on a leased phone, saves what it did as a scenario file, replays that file and adds its findings to
+the run.
+
+- **The testing is your agent's, on your agent's own account.** Tapdance runs no tester and calls no
+  model.
+- **It is not a guarantee.** A session with no finding does not show that nothing is wrong. A finding
+  never changes a run's verdict. Each brief has a budget of steps and minutes and tells your agent to
+  stop there.
+- **One session holds one phone.** Several testers at the same time are several sessions of your
+  agent, each with a session id of its own. How many run at once is what the machine can hold:
+  [several at once on one machine](docs/personas.md#several-at-once-on-one-machine).
 
 ## Or set it up by hand
 
