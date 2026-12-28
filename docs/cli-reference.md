@@ -213,7 +213,7 @@ tapdance device renew [--ttl <minutes>]
 tapdance device release [--stop-machine]
 tapdance device request-human --reason <text> [--wait <seconds> | --no-wait]
 tapdance device request-human --cancel
-tapdance device clipboard <get | set <text>>
+tapdance device clipboard <get [--length] | set <text>>
 tapdance device crashes [--app <id>] [--pull <name|latest>] [-o <file>]
 tapdance device links [--minutes <n>]
 tapdance device done
@@ -305,7 +305,10 @@ waiting `request-human` in another process then exits 13. Use it for a Google si
 or a CAPTCHA: the person types secrets on the device, never in chat.
 
 `device clipboard get` prints what is on the device clipboard (what a Copy button or the share sheet
-copied); `device clipboard set <text>` puts text there before a paste test.
+copied); `device clipboard set <text>` puts text there before a paste test. `device clipboard get
+--length` prints how many characters the clipboard holds and none of them (`--json`:
+`data.length`, and no `text`), to check that something is there without its content entering the
+answer; with `set` it is a usage error (unit-tested, not yet run on a device).
 
 `device done` tells the agent you finished what it asked for with `request_human` (for example
 signing in); the viewer's **Hand back** does the same.
@@ -1964,66 +1967,71 @@ Usage: tapdance device [options] [command]
 Lease, inspect and release this session's device
 
 Options:
-  -h, --help                        display help for command
+  -h, --help                           display help for command
 
 Commands:
-  lease [options]                   Lease one emulator or simulator for this
-                                    session
-  request-human [options]           Ask a person to do something on the device
-                                    (sign in, approve a purchase, solve a
-                                    check); waits until they hand back, or
-                                    returns at once with --no-wait
-  clipboard <action> [text]         Read (get) or write (set <text>) the device
-                                    clipboard: paste flows, checking what a Copy
-                                    button copied
-  storekit [action] [file]          Not available: StoreKit configuration files
-                                    need Xcode's scheme; says what to use
-                                    instead
-  links [options]                   Links apps asked the system to open lately
-                                    (mailto:, App Store, Settings, web): scheme,
-                                    URL and whether anything opened it; checks a
-                                    link-out on a simulator without Mail
-  crashes [options]                 iOS: list the leased simulator's crash
-                                    reports (.ips) since the lease began, or
-                                    pull one with a summary of the crashed
-                                    thread
-  done                              Tell the agent you finished what it asked
-                                    for (request_human), e.g. after signing in
-  profile                           Device profiles: an emulator you set up once
-                                    (signed in, configured) that leases boot
-                                    from
-  status                            Show this session's device and lease
-  renew [options]                   Extend this session's lease now
-  release [options]                 Release this session's device (it is wiped)
-  setting [options] <name> [value]  Change (or, without a value, read) a device
-                                    setting: wifi, bluetooth, airplane,
-                                    mobile-data, location, animations,
-                                    appearance, text-size, faceid, touchid,
-                                    fingerprint, permission, reset-keychain,
-                                    orientation, status-bar-time,
-                                    browser-first-run, language, high-contrast.
-                                    Values: on|off for the switches; appearance
-                                    light|dark|toggle; orientation
-                                    portrait|landscape|landscape-left|landscape-right|portrait-upside-down;
-                                    browser-first-run off. The iOS simulator's
-                                    clock is the Mac's and cannot be set
-  push [options] <path>             Copy a file onto the device (Android shared
-                                    storage or a debuggable app's sandbox; iOS
-                                    Photos, the Files app, or an app's
-                                    Documents)
-  pull [options] [devicePath]       Copy a file from the device into this
-                                    session's artifacts
-  notifications [options] <action>  list | open | close | post | tap
-                                    notifications on the device (tap --text
-                                    opens one the way a person does)
-  shell [options] <command...>      Android emulators: run a command with `adb
-                                    shell` inside the leased emulator (not on
-                                    this machine). Put `--` before a command
-                                    that has options: `tapdance device shell --
-                                    ls -la /sdcard`
-  perf [options] <metric>           Measure frames (frame health since the last
-                                    reading) or memory
-  help [command]                    display help for command
+  lease [options]                      Lease one emulator or simulator for this
+                                       session
+  request-human [options]              Ask a person to do something on the
+                                       device (sign in, approve a purchase,
+                                       solve a check); waits until they hand
+                                       back, or returns at once with --no-wait
+  clipboard [options] <action> [text]  Read (get) or write (set <text>) the
+                                       device clipboard: paste flows, checking
+                                       what a Copy button copied
+  storekit [action] [file]             Not available: StoreKit configuration
+                                       files need Xcode's scheme; says what to
+                                       use instead
+  links [options]                      Links apps asked the system to open
+                                       lately (mailto:, App Store, Settings,
+                                       web): scheme, URL and whether anything
+                                       opened it; checks a link-out on a
+                                       simulator without Mail
+  crashes [options]                    iOS: list the leased simulator's crash
+                                       reports (.ips) since the lease began, or
+                                       pull one with a summary of the crashed
+                                       thread
+  done                                 Tell the agent you finished what it asked
+                                       for (request_human), e.g. after signing
+                                       in
+  profile                              Device profiles: an emulator you set up
+                                       once (signed in, configured) that leases
+                                       boot from
+  status                               Show this session's device and lease
+  renew [options]                      Extend this session's lease now
+  release [options]                    Release this session's device (it is
+                                       wiped)
+  setting [options] <name> [value]     Change (or, without a value, read) a
+                                       device setting: wifi, bluetooth,
+                                       airplane, mobile-data, location,
+                                       animations, appearance, text-size,
+                                       faceid, touchid, fingerprint, permission,
+                                       reset-keychain, orientation,
+                                       status-bar-time, browser-first-run,
+                                       language, high-contrast. Values: on|off
+                                       for the switches; appearance
+                                       light|dark|toggle; orientation
+                                       portrait|landscape|landscape-left|landscape-right|portrait-upside-down;
+                                       browser-first-run off. The iOS
+                                       simulator's clock is the Mac's and cannot
+                                       be set
+  push [options] <path>                Copy a file onto the device (Android
+                                       shared storage or a debuggable app's
+                                       sandbox; iOS Photos, the Files app, or an
+                                       app's Documents)
+  pull [options] [devicePath]          Copy a file from the device into this
+                                       session's artifacts
+  notifications [options] <action>     list | open | close | post | tap
+                                       notifications on the device (tap --text
+                                       opens one the way a person does)
+  shell [options] <command...>         Android emulators: run a command with
+                                       `adb shell` inside the leased emulator
+                                       (not on this machine). Put `--` before a
+                                       command that has options: `tapdance
+                                       device shell -- ls -la /sdcard`
+  perf [options] <metric>              Measure frames (frame health since the
+                                       last reading) or memory
+  help [command]                       display help for command
 ```
 
 ### `tapdance device lease`
@@ -2087,6 +2095,8 @@ Read (get) or write (set <text>) the device clipboard: paste flows, checking
 what a Copy button copied
 
 Options:
+  --length    with get: print how many characters the clipboard holds, and none
+              of its content
   -h, --help  display help for command
 ```
 

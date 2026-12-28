@@ -103,6 +103,8 @@ export async function runDeviceOperation(ctx: DeviceOperationContext, handle: Le
       const command = ctx.client.command as unknown as { clipboard: (o: unknown) => Promise<{ text?: string; textLength?: number }> };
       if (op.action === "get") {
         const r = await agentDevice("read the clipboard", () => command.clipboard({ action: "read", ...scope }));
+        // The length alone: the text stays out of the message and the data.
+        if (op.lengthOnly) return { ok: true, message: r?.text ? `The clipboard holds ${r.text.length} character(s)` : "The clipboard is empty", data: { length: r?.text?.length ?? 0 } };
         return { ok: true, message: r?.text ? `Clipboard: ${r.text.slice(0, 200)}` : "The clipboard is empty", data: { text: r?.text ?? "" } };
       }
       if (op.text.length > 64 * 1024) throw new TapdanceError("USAGE", "Clipboard text is limited to 64 KB");

@@ -338,12 +338,13 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "clipboard",
     title: "Read or write the clipboard",
-    description: "Read the device clipboard (action get: what a Copy button or share sheet copied) or set it (action set with text) before a paste test. Some Android emulator images have no clipboard shell command and answer NOT_SUPPORTED.",
-    input: z.object({ action: z.enum(["get", "set"]), text: z.string().max(65_536).optional() }).strict(),
+    description: "Read the device clipboard (action get: what a Copy button or share sheet copied) or set it (action set with text) before a paste test. With length_only: true, get answers how many characters the clipboard holds (data.length) and none of its content. Some Android emulator images have no clipboard shell command and answer NOT_SUPPORTED.",
+    input: z.object({ action: z.enum(["get", "set"]), text: z.string().max(65_536).optional(), length_only: z.boolean().optional() }).strict(),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     run: async (t, a) => {
       if (a["action"] === "set" && typeof a["text"] !== "string") throw new TapdanceError("USAGE", "clipboard set needs text");
-      return json(await t.device(a["action"] === "get" ? { kind: "clipboard", action: "get" } : { kind: "clipboard", action: "set", text: a["text"] as string }));
+      if (a["action"] === "set" && a["length_only"] === true) throw new TapdanceError("USAGE", "length_only goes with action get, not with set");
+      return json(await t.device(a["action"] === "get" ? { kind: "clipboard", action: "get", ...(a["length_only"] === true ? { lengthOnly: true as const } : {}) } : { kind: "clipboard", action: "set", text: a["text"] as string }));
     },
   },
   {

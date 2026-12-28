@@ -995,6 +995,19 @@ describe("iOS gaps (#48-#50)", () => {
     expect(await runDeviceOperation(ctx, handle, { kind: "setting", change: { name: "status-bar-time" } })).toMatchObject({ data: { time: "09:41" } });
     await expect(runDeviceOperation(ctx, handle, { kind: "uninstall", appId: "com.apple.Maps" })).rejects.toThrow(/system app/);
   });
+  // MOCKED agent-device client whose clipboard holds a text. No device.
+  it("a clipboard read that asks for the length answers the length and nothing of the content", async () => {
+    const { runDeviceOperation } = await import("./device-operations.js");
+    const handle = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "ios", deviceId: "U" } as never;
+    const holds = (text: string | undefined) => ({ client: { command: { clipboard: async () => ({ text }) } } as never, scope: {}, exec: (async () => ({ exitCode: 0, stdout: "", stderr: "" })) as never, local: true });
+    const secret = "s3cret-token-1234";
+    const length = await runDeviceOperation(holds(secret), handle, { kind: "clipboard", action: "get", lengthOnly: true });
+    expect(length).toEqual({ ok: true, message: "The clipboard holds 17 character(s)", data: { length: 17 } });
+    expect(JSON.stringify(length)).not.toContain("s3cret");
+    expect(await runDeviceOperation(holds(undefined), handle, { kind: "clipboard", action: "get", lengthOnly: true })).toEqual({ ok: true, message: "The clipboard is empty", data: { length: 0 } });
+    // A plain read answers the content, as before.
+    expect(await runDeviceOperation(holds(secret), handle, { kind: "clipboard", action: "get" })).toEqual({ ok: true, message: `Clipboard: ${secret}`, data: { text: secret } });
+  });
   // MOCKED: a fake lease exec and a fake agent-device client. No device.
   it("reads the animations on Android from the animator duration scale", async () => {
     const { runDeviceOperation } = await import("./device-operations.js");

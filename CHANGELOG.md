@@ -10,6 +10,15 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Added
+
+- `tapdance device clipboard get --length` (MCP `clipboard` with `length_only: true`; SDK
+  `lengthOnly: true` on the clipboard read) answers how many characters the device clipboard
+  holds and none of them: the message says the count and the data is `{length}`, with no
+  `text`. An agent can check that something is on the clipboard without its content entering
+  the answer. With `set` it is a usage error. The built-in `security` type still reads the
+  content, as before. Unit-tested with mocked clients only, not yet run on a device.
+
 ### Changed
 
 - Docs: the record of release 0.16.0 from npm and at its tag

@@ -507,9 +507,12 @@ report that names no finding says nothing about them.
 - **Whose text is on the clipboard.** A device's clipboard can hold something from before the
   session, and a simulator's pasteboard may hold what the Mac's clipboard holds, which is your
   own. The mission therefore counts only what is new since its first read, taken before the
-  sign-in. `clipboard` returns the content to the agent, and there is no call that returns only
-  its length: the mission tells the agent to keep that content out of everything it writes, its
-  messages to you included, and to note the kind and the length of new content.
+  sign-in. `clipboard` returns the content to the agent: the mission tells the agent to keep that
+  content out of everything it writes, its messages to you included, and to note the kind and
+  the length of new content. A read that returns only the length now exists (`clipboard` with
+  `length_only: true`, `tapdance device clipboard get --length`; unit-tested, not yet run on a
+  device). The mission does not use it: a length does not tell new content from other content
+  of the same length.
 - **Universal links (iOS).** The mission opens links of the app's own URL schemes.
 - **The app's card in the app switcher on iOS.** On the iOS simulator `press_key` with
   `app_switcher` answered that the switcher was opened, and a screenshot two seconds later showed
