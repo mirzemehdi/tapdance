@@ -10,6 +10,8 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-28
+
 ### Added
 
 - A finding that proves itself by replay (Y-34): `tapdance finding replay <finding>` (SDK

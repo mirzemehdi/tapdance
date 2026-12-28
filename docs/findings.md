@@ -217,7 +217,7 @@ checkpoint to such a run, and a command that removes or edits a finding (edit th
 A finding can carry its own proof: a scenario that is the run's steps up to the finding's
 checkpoint, then one expectation that says what the screen shows once the finding is fixed.
 Replayed, it fails at its last step while the bug is there and passes after the fix. Tapdance asks
-no model and judges no screenshot: the expectation is yours.
+no model and judges no screenshot: the expectation is yours. It is in release 0.15.0 and later.
 
 ```bash
 tapdance run flows/shop.scenario.yaml --out runs/shop

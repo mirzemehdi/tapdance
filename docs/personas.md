@@ -3,7 +3,8 @@
 > **Status:** unit-tested, and one brief (`reads-and-goes-back`) was followed once, from a shell,
 > on an Android emulator, before the fixes that followed the review of its branch
 > ([evidence](testing/evidence/2026-12-27-personas.md)). The MCP tools, iOS and the other five
-> built-in personas have not run on a device. [STATUS.md](../STATUS.md), row Y-30.
+> built-in personas have not run on a device. In release 0.15.0 and later.
+> [STATUS.md](../STATUS.md), row Y-30.
 
 A persona is a name, one line that says who this is, and the [tester types](tester-types.md) it is
 made of, in the order they are done. It can also have a short task: what this person came to do in
