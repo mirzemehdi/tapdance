@@ -8,11 +8,11 @@ them.
 - Use GitHub's private vulnerability reporting: open the repository's **Security** tab and choose
   **Report a vulnerability**.
 - Include the Tapdance version (`tapdance --version`), your setup (local mode, a host in device-only
-  mode, gateway mode; Mac, Linux with KVM, or a rented Mac), the steps to reproduce, and what an
-  attacker gains.
+  mode, gateway mode, Tapdance Cloud, a GitHub Actions runner; Mac, Linux with KVM, or a rented Mac),
+  the steps to reproduce, and what an attacker gains.
 - `tapdance report` output can help. It redacts tokens it recognises, but read it before you send it.
-- Never include real tokens (`slk_…`, `tdg_…`), join tokens, App Store Connect keys, signing material or
-  other secrets.
+- Never include real tokens (`slk_…`, `tdg_…`, `tdc_…`, `tdv_…`), join tokens, App Store Connect keys,
+  signing material or other secrets.
 
 We will acknowledge the report, agree on a fix and a disclosure date with you, and credit you unless
 you prefer otherwise. Tapdance is a volunteer-run open-source project,
@@ -28,7 +28,7 @@ If the problem is in an upstream project, report it there as well:
 
 | Version | Supported |
 | --- | --- |
-| `main` / 0.1.x | Yes |
+| `main` and the latest release on npm | Yes |
 
 ## Threat model in short
 
@@ -53,6 +53,16 @@ hosts, not the devices.
   and a worker that joins a gateway gives it operator rights; `tapdance worker login` refuses unless you
   pass `--accept-gateway-exec`. Use gateway mode only for dedicated machines. See
   [gateway mode](docs/deployment/gateway-mode.md).
+- **Tapdance Cloud keeps device calls off its API.** With `provider: "cloud"`, the API only creates and
+  starts your account's Android machine and only ever gets the SHA-256 of the guard token; device calls
+  go from your computer straight to the guard on that machine over HTTPS. The API key is sent only to
+  the API URL it was checked against, and a repository's config cannot switch the provider to `cloud`.
+  See [Tapdance Cloud](docs/cloud.md).
+- **The GitHub Actions split the pull request workflow into two jobs.** The job that runs the pull
+  request's code gets no token that can write to GitHub; the job that posts the comment runs none of
+  that code and reads each report as data. This does not protect the verdict itself, or against
+  someone who can push a branch. See
+  [why two jobs](docs/guides/pull-request-proof.md#why-two-jobs).
 - **Remote use needs TLS or a private network.** Simlock, the guard, the viewer and the MCP HTTP server
   speak plain HTTP. `host up` serves the guard over Tailscale. Tapdance refuses to send a token over
   plain `http://` or `ws://` to a public host.
@@ -62,9 +72,10 @@ hosts, not the devices.
   `tapdance gateway token` print newly minted tokens once, unredacted, on purpose: copy them to where
   they belong and keep them out of shell logs, CI output and issue reports.
 - **The repository is untrusted input.** A `tapdance.config.json` in a repository you open cannot set
-  `tools.paths`, `tools.mcpEnabled`, `tools.allowMutation`, `ios.axePath` or `simlock.profilePath`
-  (they are read only from `~/.tapdance/config.json` or the environment), and cannot redirect a saved
-  token ([token binding](docs/configuration.md#token-binding)).
+  `tools.paths`, `tools.mcpEnabled`, `tools.allowMutation`, `ios.axePath`, `simlock.profilePath`,
+  `viewer.host` or `feedback.enabled` (they are read only from `~/.tapdance/config.json` or the
+  environment; [the list](docs/configuration.md#security-settings-are-user-only)), and cannot redirect
+  a saved token ([token binding](docs/configuration.md#token-binding)).
 - **The app under test is untrusted input.** Text on screen and in logs can try to instruct the agent.
   The MCP server tells agents to treat it as data, but Tapdance cannot stop an agent from following it.
 
@@ -80,7 +91,7 @@ The full picture, per token and per platform: [threat model](docs/security/threa
 | App uploads | MCP `install_app` paths must be inside the working directory or a root listed in `TAPDANCE_ALLOWED_ROOTS`. A signed `.ipa` is refused for simulators. An `.aab` is turned into a universal APK with bundletool on the agent's machine before upload. |
 | Host builds and installs from CI | Off by default. The host's owner allow-lists repositories (and optionally protected branches); git and GitHub credentials stay on the host. |
 | External tools | Run with an argument array, never a shell. Only allowed environment variables are passed. Timeouts and output caps apply. Device tools act only on the leased device and refuse caller-supplied device flags. Agents may run only tools in `tools.mcpEnabled`. `asc` runs with `ASC_READ_ONLY=1` for agents unless the user lists it in `tools.allowMutation`; without that, agents are also refused `asc auth` (except `auth status`), `asc workflow` and `asc install-skills`, which print credentials or run shell steps. fastlane, which has no read-only mode, needs that listing too. These keys are read only from the user config. |
-| Secrets | Tokens are redacted from errors, logs, tool output (including the saved output files), MCP responses and `tapdance report` (Simlock `slk_` and pairing `tdg_` secrets, bearer headers, JWTs, PEM private keys, `*_KEY_B64=` values, viewer keys, token-like JSON keys). The operator token is never loaded for agent sessions. Tokens are sent only to the origin they were saved for. |
+| Secrets | Tokens are redacted from errors, logs, tool output (including the saved output files), MCP responses and `tapdance report` (Simlock `slk_` and pairing `tdg_` secrets, Tapdance Cloud `tdc_` API keys, share-link `tdv_` secrets, bearer headers, JWTs, PEM private keys, `*_KEY_B64=` values, viewer keys, token-like JSON keys). The operator token is never loaded for agent sessions. Tokens are sent only to the origin they were saved for. |
 | Browser viewer | Loopback by default; public addresses are refused. One-time key in the URL fragment, then an `HttpOnly` cookie. `Host` and `Origin` checks against DNS rebinding. The token stays on the server side. |
 | MCP over HTTP | `tapdance mcp --http` listens on 127.0.0.1 by default and requires a bearer token (`TAPDANCE_MCP_TOKEN`, or one generated and printed once). Each MCP session gets its own Tapdance session and lease. |
 | Emulation | Tapdance never falls back to software emulation when KVM is missing; it reports the problem instead. |
@@ -100,7 +111,8 @@ root, could see it in `ps` while that runs. More in [gateway mode](docs/deployme
 - **Long-lived Simlock tokens.** Simlock tokens do not expire on their own; revoke the ones you no
   longer need on the gateway. (Pairing tokens expire, 7 days by default.)
 - **Multi-tenant hosting.** Leases are not tenant isolation. A shared, hosted service needs separate
-  hosts or VMs per tenant. Tapdance does not offer one.
+  hosts or VMs per tenant. Tapdance Cloud gives each account its own machine
+  ([docs/cloud.md](docs/cloud.md)); the code in this repository does not isolate tenants on one host.
 - **Network attackers when you skip TLS** or a private network.
 - **Build scripts.** A host build runs the repository's scripts as the hosting account, with no
   sandbox.

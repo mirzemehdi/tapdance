@@ -13,6 +13,7 @@ Closes #
 - [ ] `pnpm build` passes
 - [ ] `pnpm typecheck` passes
 - [ ] `pnpm test` passes (unit)
+- [ ] `pnpm docs:check` passes
 - [ ] `pnpm test:integration` with `TAPDANCE_IT_PLATFORM=...` on real devices (only if device behaviour changed; say which platform and host)
 
 ## Checklist

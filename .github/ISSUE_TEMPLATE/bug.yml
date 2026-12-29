@@ -41,6 +41,8 @@ body:
         - Laptop or Mac as a remote worker behind a gateway
         - Self-hosted Linux KVM worker (Google Cloud N2, OVH, dedicated server)
         - Cloud Mac worker (Scaleway, MacStadium, AWS EC2 Mac)
+        - Tapdance Cloud
+        - GitHub Actions runner
         - Other
     validations:
       required: true

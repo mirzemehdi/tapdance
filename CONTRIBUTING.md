@@ -43,20 +43,23 @@ export TAPDANCE_HOME="$(mktemp -d)"
 | `packages/core` | Contracts: the `DeviceProvider` interface, config schema and loading, errors and exit codes, session identity and records, artifacts, element targets. No I/O to devices. |
 | `packages/provider-simlock` | The only provider today. Talks to a Simlock worker or gateway and to agent-device through Simlock's proxy. Optional AXe backend. |
 | `packages/sdk` | The `Tapdance` class used by the CLI and MCP server, the provider factory, keepalive, host checks (Xcode, Android SDK, KVM), and the external tool registry. `@tapdance/sdk/testing` exports `FakeProvider`. |
-| `packages/mcp` | MCP tool definitions (`tools.ts`) and the stdio and Streamable HTTP server. |
+| `packages/mcp` | MCP tool definitions (`tools.ts`), the session recorder (`recorder.ts`) and the stdio and Streamable HTTP server. |
 | `packages/cli` | The `tapdance` command, the browser viewer, `tapdance report`, and the worker guard for device-only mode (`src/guard/`). |
 | `scripts/gen-cli-index.mjs` | Generates the command index in `docs/cli-reference.md` (`pnpm docs:cli`; `pnpm docs:check` fails when it is stale). |
 | `scripts/host-setup.sh`, `scripts/host-setup.ps1` | One-command host setup: checks and installs prerequisites, then runs `tapdance host up`. |
 | `scripts/field-test/` | Field-test tooling: the CLI and MCP checklist drivers and their JSON checklists. Not shipped. |
 | `patches/` | pnpm patches applied to upstream packages at install: `agent-device@0.22.15.patch` (listed in [NOTICE.md](NOTICE.md)). |
-| `examples/` | Small demo apps for real-device runs (`ios-demo`, `android-demo`). |
+| `actions/`, `examples/workflows/` | The GitHub composite actions `verify`, `comment`, `android-emulator` and `command`, and the three workflows a user copies ([proof on a pull request](docs/guides/pull-request-proof.md)). |
+| `.github/workflows/` | `ci.yml` (typecheck, unit tests and the docs check on every pull request and push to `main`) and `release.yml` (the npm release on a version tag). |
+| `examples/` | Small demo apps for real-device runs (`ios-demo`, `android-demo`, `ios-compat-demo`). |
 | `docs/` | User documentation, the ADR, test procedures and evidence. |
-| `infrastructure/` | Reference Terraform and install scripts. Nothing in `packages/` depends on it. |
+| `infrastructure/` | Reference Terraform and install scripts. `packages/` uses one file of it, `infrastructure/scripts/macos-auto-login.sh` (`packages/cli/src/machine/common.ts`; `scripts/pack-npm.mjs` puts it in the npm package); nothing else in `packages/` depends on it. |
 
 ## Tests
 
-There is no CI yet (STATUS.md Q-11). Run `pnpm test` on your machine before you open a pull request,
-and keep it green.
+CI runs `pnpm typecheck`, `pnpm test` and `pnpm docs:check` on every pull request
+(`.github/workflows/ci.yml`, STATUS.md Q-11). Run `pnpm test` on your machine before you open one, and
+keep it green.
 
 There are two kinds of tests, and they are kept apart on purpose. The details, including the fakes
 and how they are labelled, are in [docs/testing/unit-tests.md](docs/testing/unit-tests.md).
@@ -137,10 +140,10 @@ change to commands, tool names or SDK method signatures.
 
 ## Adding an external tool
 
-External tools (asc, Google's Android CLI, AXe, Maestro, fastlane, xcodebuild) are listed in
-`packages/sdk/src/tools.ts`. The registry holds **integration metadata only**: name, description,
-executable, homepage, license, supported OS, where it runs, version arguments, discovery commands,
-install guidance, allowed environment variables, and an optional read-only switch.
+External tools (bundletool, asc, Google's Android CLI, AXe, Maestro, fastlane, xcodebuild) are
+listed in `packages/sdk/src/tools.ts`. The registry holds **integration metadata only**: name,
+description, executable, homepage, license, supported OS, where it runs, version arguments, discovery
+commands, install guidance, allowed environment variables, and an optional read-only switch.
 
 **Do not add a catalogue of the tool's commands, subcommands or flags.** Arguments are forwarded
 unchanged, so a subcommand added upstream works as soon as the user installs it. Agents learn

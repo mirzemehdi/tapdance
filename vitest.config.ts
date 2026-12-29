@@ -3,7 +3,8 @@ import { defineConfig } from "vitest/config";
 
 const src = (pkg: string, file = "index.ts") => fileURLToPath(new URL(`./packages/${pkg}/src/${file}`, import.meta.url));
 
-// Tests import workspace packages from source, so `pnpm test` needs no build first.
+// Tests import workspace packages from source. `pnpm test` still builds first: many CLI tests start
+// the built CLI.
 const alias = [
   { find: /^@tapdance\/core$/, replacement: src("core") },
   { find: /^@tapdance\/provider-simlock$/, replacement: src("provider-simlock") },
@@ -22,8 +23,9 @@ export default defineConfig({
           name: "unit",
           include: ["packages/*/src/**/*.test.ts"],
           exclude: ["**/*.integration.test.ts"],
-          // Many CLI tests start the built CLI several times. Hosted CI runners (the release workflow's
-          // macOS runner) are slower than a developer's Mac, so vitest's 5 s default is too tight there.
+          // Many CLI tests start the built CLI several times. Hosted CI runners (the Linux runners of the
+          // CI and release workflows) are slower than a developer's Mac, so vitest's 5 s default is too
+          // tight there.
           testTimeout: process.env["CI"] ? 60_000 : 30_000,
         },
       },
