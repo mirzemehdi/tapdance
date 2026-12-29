@@ -55,7 +55,6 @@ async function setup(provider = new FakeRunProvider()) {
 
 const screen = (elements: ScreenInspection["elements"]): ScreenInspection => ({ app: "dev.tapdance.demo", elements, truncated: false, warnings: [] });
 const HOME = screen([{ ref: "@e1", role: "text", label: "Welcome" }, { ref: "@e2", role: "button", label: "Sign out" }]);
-const CART = screen([{ ref: "@e1", role: "text", label: "Your cart" }, { ref: "@e2", role: "button", label: "Pay" }]);
 /** A screen the accessibility audit fails: a button with nothing to announce. */
 const UNLABELLED = screen([{ ref: "@e1", role: "text", label: "Welcome" }, { ref: "@e2", role: "button" }]);
 

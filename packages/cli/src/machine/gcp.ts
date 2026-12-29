@@ -15,7 +15,7 @@ import {
 } from "./common.js";
 import { check, errorTail, parseJson, shJoin, type ExecResult } from "./exec.js";
 import { gcpCost, gcpDiskHourly, gcpRunningHourly, type CostEstimate } from "./cost.js";
-import { resourceName, type MachineRecord } from "./state.js";
+import { type MachineRecord } from "./state.js";
 
 /**
  * Android machines on Google Cloud, made with the user's own logged-in gcloud. Every resource is named

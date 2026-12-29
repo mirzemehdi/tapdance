@@ -29,8 +29,7 @@
   "dependencies": {
     "@tapdance/core": "workspace:*",
     "agent-device": "0.22.15",
-    "ws": "8.23.4",
-    "zod": "4.6.7"
+    "ws": "8.23.4"
   },
   "devDependencies": {
     "@types/ws": "8.18.2"
