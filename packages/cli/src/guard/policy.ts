@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, renameSync, statSync } from "node:fs";
-import { appendFile, chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from "node:fs";
+import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { TapdanceError, redactSecrets, tapdanceHome } from "@tapdance/sdk";
@@ -362,13 +362,14 @@ const clip = (text: string) => {
  */
 export async function audit(entry: AuditEntry, env: NodeJS.ProcessEnv = process.env, maxBytes = AUDIT_MAX_BYTES): Promise<void> {
   const file = join(guardDir(env), "audit.log");
-  await mkdir(guardDir(env), { recursive: true, mode: 0o700 });
-  // Checked and renamed synchronously, so two requests logging at once cannot both rotate.
+  // All of it is synchronous: callers do not wait for each other, and a line must land in the order
+  // it was issued, with its time. So two requests logging at once cannot both rotate either.
+  mkdirSync(guardDir(env), { recursive: true, mode: 0o700 });
   try {
     if (statSync(file).size >= maxBytes) renameSync(file, `${file}.1`);
   } catch {
     // No log yet.
   }
   const line = { at: new Date().toISOString(), ...entry, path: clip(entry.path), ...(entry.reason !== undefined ? { reason: clip(entry.reason) } : {}) };
-  await appendFile(file, `${redactSecrets(JSON.stringify(line))}\n`, { mode: 0o600 });
+  appendFileSync(file, `${redactSecrets(JSON.stringify(line))}\n`, { mode: 0o600 });
 }

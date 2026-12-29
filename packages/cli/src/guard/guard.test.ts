@@ -468,6 +468,16 @@ describe("worker guard vs a malicious remote client", () => {
     expect((await stat(`${file}.1`)).mode & 0o777).toBe(0o600);
   });
 
+  it("writes audit lines in the order they were issued, with times that never go back, when no caller waits", async () => {
+    const home = await mkdtemp(join(tmpdir(), "td-audit-"));
+    const env = { TAPDANCE_HOME: home };
+    const issued = Array.from({ length: 200 }, (_, n) => audit({ method: "GET", path: `/v1/n${n}`, decision: "allow" }, env));
+    await Promise.all(issued);
+    const lines = (await readFile(join(home, "worker", "audit.log"), "utf8")).trim().split("\n").map((l) => JSON.parse(l) as { at: string; path: string });
+    expect(lines.map((l) => l.path)).toEqual(issued.map((_, n) => `/v1/n${n}`));
+    for (let n = 1; n < lines.length; n++) expect(lines[n]!.at >= lines[n - 1]!.at).toBe(true);
+  });
+
   it("disabling a capability in the local policy refuses it", async () => {
     const t = await setup({ allow: { install: false, interaction: true, inspection: true, screenshots: true, recording: false, logs: false, streaming: false, input: false, physicalDevices: false } });
     await t.allocate(t.alice.secret, A);
