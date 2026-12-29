@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { TapdanceError, redactSecrets, toTapdanceError, type ErrorCode } from "@tapdance/core";
 import { queued, reportIn, writeAgain, type AddFindingOptions } from "./add-finding.js";

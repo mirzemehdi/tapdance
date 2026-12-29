@@ -3,7 +3,6 @@ dist/
 *.tsbuildinfo
 tapdance-artifacts/
 .tapdance/
-tapdance.local.json
 *.tfstate
 *.tfstate.*
 .terraform/
