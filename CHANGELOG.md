@@ -10,6 +10,8 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-29
+
 ### Added
 
 - `tapdance device clipboard get --length` (MCP `clipboard` with `length_only: true`; SDK
@@ -59,8 +61,8 @@ file means the code exists, not that it has been tested on every platform.
   password field (read in its code). An empty password field, and a field that is not marked as
   one, are read back as before. When the read-back of a field marked as a password field fails,
   the error's `details` no longer carry the typed text (`details.typed`); other fields keep it. On
-  an Android emulator the released client failed such a fill with `The field reads ""` and a
-  client with this change answered `Filled 8 chars`
+  an Android emulator the released client (0.16.0) failed such a fill with `The field reads ""`
+  and a client with this change answered `Filled 8 chars`
   ([evidence](docs/testing/evidence/2026-12-28-device-answers.md)). The rest is unit-tested with a
   mocked client only: no device run has shown a read-back that fails on a password field, an empty
   password field, or a secure field on iOS.
@@ -69,7 +71,7 @@ file means the code exists, not that it has been tested on every platform.
   filled field its text as its label and as its value, `inspect` leaves out a value that repeats
   the label, and the read-back then read the field as `""`: a fill into a field that is found
   again after the fill, by the text it shows or by an id, failed with `The field reads ""`
-  although the field held what was typed ([seen on an emulator, with the released client
+  although the field held what was typed ([seen on an emulator, with the released client (0.16.0)
   too](docs/testing/evidence/2026-12-28-device-answers.md)). An empty field that shows its hint
   has `""` as its value and still reads `""`, so a fill that did not land still fails, and a
   failed read-back of a field that holds other text says that text. What `tapdance ui inspect`
@@ -85,7 +87,7 @@ file means the code exists, not that it has been tested on every platform.
   refused write only: its write goes through adb's shell command, and its read through the input
   helper it sets up on an emulator, so `tapdance device clipboard get` can answer on the same
   image ([seen on an emulator](docs/testing/evidence/2026-12-28-device-answers.md)). A read that
-  fails has its own words, as before. Seen on an Android emulator: the released client's fix line
+  fails has its own words, as before. Seen on an Android emulator: the fix line of release 0.16.0
   and the new one, and `tapdance device clipboard get --length` answering on the same image
   ([evidence](docs/testing/evidence/2026-12-29-plain-field-readback.md)). The MCP tool is
   unit-tested only.
@@ -113,8 +115,8 @@ file means the code exists, not that it has been tested on every platform.
   run it named the app and not the file, and held no path of the host. On a worker guard, a photo
   the simulator refuses is named by its file name where simctl's words name the guard's staging
   folder, as a path, as a file URL or alone. Seen from the command line on an iPhone 16 simulator,
-  where the released client answered with paths of the host: the pull of a file that is not in the
-  Files app, and a push onto a folder's name in an app's container
+  where the released client (0.16.0) answered with paths of the host: the pull of a file that is
+  not in the Files app, and a push onto a folder's name in an app's container
   ([evidence](docs/testing/evidence/2026-12-28-device-answers.md)). Unit-tested only: a failed
   write into the Files app, the error's `path` and `dest`, and the guard's answer (a mocked
   simctl: simctl's real words for a refused photo were not seen).
