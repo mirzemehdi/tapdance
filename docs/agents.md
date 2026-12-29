@@ -443,11 +443,11 @@ An agent that uses the CLI gets the same brief from
 only its types in a row: the session's budget is the sum of theirs. The run folders of several
 sessions are read into one result by [`tapdance proof summary`](cli-reference.md#proof-summary).
 
-From nothing to a first proof, on Tapdance Cloud (the same prompt is in the [README](../README.md#set-it-up-with-your-agent)):
+From nothing to a first proof, on Tapdance Cloud:
 
 > Set up Tapdance Cloud so you can test my Android app without a machine of mine, following
 > https://github.com/mirzemehdi/tapdance/blob/main/docs/cloud.md ("Set it up"). Install tapdance-cli
-> 0.8.0 or newer with npm (if `tapdance` is not found afterwards, call it as
+> with npm (if `tapdance` is not found afterwards, call it as
 > `$(npm prefix -g)/bin/tapdance`) and run `tapdance init --mode cloud`. Then stop and ask me to run
 > `tapdance login` myself in a terminal on this machine: never ask for the API key and never print
 > it. After that run `tapdance doctor`, add the Tapdance MCP server for this project, lease an
