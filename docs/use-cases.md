@@ -266,8 +266,10 @@ The last line is for iOS.
 **What the agent does**
 
 1. It writes a scenario file by hand: a short YAML list of the same steps it used, such as
-   `launch_app`, `type_text`, `tap`, `expect_visible` and `take_screenshot`. No tool records the steps
-   for it. Ask it to find elements by text or accessibility id, not by the short-lived refs it uses
+   `launch_app`, `type_text`, `tap`, `expect_visible` and `take_screenshot`. Over MCP it can start from
+   `session.scenario.yaml`, where the server writes down the session's steps
+   ([the session as a scenario](mcp.md#the-session-as-a-scenario)). Ask it to find elements by text or
+   accessibility id, not by the short-lived refs it uses
    while exploring: refs do not replay. On iOS, `id` matches SwiftUI's `.accessibilityIdentifier`.
 2. `run_scenario`, or `tapdance run` in its terminal, replays the file and returns PASS, FAIL or UNSURE
    for the run. One file per platform, because each names its phone and app.

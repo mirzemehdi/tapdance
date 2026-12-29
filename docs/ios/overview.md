@@ -96,7 +96,7 @@ has Simlock simulators.
 
 ## What is tested
 
-As of 2026-11-07 ([STATUS.md](../../STATUS.md) has the details):
+As of 2026-11-07 ([STATUS.md](../../STATUS.md) has the details, and the iOS runs since then):
 
 - **Proven, local mode on one Mac** (MacBook Pro M1 Pro, macOS 26.5, Xcode 26.5, iPhone 16 with iOS
   18.5): lease, install a custom `.app`, launch, inspect, tap, swipe, screenshot, MP4, logs, crash logs,
@@ -129,5 +129,5 @@ nothing of yours, and give a pairing token only the areas it needs (`host up --s
 Apple's macOS Software License Agreement limits how Macs may be leased and virtualized. Cloud Mac
 providers enforce a 24-hour minimum rental for this reason (Scaleway and AWS both cite it). Before you
 offer Macs to other people as a shared or short-duration service, review the current macOS license
-([apple.com/legal/sla](https://www.apple.com/legal/sla/)) with someone qualified to read it. Tapdance's
-managed cloud is future work and does not exist yet.
+([apple.com/legal/sla](https://www.apple.com/legal/sla/)) with someone qualified to read it. Tapdance
+Cloud offers Android only and does not rent Macs ([cloud.md](../cloud.md)).

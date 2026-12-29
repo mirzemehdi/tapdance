@@ -144,7 +144,8 @@ Over MCP the agent calls `lease_device` with `platform` (and `target` only to pi
   with the new endpoint and the same `--name`. The target keeps its place and its platforms, and the
   token saved for the old address is removed.
 
-Measured on 2026-11-07: an Android lease from a warm spare took about 10 s, an iOS lease with a cold
+Measured on 2026-11-07: an Android lease from a warm spare (kept only with a count set:
+[warm spares](../deployment/one-command-host.md#warm-spares)) took about 10 s, an iOS lease with a cold
 simulator on an 8 GB Mac 73-128 s. The first iOS command after a cold lease can take 35-100 s while the
 simulator's test runner starts. A real app was built on the Mac from git (`app build`), installed on
 Android from an APK (`app install`), launched and tapped through its onboarding on both, in one

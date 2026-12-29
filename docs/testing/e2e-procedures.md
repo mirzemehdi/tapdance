@@ -65,7 +65,7 @@ mkdir -p "$HOME/.local/bin"
 printf '#!/bin/sh\nexec node "%s/packages/cli/dist/main.js" "$@"\n' "$PWD" > "$HOME/.local/bin/tapdance"
 chmod +x "$HOME/.local/bin/tapdance"
 export PATH="$HOME/.local/bin:$PATH"     # add this line to ~/.profile or ~/.zshrc too
-tapdance --version                       # prints 0.1.0
+tapdance --version                       # prints the version
 ```
 
 Linking the package globally with pnpm (after `pnpm setup`) may also work, but the wrapper above runs

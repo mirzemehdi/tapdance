@@ -23,6 +23,9 @@ is reused and why.
 
 ## Three ways to run it
 
+All three run on machines of your own. With [Tapdance Cloud](cloud.md), the Android emulators run on a
+machine hosted for your account instead.
+
 ### Local mode: everything on one computer
 
 ```text

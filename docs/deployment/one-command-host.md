@@ -268,7 +268,8 @@ tapdance host warm android=0,ios=0
 Leases then cold-boot, and idle devices shut down after 10 minutes. `host warm android=1,ios=0` keeps
 one Android spare only.
 
-The worker reads these settings when it starts, and a worker restart ends running leases. So
+The worker reads these settings when it starts, and a worker restart is refused while a lease runs
+(with `--force` it ends the running leases). So
 `host warm` saves them and restarts the worker only when nothing is leased. Otherwise they apply at the
 next `tapdance worker restart`, or right away with `--now`, which ends the running lease. `host up
 --warm …` sets them too, but re-runs every setup step: do not use it during a test.

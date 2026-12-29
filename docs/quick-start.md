@@ -1,8 +1,10 @@
 # Test your app on this computer
 
 Your agent and the phones run on the same computer: a Mac for iPhones and Android, or a Linux
-machine with KVM for Android (Linux with the agent on the same machine has not been run end to end
-yet). Tapdance starts clean iPhone simulators and Android
+machine with KVM for Android (on Linux with the agent on the same machine, `tapdance run` passed a
+scenario against a local worker on a GitHub-hosted runner
+([evidence](testing/evidence/2026-12-23-hosted-runner-android.md)); the steps of this page have not
+been run there as written). Tapdance starts clean iPhone simulators and Android
 emulators for your agent, and gives them back wiped when it is done. Free, about 15 minutes if Xcode
 is already installed.
 
@@ -144,8 +146,9 @@ devices. Your own simulators and AVDs are never handed out; the worker creates c
 tapdance device lease --platform ios --device "iPhone 16" --os 18.5
 ```
 
-The first lease on a machine creates and boots a simulator (about 40 s on the test Mac); a warm one
-comes back in under a second. The output shows the device, platform, lease id and expiry, and the
+The first lease on a machine creates and boots a simulator (about 40 s on the test Mac); with a warm
+spare configured ([warm spares](deployment/one-command-host.md#warm-spares)), one comes back in under a
+second. The output shows the device, platform, lease id and expiry, and the
 keepalive:
 
 - By default a background **keepalive** renews the lease until you release it, until it has been unused

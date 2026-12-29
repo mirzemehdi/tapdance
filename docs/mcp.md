@@ -367,7 +367,8 @@ need no device, take no path (the two folders are the project's own) and are no 
 session's budget is the sum of theirs, and nothing has shown that a persona's name or wording
 changes what an agent finds. Tapdance runs no tester and calls no model. The same text comes from
 `tapdance persona show`. See [Personas](personas.md). Unit-tested, and both tools answered a
-script: the six built-in personas, and the briefs of `reads-and-goes-back` and `checks-a-change`
+script: the six built-in personas of release 0.15.0, and the briefs of `reads-and-goes-back` and
+`checks-a-change`
 ([evidence](testing/evidence/2026-12-28-release-0.15.0.md#the-mcp-tools-for-personas-and-for-a-replay-on-an-android-emulator)).
 The tools have not run in an agent's session, and no agent has followed a brief it got from them.
 

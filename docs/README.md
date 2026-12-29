@@ -8,7 +8,7 @@ what has really been tested? [STATUS.md](../STATUS.md) is the source of truth.
 | Page | What it gives you |
 | --- | --- |
 | [Use cases](use-cases.md) | What you can ask your agent: what to say, the tools it calls, the same by hand, and what you get back. |
-| [Installation](installation.md) | Install Tapdance from source, and the SDKs your setup needs. |
+| [Installation](installation.md) | Install Tapdance from npm or from source, and the SDKs your setup needs. |
 | [Quick start](quick-start.md) | Phones on the computer your agent runs on: set up in five commands, then ask your agent. |
 | [Local](deployment/local.md) | Run the agent and the devices on the same computer. |
 | [How it works](how-it-works.md) | The pieces, the three modes, and which setups have run for real. |
@@ -38,7 +38,6 @@ fits.
 | Page | What it gives you |
 | --- | --- |
 | [Connect your agent](agents.md) | MCP setup for Claude Code, Codex and Cursor. |
-| [MCP server and tools](mcp.md) | Every MCP tool, its inputs, and the transports. |
 
 ## Test your app
 
