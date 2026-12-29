@@ -75,6 +75,14 @@ file means the code exists, not that it has been tested on every platform.
   failed read-back of a field that holds other text says that text. What `tapdance ui inspect`
   (MCP `inspect_screen`) answers is unchanged, and so is iOS. Unit-tested with a mocked client and
   the node shapes read in agent-device's code; not yet run on a device.
+- `tapdance device clipboard set` (MCP `clipboard` with `set`) on an Android image with no shell
+  command for the clipboard: the refusal's fix line says that adb cannot write the clipboard
+  there, where it said "cannot read or write". The sentence is agent-device's and comes with the
+  refused write only: its write goes through adb's shell command, and its read through the input
+  helper it sets up on an emulator, so `tapdance device clipboard get` can answer on the same
+  image ([seen on an emulator](docs/testing/evidence/2026-12-28-device-answers.md)). A read that
+  fails has its own words, as before. Unit-tested with a mocked client and agent-device's words as
+  read in its code; not yet run on a device.
 - `tapdance ui key app_switcher` (MCP `press_key`, and the scenario step) on iOS answers
   `NOT_SUPPORTED` with a hint to press `home` and then launch the app again. It answered "Opened
   app switcher" while the simulator still showed the app

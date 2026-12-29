@@ -108,7 +108,11 @@ export async function runDeviceOperation(ctx: DeviceOperationContext, handle: Le
         return { ok: true, message: r?.text ? `Clipboard: ${r.text.slice(0, 200)}` : "The clipboard is empty", data: { text: r?.text ?? "" } };
       }
       if (op.text.length > 64 * 1024) throw new TapdanceError("USAGE", "Clipboard text is limited to 64 KB");
-      await agentDevice("write the clipboard", () => command.clipboard({ action: "write", text: op.text, ...scope }));
+      await agentDevice("write the clipboard", () => command.clipboard({ action: "write", text: op.text, ...scope })).catch((error: TapdanceError) => {
+        // agent-device's hint for an Android build with no shell clipboard says adb cannot read it either.
+        // Only its write goes through adb's shell command; its read goes through its input helper.
+        throw Object.assign(error, { hint: error.hint?.replace("cannot read or write the clipboard", "cannot write the clipboard") });
+      });
       return { ok: true, message: `Copied ${op.text.length} character(s) to the clipboard` };
     }
     case "app-locale": {

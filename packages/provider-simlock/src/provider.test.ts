@@ -1008,6 +1008,36 @@ describe("iOS gaps (#48-#50)", () => {
     // A plain read answers the content, as before.
     expect(await runDeviceOperation(holds(secret), handle, { kind: "clipboard", action: "get" })).toEqual({ ok: true, message: `Clipboard: ${secret}`, data: { text: secret } });
   });
+  // MOCKED agent-device client that refuses the write as agent-device 0.22.15 does on an Android build with no
+  // shell command for the clipboard (its words, read in its code), and answers the read. No device.
+  it("a refused clipboard write on Android speaks of writing only: agent-device reads the clipboard another way", async () => {
+    const { runDeviceOperation } = await import("./device-operations.js");
+    const handle = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "android", deviceId: "emulator-5554" } as never;
+    const refusal = (hint: string) => Object.assign(new Error("clipboard is not supported on this device"), { code: "UNSUPPORTED_OPERATION", details: { reason: "owner-capability-missing", hint } });
+    const refuses = (hint: string) => ({
+      client: { command: { clipboard: async (o: { action: string }) => (o.action === "write" ? Promise.reject(refusal(hint)) : { text: "copied in the app" }) } } as never,
+      scope: {},
+      exec: (async () => ({ exitCode: 0, stdout: "", stderr: "" })) as never,
+      local: true,
+    });
+    const failure = (hint: string) =>
+      runDeviceOperation(refuses(hint), handle, { kind: "clipboard", action: "set", text: "tapdance-check-123" }).then(
+        () => undefined,
+        (e: TapdanceError) => e,
+      );
+    const noShell = "This Android build ships no shell implementation for the clipboard service, so adb cannot read or write the clipboard on it. Verify a copy flow by pasting into a focused field and reading that field back.";
+    expect(await failure(noShell)).toMatchObject({
+      code: "NOT_SUPPORTED",
+      message: "write the clipboard failed: clipboard is not supported on this device",
+      hint: "This Android build ships no shell implementation for the clipboard service, so adb cannot write the clipboard on it. Verify a copy flow by pasting into a focused field and reading that field back.",
+      details: { reason: "owner-capability-missing" },
+    });
+    // The read of the same device answers.
+    expect(await runDeviceOperation(refuses(noShell), handle, { kind: "clipboard", action: "get" })).toMatchObject({ ok: true, data: { text: "copied in the app" } });
+    // Another refusal of the write keeps its words.
+    const noProbe = "Could not determine whether this Android build supports a shell clipboard: the adb probe did not complete. Retry once the device is reachable.";
+    expect((await failure(noProbe))?.hint).toBe(noProbe);
+  });
   // MOCKED: a fake lease exec and a fake agent-device client. No device.
   it("reads the animations on Android from the animator duration scale", async () => {
     const { runDeviceOperation } = await import("./device-operations.js");
