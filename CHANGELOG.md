@@ -64,6 +64,31 @@ file means the code exists, not that it has been tested on every platform.
   ([evidence](docs/testing/evidence/2026-12-28-device-answers.md)). The rest is unit-tested with a
   mocked client only: no device run has shown a read-back that fails on a password field, an empty
   password field, or a secure field on iOS.
+- `tapdance ui type` with a target (MCP `type_text`) on Android, the read-back after the fill: a
+  field whose text is its label is read as that text. agent-device's Android snapshot gives a
+  filled field its text as its label and as its value, `inspect` leaves out a value that repeats
+  the label, and the read-back then read the field as `""`: a fill into a field that is found
+  again after the fill, by the text it shows or by an id, failed with `The field reads ""`
+  although the field held what was typed ([seen on an emulator, with the released client
+  too](docs/testing/evidence/2026-12-28-device-answers.md)). An empty field that shows its hint
+  has `""` as its value and still reads `""`, so a fill that did not land still fails, and a
+  failed read-back of a field that holds other text says that text. What `tapdance ui inspect`
+  (MCP `inspect_screen`) answers is unchanged, and so is iOS. Seen on an Android emulator, the
+  released client beside a build with the change: the fill of a field named by the text it shows
+  (`Filled 5 chars`, where the released client failed), a fill whose text the field does not show
+  failing with `The field reads "ab cd"`, and the element of `ui inspect` still without a `value`
+  ([evidence](docs/testing/evidence/2026-12-29-plain-field-readback.md)). A field found again by
+  its id, the empty field's `""` and iOS are unit-tested with a mocked client only.
+- `tapdance device clipboard set` (MCP `clipboard` with `set`) on an Android image with no shell
+  command for the clipboard: the refusal's fix line says that adb cannot write the clipboard
+  there, where it said "cannot read or write". The sentence is agent-device's and comes with the
+  refused write only: its write goes through adb's shell command, and its read through the input
+  helper it sets up on an emulator, so `tapdance device clipboard get` can answer on the same
+  image ([seen on an emulator](docs/testing/evidence/2026-12-28-device-answers.md)). A read that
+  fails has its own words, as before. Seen on an Android emulator: the released client's fix line
+  and the new one, and `tapdance device clipboard get --length` answering on the same image
+  ([evidence](docs/testing/evidence/2026-12-29-plain-field-readback.md)). The MCP tool is
+  unit-tested only.
 - `tapdance ui key app_switcher` (MCP `press_key`, and the scenario step) on iOS answers
   `NOT_SUPPORTED` with a hint to press `home` and then launch the app again. It answered "Opened
   app switcher" while the simulator still showed the app

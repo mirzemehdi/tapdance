@@ -1195,7 +1195,11 @@ export class SimlockProvider implements DeviceProvider {
       return {
         ...(front ? { app: front } : {}),
         ...(raw.viewport?.width && raw.viewport.height ? { viewport: { width: raw.viewport.width, height: raw.viewport.height } } : {}),
-        elements: (raw.nodes ?? []).map((node) => pinRef(toUiElement(node), generation)),
+        elements: (raw.nodes ?? []).map((node) => {
+          const el = pinRef(toUiElement(node), generation);
+          if (handle.platform === "android" && el.label !== undefined && node["value"] === el.label) TEXT_IS_LABEL.add(el);
+          return el;
+        }),
         truncated: raw.truncated ?? false,
         warnings,
       };
@@ -1317,6 +1321,8 @@ export class SimlockProvider implements DeviceProvider {
     // A filled Android password field has its bullets as its label and no value: hidden text, not "".
     // An empty one has its hint as its label, and is read as the "" it holds.
     if (field.value === undefined && field.secure === true && /^[•●*]+$/.test(field.label ?? "")) return undefined;
+    // A filled Android field's label is its text. An empty one showing its hint is not in the set, and reads "".
+    if (field.value === undefined && TEXT_IS_LABEL.has(field)) return { value: field.label!, secure: field.secure === true };
     return { value: field.value ?? "", secure: field.secure === true };
   }
 
@@ -2082,6 +2088,12 @@ export function withoutFillTargetDoubt(result: ActionResult): ActionResult {
   const { warning: _dropped, ...out } = result;
   return rest ? { ...out, warning: rest } : out;
 }
+
+/**
+ * Elements of an Android snapshot whose node gave a value that repeats its label, which `toUiElement`
+ * leaves out: a field that holds text. Kept beside the elements, so what `inspect` answers is unchanged.
+ */
+const TEXT_IS_LABEL = new WeakSet<UiElement>();
 
 /** Pins a plain agent-device ref to the snapshot generation it came from. */
 function pinRef(element: UiElement, generation: number | undefined): UiElement {

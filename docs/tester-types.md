@@ -443,7 +443,9 @@ read by Tapdance: the mission tells the agent to read the project's `AndroidMani
 
 - `launch_app` with `url`, `clipboard`, `press_key` and `take_screenshot` work on both platforms,
   also through a host in [device-only mode](security/device-only-mode.md). Some Android emulator
-  images have no clipboard command, and `clipboard` then answers `NOT_SUPPORTED`. On the emulator
+  images have no clipboard command: `clipboard` with `set` is then refused (`NOT_SUPPORTED`), and
+  with `get` it can still answer, as [it did on such an
+  image](testing/evidence/2026-12-28-device-answers.md). On the emulator
   and the simulator of the evidence the clipboard was empty before and after a password was typed.
 - `launch_app` with `intent` is Android only. The mission starts the activities the manifest
   declares as exported and no others, and a finding is what the screen then shows. On the

@@ -170,6 +170,10 @@ Three things on the Android emulator that the changes under test do not touch.
   has no clipboard command, "so adb cannot read or write the clipboard on it". `device clipboard
   get` on the same emulator read the clipboard: `0` before the copy, and the copied text after it.
 
+The first and the third were changed afterwards: the
+[record of 2026-12-29](2026-12-29-plain-field-readback.md) shows the fill of a field named by its
+own text, and the fix line of the refused `device clipboard set`.
+
 ## Not seen
 
 - A secure field on iOS: the iOS build at hand has a plain text field for the password
