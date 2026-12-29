@@ -26,7 +26,8 @@ Skip everything marked **iOS only**.
   in, [gcloud](https://cloud.google.com/sdk/docs/install) and (iOS only)
   [scw](https://www.scaleway.com/en/docs/scaleway-cli/quickstart/), and your agent (Claude Code here).
 - **Cost:** about USD 0.20 an hour for the Android machine while it runs (it switches itself off when
-  idle), and EUR 2.64-5.28 a day before VAT, depending on which Mac mini is in stock, at least one day.
+  idle), and EUR 2.64 to 11.76 a day before VAT, depending on which Mac mini is in stock, at least one
+  day.
 
 ## Set it up once
 
@@ -36,13 +37,15 @@ All on your laptop. Sections 1 and 2 below have the details for the first two st
    Tailscale account ([section 1](#1-create-the-accounts)). On the laptop: Tailscale logged in, Node.js
    22.13 or newer, `gcloud init` (pick your project), and for iOS `scw init` (paste an API key from the
    Scaleway console) ([section 2](#2-prepare-your-laptop)).
-2. **Install Tapdance** (0.3.0 or newer: older versions have no `tapdance machine`).
+2. **Install Tapdance.**
 
    ```bash
    npm install -g tapdance-cli
    ```
 
-3. **Create the iPhone machine (iOS only).** It shows the cost and asks first. Start it first: Scaleway
+3. **Create the iPhone machine (iOS only).** It shows the cost and asks first. An agent has no terminal
+   to answer at: it runs the command once to show you the cost, and again with `--yes` after you agree
+   (the same goes for step 4). Start it first: Scaleway
    takes a while to install macOS. Kotlin Multiplatform app, or a private repository? See
    [section 3](#3-create-the-iphone-machine-ios-only) for the options to add now. Already rented a Mac in
    the Scaleway console? `create` finds it and asks whether to use it, so you do not pay for a second
@@ -97,6 +100,8 @@ same on an iPhone with the iOS app built from our main branch." Building the iOS
 a one-time setup first: [section 6](#6-ask-it-to-test-your-app), steps 1 to 4.
 
 ## When you are done
+
+Run these yourself in a terminal: `destroy` asks there and takes no `--yes`.
 
 ```bash
 tapdance machine destroy android
@@ -159,15 +164,15 @@ The sections below are the same steps in detail: what to type, and what you shou
   runs, an `n2-standard-4` ([N2 machine types](https://cloud.google.com/compute/docs/general-purpose-machines#n2_machines)).
   It switches itself off after 30 minutes without use. Its 64 GB disk costs about USD 6.40 a month, even
   while the machine is off, until you destroy it.
-- **[Scaleway](https://www.scaleway.com/en/pricing/apple-silicon/) (iOS only):** EUR 2.64-5.28 a day
+- **[Scaleway](https://www.scaleway.com/en/pricing/apple-silicon/) (iOS only):** EUR 2.64 to 11.76 a day
   before VAT, depending on which Mac mini is in stock (M1-M 2.64, often out of stock; M2-M 4.08; M2-L
-  5.04; M4-S 5.28); `create` rents the
+  5.04; M4-S 5.28; M4-SP 5.76; M4-M 6.96; M4-XL 11.76); `create` rents the
   cheapest one in stock and tells you which and what it costs before you say yes. Apple's licence makes Scaleway bill at least 24
   hours, and the Mac cannot be deleted sooner. It bills until it is deleted, even when switched off.
   `create` asks before renting it, and sets it to be deleted by itself at the 24-hour mark.
 - **Tailscale:** free for personal use.
 
-A test day costs EUR 2.64-5.28 (before VAT) for the Mac plus one or two dollars for Google Cloud.
+A test day costs EUR 2.64 to 11.76 (before VAT) for the Mac plus one or two dollars for Google Cloud.
 
 These prices are approximate, read on 2026-11-09. Google and Scaleway change them: check
 [Google Cloud's N2 prices](https://cloud.google.com/compute/vm-instance-pricing#n2_machine_types) and [Scaleway's Mac mini prices](https://www.scaleway.com/en/pricing/apple-silicon/) before you start.
@@ -230,7 +235,7 @@ npm install -g tapdance-cli
 tapdance --version
 ```
 
-**You should see** `0.3.0` or newer. The npm package called just `tapdance` is a different
+**You should see** a version number. The npm package called just `tapdance` is a different
 project, so install `tapdance-cli`.
 
 **gcloud, Google Cloud's command-line tool.** Install it from
@@ -512,7 +517,8 @@ gcloud out with `gcloud auth revoke --all`: its login can reach your whole accou
   give up instead, `tapdance machine destroy <name>` removes what was made.
 - **Android is unreachable later:** the machine switched itself off. `tapdance machine start android`.
 - **iPhone leases fail with "Internal error":** the small Mac ran out of memory. Log in to it (the
-  `shell` line of `tapdance machine list --json`) and run `tapdance host warm android=0,ios=0`.
+  `shell` line of `tapdance machine list --json`) and run `tapdance host warm`; if it shows a spare
+  count, run `tapdance host warm android=0,ios=0`.
 - **The first command on a new iPhone times out:** run it again. The first one starts a helper on the
   phone and can be slow.
 - **The iOS build fails with "SDK location not found":** it is a Kotlin Multiplatform app and the Mac
@@ -726,12 +732,8 @@ It asks you a few things:
 **You should see** the same `TAPDANCE HOST READY` block, this time with `devices: ios …`. **Copy its
 `on the agent machine` line** too. The setup takes about 15 minutes.
 
-Type `exit` to go back to your laptop. The smallest Mac mini has room for one iPhone at a time, so tell
-it not to keep a spare one running:
-
-```bash
-ssh m1@<mac-ip> 'tapdance host warm android=0,ios=0'
-```
+Type `exit` to go back to your laptop. No spare iPhone is kept by default, so the smallest Mac mini
+needs no extra setting.
 
 Then copy the token. For the second line, paste the `on the agent machine` line you copied from the Mac,
 and add `--name mac` before the `<`:

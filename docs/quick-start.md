@@ -27,21 +27,24 @@ An 8 GB machine runs one phone at a time; 16 GB or more runs several.
    ```
 
 2. **Only testing iPhones?** Turn Android off, so the check in step 4 does not ask for the Android
-   tools. (Only Android, or on Linux? Use `platforms.ios.enabled false` instead.)
+   tools. (Only Android on a Mac? Use `platforms.ios.enabled false` instead. On Linux nothing is
+   needed: iOS is skipped there.)
 
    ```bash
    tapdance config set --global platforms.android.enabled false
    ```
 
 3. **Start the phone service.** It runs in the background and creates the phones your agent borrows.
-   Add `--service` to start it again every time you log in.
+   Add `--service` to start it again every time you log in. Its check list ignores step 2, so with
+   Android turned off it still shows Android lines; `Worker is running.` is the line that matters.
 
    ```bash
    tapdance worker install
    ```
 
-4. **Check everything.** The last line should say `All checks passed`. Anything else prints a `fix:`
-   line telling you what to do.
+4. **Check everything.** The last line should say `All checks passed`, or `OK with N warning(s)` (a
+   Mac set up for one platform ends with one warning about the other). `N problem(s)` means a check
+   failed: each failed line prints a `fix:` line telling you what to do.
 
    ```bash
    tapdance doctor
@@ -75,7 +78,8 @@ Tapdance installs only apps from inside the project folder.
 
 ## What you'll see
 
-- The first phone takes about a minute to start; later ones come back in seconds.
+- A phone takes about a minute to start, and each lease boots one again. A phone comes back in
+  seconds only with a warm spare (`tapdance host warm android=1,ios=1`).
 - Screenshots, videos and logs land in `./tapdance-artifacts/` in your project. `tapdance artifacts`
   lists them.
 - **Watch live, or take over:** run `tapdance view` in a second terminal and open the link it prints.
@@ -143,9 +147,10 @@ devices. Your own simulators and AVDs are never handed out; the worker creates c
 ### 5. Lease a device
 
 ```bash
-tapdance device lease --platform ios --device "iPhone 16" --os 18.5
+tapdance device lease --platform ios --device "iPhone 16"
 ```
 
+Add `--os` with a version that step 4 listed to choose the iOS version.
 The first lease on a machine creates and boots a simulator (about 40 s on the test Mac); with a warm
 spare configured ([warm spares](deployment/one-command-host.md#warm-spares)), one comes back in under a
 second. The output shows the device, platform, lease id and expiry, and the

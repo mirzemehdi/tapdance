@@ -288,8 +288,9 @@ and each checkpoint's screenshot. Notes for the agent:
 - For the same flow in light and dark and at the largest text size, `tapdance matrix <file>` (MCP:
   `run_screen_matrix`) runs it four times and writes `matrix.html` with the four last screens side by
   side: see [a screen matrix](scenarios.md#a-screen-matrix). `--variants` (MCP: `variants`) names
-  the variants to run and adds `landscape` and `reduced-motion`; these two are
-  unit-tested only. `right-to-left` (the app in Arabic) and `long-words` (the app in German) need
+  the variants to run and adds `landscape` and `reduced-motion`; both ran on an Android emulator and
+  an iOS simulator ([a screen matrix](scenarios.md#a-screen-matrix)).
+  `right-to-left` (the app in Arabic) and `long-words` (the app in German) need
   a `launch_app` step with `relaunch: true` and, on Android, `app.id` in the scenario; a scenario
   that finds its elements by visible text needs ids once the app has Arabic or German texts. They
   ran on an Android emulator and an iOS simulator with demo apps that have no such texts
@@ -317,8 +318,7 @@ and each checkpoint's screenshot. Notes for the agent:
   `proof-pairs.png` when the run had a baseline, and the recording when the scenario made one. The
   agent sends them with its own chat tool: Tapdance sends nothing and holds no bot token. The file is
   unit-tested with a fake provider and was written by runs on an Android emulator
-  ([evidence](testing/evidence/2026-12-26-screen-matrix-android.md#the-message-for-a-chat)); it is in
-  release 0.13.0 and later.
+  ([evidence](testing/evidence/2026-12-26-screen-matrix-android.md#the-message-for-a-chat)).
 - A finding the agent adds to a run (`add_finding`, `tapdance finding add`) is a claim. To back it,
   the agent writes what the screen shows once it is fixed as one expectation and replays the run's
   steps up to the finding's checkpoint with it: `replay_finding` with `run_now`, or
