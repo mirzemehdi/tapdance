@@ -37,8 +37,8 @@ the JSON. A minimal project file:
 }
 ```
 
-`tapdance init` also writes a `$schema` key pointing at a JSON schema URL for editors. That schema file
-is not part of this repository yet, so editor validation may not work.
+The file may carry a `$schema` key for editors. `tapdance init` writes none, and no schema file is
+part of this repository yet.
 
 ## Security settings are user-only
 
