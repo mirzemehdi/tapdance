@@ -1,69 +1,42 @@
 # Tapdance
 
-**Your AI agent tests your app on an Android emulator or an iOS simulator, and shows you proof.**
-
-Tapdance is a free, open source (MIT) command line tool and MCP server: MCP is how a coding agent
-gets tools. Your agent uses it to borrow an Android emulator or an iOS simulator, install your app,
-tap through it, and hand you proof: a verdict (PASS, FAIL or UNSURE), a `proof.html` page,
-screenshots, video and logs. It works with emulators and simulators only, not physical phones. It is
-for anyone who builds a mobile app with a coding agent and wants to see that a change works.
-
-Claude Code has driven Tapdance through MCP in one recorded run, on an Android emulator. Codex and
-Cursor have setup steps but no recorded run yet. No agent has used MCP on iOS in a recorded run.
-[STATUS.md](STATUS.md) lists what has run for real, and the [glossary](docs/glossary.md) explains the words.
-
-## Quick start: devices on this computer
-
-You need [Node.js](https://nodejs.org) 22.13 or newer. iOS simulators need a Mac with Xcode. Android
-emulators need a Mac, or Linux with KVM, and the Android SDK ([installation](docs/installation.md)).
-
-```bash
-npm install -g tapdance-cli                 # the command it installs is `tapdance`
-tapdance worker install                     # start the worker
-tapdance doctor                             # last line: All checks passed (or: OK with N warning(s))
-tapdance device lease --platform android    # borrow one emulator (or: --platform ios)
-tapdance device release                     # give it back; it is wiped
-claude mcp add tapdance -- tapdance mcp     # in your app's folder: give Claude Code the tools
-```
-
-The **worker** is the background service that creates, boots and wipes the devices. A **lease** is your
-session's claim on one device (a session is one run of your agent). Is only one platform installed? Turn
-the other off before `tapdance doctor`: `tapdance config set --global platforms.android.enabled false`
-(or `platforms.ios.enabled`). Codex and Cursor: [connect your
-agent](docs/agents.md#step-2-add-the-mcp-server). Every step: [quick start](docs/quick-start.md). The
-npm package called just `tapdance` is a different project.
-
-## Your first proof
-
-A **scenario** is a YAML file of device steps. `tapdance run` replays it on a device and says PASS,
-FAIL or UNSURE. A **checkpoint** step saves a screenshot, the UI tree and an accessibility audit. The
-demo apps are in this repository, not in the npm package:
-
-```bash
-git clone https://github.com/mirzemehdi/tapdance.git
-cd tapdance
-examples/android-demo/build.sh   # JDK 17+, Android SDK (Linux: ANDROID_HOME set); prints the .apk path
-tapdance run examples/android-demo/signin.scenario.yaml
-```
-
-The run leases a device when your session holds none, installs the app, and gives the device back at
-the end. On a Mac with Xcode, `examples/ios-demo/build.sh` and `examples/ios-demo/signin.scenario.yaml`
-do the same on an iPhone simulator. The iOS run printed these lines, among others:
+**Your AI agent tests your app on a phone, and shows you what it did.**
 
 ```text
-✓  9 checkpoint "signed in" 394 ms
-✓ check crashes: No crash report of dev.tapdance.demo during the run
-PASS iOS demo sign-in · 0 failed, 0 unsure, 13 passed · 20.7 s
-proof: ./tapdance-artifacts/<session>/runs/<time>-ios-demo-sign-in/proof.html
+  your AI agent                     Tapdance                        the phones
+  (Claude Code, Codex, Cursor)  ──▶ borrows a phone, installs   ──▶ Android emulators and
+  on your laptop or a server        your app, taps through it       iPhone simulators, on your
+                                ◀── screenshots, video, logs        computer or a rented machine
 ```
 
-Open `proof.html` in a browser. Its folder is the **run folder**: it also holds `report.json` and
-`proof-message.txt`, a few lines to paste into a chat. A FAIL exits with code 12. More in
-[scenarios](docs/scenarios.md) and [a first proof with your agent](docs/agents.md#a-first-proof).
+<!-- Demo video goes here: a link to the video on YouTube, with its thumbnail. -->
+
+You tell your agent what to check, in plain words. It opens your app on an Android emulator or an
+iPhone simulator, taps through it the way a person would, and comes back with screenshots, video
+and logs. A saved test also gets a verdict (PASS, FAIL or UNSURE) and one page that shows the result.
+
+You do not type Tapdance commands. Your agent does. You paste one prompt to set it up, then ask for
+what you want.
+
+Tapdance is free and open source (MIT). The phones are emulators and simulators, not physical phones.
+They run on your own computer, on a machine you rent, or on [Tapdance Cloud](https://kappmaker.com/tapdance)
+with no machine of your own.
+
+- [Set it up with your agent](#set-it-up-with-your-agent)
+- [What you can ask your agent](#what-you-can-ask-your-agent)
+- [What you get back](#what-you-get-back)
+- [Or type the commands yourself](#or-type-the-commands-yourself)
+- [Project status](#project-status)
 
 ## Set it up with your agent
 
-Or paste this into your agent and let it do the quick start for you:
+Open your agent in your app's project folder and paste the prompt that matches where the phones
+should run. Your agent installs Tapdance, connects itself to it, and tells you when it needs you (an
+approval, a cost to confirm). The computer your agent runs on needs [Node.js](https://nodejs.org)
+22.13 or newer.
+
+**The phones on this computer.** Free. iPhone simulators need a Mac with Xcode. Android emulators
+need a Mac, or Linux with KVM.
 
 ```text
 Set up Tapdance on this computer so you can test my app on iPhone simulators and Android emulators,
@@ -73,189 +46,132 @@ add the Tapdance MCP server for this project. Stop and ask me before installing 
 Studio, or changing anything outside Tapdance.
 ```
 
-Restart your agent afterwards, so it loads the Tapdance tools. Then say what you want checked, in your
-own words: "Install app-debug.apk on an Android emulator, sign up with a new account and tell me what
-breaks", "Send me a screenshot of the settings screen in dark mode", "The app crashes after login. Get
-the crash log and tell me why", "Open a live view so I can watch" (`tapdance view`). More examples:
-[use cases](docs/use-cases.md). Longer prompts: [recommended prompts](docs/agents.md#recommended-prompts).
+**The phones on another computer you own.** Free. A Mac or a Mac mini, or a Linux machine with KVM
+for Android.
 
-## Where the devices can run
-
-iOS simulators always need a Mac. Android emulators run on a Mac, or on Linux with KVM. Windows
-cannot run the devices. For this computer, the quick start above is enough ([local mode](docs/deployment/local.md)).
-
-**Another computer you own.** Run `tapdance host up` there and `tapdance connect` here. The two talk
-over [Tailscale](https://tailscale.com), a free private network between your own machines. Guides:
-[run the phones on another machine](docs/deployment/one-command-host.md), and
-[Android and iOS from one agent](docs/guides/android-and-ios.md) for two hosts. A prompt for your agent:
-
-> Help me run my app's test phones on my Mac mini (or Linux machine) while you stay on this computer,
-> following https://github.com/mirzemehdi/tapdance/blob/main/docs/deployment/one-command-host.md
-> ("Set it up once"). Tell me the one command to run there, wait for me to copy its key file here,
-> then install Tapdance here, connect to it and add the Tapdance MCP server. Never print the key file's contents.
-
-**Your own cloud account.** Google Cloud for Android, a rented Scaleway Mac mini for iOS. You pay the
-cloud directly, a rented Mac bills for at least a day, and `machine create` shows the cost and asks
-first. `tapdance machine auto on --platform android` lets your agent's first lease create or start
-the machine by itself. Guide: [start without a Mac](docs/guides/start-without-a-mac.md).
-
-```bash
-tapdance machine create --cloud gcp        # Android emulators in your Google Cloud project
-tapdance machine create --cloud scaleway   # iOS simulators on a Mac mini in your Scaleway account
-tapdance machine destroy android           # when you are done (and: tapdance machine destroy ios)
+```text
+Help me run my app's test phones on my Mac mini (or Linux machine) while you stay on this computer,
+following https://github.com/mirzemehdi/tapdance/blob/main/docs/deployment/one-command-host.md
+("Set it up once"). Tell me the one command to run there, wait for me to copy its key file here,
+then install Tapdance here, connect to it and add the Tapdance MCP server. Never print the key
+file's contents.
 ```
 
-> Set up Tapdance so you can test my app on an Android emulator in my Google Cloud project and an
-> iPhone simulator on a Mac mini in my Scaleway account, following
-> https://github.com/mirzemehdi/tapdance/blob/main/docs/guides/start-without-a-mac.md ("Set it up
-> once"). Check that gcloud, scw and Tailscale are logged in. Run `tapdance machine create` once
-> without `--yes` to show me the cost, and after I agree run it again with `--yes` in the background
-> (Android takes about 10 minutes, the Mac an hour or more). Watch its output and give me the
-> Tailscale link as soon as it appears. If it stops, run the same command again: it continues. Then
-> add the Tapdance MCP server. Never print token files or passwords.
+**The phones in your own cloud account.** Google Cloud for Android, a rented Scaleway Mac mini for
+iPhones. You pay the cloud directly, and a rented Mac bills for at least a day. Your agent shows you
+the cost and asks before it creates anything.
 
-**Tapdance Cloud.** No machine of your own: your agent gets Android emulators on a machine Tapdance
-Cloud runs for your account. It needs an account with credit and an API key made in that account.
-iOS is not offered there. Guide: [Tapdance Cloud](docs/cloud.md).
-
-```bash
-tapdance login                              # asks for the API key, with hidden input
-tapdance init --mode cloud                  # config exists? tapdance config set --global provider cloud
-tapdance doctor
-tapdance device lease --platform android
+```text
+Set up Tapdance so you can test my app on an Android emulator in my Google Cloud project and an
+iPhone simulator on a Mac mini in my Scaleway account, following
+https://github.com/mirzemehdi/tapdance/blob/main/docs/guides/start-without-a-mac.md ("Set it up
+once"). Check that gcloud, scw and Tailscale are logged in. Run `tapdance machine create` once
+without `--yes` to show me the cost, and after I agree run it again with `--yes` in the background
+(Android takes about 10 minutes, the Mac an hour or more). Watch its output and give me the
+Tailscale link as soon as it appears. If it stops, run the same command again: it continues. Then
+add the Tapdance MCP server. Never print token files or passwords.
 ```
 
-## Repeatable tests and proof
+**No machine at all: [Tapdance Cloud](https://kappmaker.com/tapdance).** Your agent gets Android
+emulators on a machine Tapdance Cloud runs for your account. You need an account there, with credit
+and an API key. iPhone simulators are not offered there. Guide: [Tapdance Cloud](docs/cloud.md).
 
-Ask your agent to save what it did as a scenario file, keep the file in your repository, and replay
-it with `tapdance run`. A scenario with no checkpoint never ends PASS: it ends UNSURE when nothing failed.
-
-- **Four checks on every run:** `crashes`, `fault_logs`, `accessibility` and `frames`. Frame health
-  is reported, not judged, and iOS simulators have none.
-- **Three security checks with no model:** `log_secrets`, `password_fields`, `build_declarations`.
-  They report and never change the verdict. A run with no finding is not proof of a secure app.
-- **Compare with a run you trust:** `--baseline` compares each checkpoint's UI tree and screenshot
-  with the same checkpoint of an earlier run.
-
-```bash
-tapdance run signin.scenario.yaml --out runs/before
-tapdance run signin.scenario.yaml --out runs/after --baseline runs/before
+```text
+Set up Tapdance Cloud so you can test my Android app without a machine of mine, following
+https://github.com/mirzemehdi/tapdance/blob/main/docs/cloud.md ("Set it up"). Install tapdance-cli
+with npm (if `tapdance` is not found afterwards, call it as `$(npm prefix -g)/bin/tapdance`) and
+run `tapdance init --mode cloud`. Then stop and ask me to run `tapdance login` myself in a terminal
+on this machine: never ask for the API key and never print it. After that run `tapdance doctor`,
+add the Tapdance MCP server for this project, lease an Android phone, install my app and go through
+its first screens (ask me for a test account if it needs one). Save that flow as a scenario file
+with the app's id and a checkpoint, as in
+https://github.com/mirzemehdi/tapdance/blob/main/docs/agents.md#a-first-proof, run it with
+`tapdance run`, and tell me its verdict and the path of `proof.html`. Use the `tapdance` CLI with
+`--json` until the MCP tools are loaded: they load when your session starts again, so do not
+restart yourself for them, I will restart you when you are done. Release the phone at the end.
 ```
 
-More: [the checks](docs/scenarios.md#checks-every-run-makes), [the proof page](docs/scenarios.md#the-proof-page),
-[security checks](docs/scenarios.md#security-checks-with-no-model), [a baseline](docs/scenarios.md#compare-with-a-baseline-run).
+When your agent says it is done, restart it, so it loads the Tapdance tools. Then ask it something
+from the next section. The prompts were written for Claude Code. Codex and Cursor:
+[connect your agent](docs/agents.md#step-2-add-the-mcp-server).
 
-## Screens in every variant
+## What you can ask your agent
 
-A **variant** is one combination of device settings. A [screen matrix](docs/scenarios.md#a-screen-matrix)
-runs a scenario once per variant and puts the last screens side by side, in `matrix.png` and `matrix.html`.
+Say it in your own words. These are examples, not commands.
 
-```bash
-tapdance matrix examples/android-demo/signin.scenario.yaml --out runs/android-matrix
+| You want to… | Say to your agent | What you get back |
+| --- | --- | --- |
+| [Test your Android app](docs/use-cases.md#test-your-android-app) | "Install app-debug.apk on an Android emulator, sign up with a new account and tell me if anything breaks." | What worked and what broke, with a screenshot of each screen. |
+| [Build and test your iOS app](docs/use-cases.md#build-and-test-your-ios-app) | "Build the iOS app from this repo, run it on an iPhone simulator, go through onboarding and send me a screenshot of each step." | The app built and installed, and a screenshot of every step. |
+| [Take a screenshot](docs/use-cases.md#take-a-screenshot) | "Send me a screenshot of the settings screen in dark mode." | A PNG. |
+| [Record a video](docs/use-cases.md#record-a-video) | "Record a video of the login flow and give me the MP4." | An MP4 you can attach to a pull request. |
+| [Watch live, or take over](docs/use-cases.md#watch-live-or-take-over) | "Open a live view so I can watch, and let me take over when you get stuck." | A link to the phone in your browser. You type passwords yourself. |
+| [Find out why it crashed](docs/use-cases.md#find-out-why-it-crashed) | "The app crashes after login. Get the crash log and tell me why." | The crash log, the steps that cause it, and your agent's explanation. |
+| [Make a repeatable test](docs/use-cases.md#make-a-repeatable-test) ◐ | "Save what you just did as a scenario file and run it again." | A file in your repository that replays the same steps, and PASS, FAIL or UNSURE each time it runs. |
+| [See what your change did](docs/scenarios.md#compare-with-a-baseline-run) ◐ | "Run the sign-in scenario again and compare it with the run from before my change." | Each saved screen compared with the same screen of the earlier run, and one picture of what changed. |
+| [See a screen in light, dark and large text](docs/scenarios.md#a-screen-matrix) ◐ | "Run the sign-in scenario as a screen matrix and show me the picture." | The last screen in light and dark, each at the default and the largest text size, side by side in one picture. |
+| [Check accessibility](docs/use-cases.md#check-accessibility) | "Check the sign-up screens for unlabelled buttons and small touch targets." | A list of problems per screen, with screenshots. |
+| [Test as one kind of person](docs/tester-types.md) ◐ | "Be the tester who reads everything, on the sign-up flow. Tell me what you found." | What that person would trip over, as a list of findings, each marked with the evidence the run holds for it. |
+| [Test as several people](docs/personas.md) ◐ | "Test my app the way each Tapdance persona would, and give me one result." | One page for all the runs: one verdict, and a row for each run with its findings counted. |
+| [Look for security slips](docs/tester-types.md#the-security-type) ◐ | "Run the Tapdance security tester on my app." | What someone who has not signed in could get at. It is not a penetration test. |
+| [Get proof on every pull request](docs/guides/pull-request-proof.md) ◐ | "Add Tapdance proof to this repository's pull requests, with the sign-in scenario." | One comment on each pull request with the verdict, kept current as you push. |
+
+Rows marked ◐ work in part, or have not run in every setup: the linked page says what has run and
+what has not. More things to ask, such as performance numbers, in-app purchases, deep links and
+notifications: [use cases](docs/use-cases.md).
+
+Three things to know:
+
+- **The testing is your agent's.** Tapdance runs no tester and calls no model. It gives your agent
+  the phone and the tools, and your agent works on its own account.
+- **No finding is no proof.** A run with nothing found does not show that nothing is wrong, and the
+  security tester does not show that an app is secure.
+- **One session, one phone.** Several testers at the same time are several sessions of your agent.
+  How many run at once depends on the machine: [several at once](docs/personas.md#several-at-once-on-one-machine).
+
+## What you get back
+
+Every saved test ends with a verdict and a folder. This is the end of one run on an iPhone simulator:
+
+```text
+✓  9 checkpoint "signed in" 394 ms
+✓ check crashes: No crash report of dev.tapdance.demo during the run
+PASS iOS demo sign-in · 0 failed, 0 unsure, 13 passed · 20.7 s
+proof: ./tapdance-artifacts/<session>/runs/<time>-ios-demo-sign-in/proof.html
 ```
 
-By default it runs four: `light-default`, `light-largest`, `dark-default` and `dark-largest` (light and
-dark, each at the default and the largest text size). Pick others by name, as in
-`--variants light-default,landscape`. The other names: `reduced-motion`, `right-to-left`, `long-words`,
-`high-contrast`, and on a device of their own `small-screen`, `tablet` and `oldest-os`.
+- **A verdict:** PASS, FAIL or UNSURE. A test with no saved screen (a checkpoint) never ends PASS.
+- **`proof.html`:** one page you open in a browser, with every step, a screenshot of each saved
+  screen, and the video when the test recorded one. The files are saved on the computer your agent
+  runs on.
+- **Checks on every run:** crashes, error logs and accessibility problems, and three checks for
+  security slips such as a password in the logs. [What each check does](docs/scenarios.md#checks-every-run-makes).
+- **Findings:** each thing that looks wrong, from Tapdance's checks or from your agent, with the
+  evidence the run holds for it. [Findings](docs/findings.md).
 
-## Test as a kind of person
+## Or type the commands yourself
 
-A [tester type](docs/tester-types.md) is one kind of person using your app: someone in a hurry,
-someone who reads every word. Eleven are built in, one of them the
-[security tester](docs/tester-types.md#the-security-type). A [persona](docs/personas.md) is tester
-types in a row, in one session; seven are built in. Your own go in `tapdance-testers/` and
-`tapdance-personas/` in your project.
-
-```bash
-tapdance tester list
-tapdance tester show first-run --app com.example.app --platform android
-tapdance persona show new-and-in-a-hurry --app com.example.app --platform android
-```
-
-`show` prints a brief. Say "Be the tester who reads everything, on the sign-up flow" or "Run the
-Tapdance security tester on my app", and your agent follows the brief on a leased device, saves what
-it did as a scenario file and replays it. **Tapdance runs no tester and calls no model:** the testing
-is your agent's, on your agent's own account, and nothing enforces a brief's limit of steps and minutes.
-No finding is no proof that nothing is wrong, and the security tester is not a penetration test.
-
-## Findings
-
-A finding is one thing that looks wrong. A run folder keeps them in `findings.json`: the ones
-Tapdance's checks decided, and the ones your agent claims, each marked with the evidence the run holds
-for it. A finding never changes the verdict ([findings](docs/findings.md)).
+Everything your agent does, you can do by hand. Tapdance is one command line tool, `tapdance`, and
+an MCP server (`tapdance mcp`) with 48 tools for your agent.
 
 ```bash
-tapdance finding add "The total is wrong" --run runs/shop --checkpoint cart
-tapdance finding replay 1 --run runs/shop --expect-visible "Total 21.00" --run-now
+npm install -g tapdance-cli
 ```
 
-`finding replay` writes a scenario that passes once the finding is fixed. With `--run-now` it runs it
-and records `reproduced`, `not-reproduced` or `not-replayed` on the finding.
+Then follow the [quick start](docs/quick-start.md), about 15 minutes. Every command and flag is in
+the [CLI reference](docs/cli-reference.md), every tool in [MCP tools](docs/mcp.md#tools), and every
+guide in the [docs index](docs/README.md). The npm package called just `tapdance` is a different
+project.
 
-## Several at once
-
-A session is who holds a lease: one run of your agent, and it holds one device. Several testers at
-the same time are several sessions, each with an id of its own. Your agent starts them, not Tapdance.
-
-```bash
-export TAPDANCE_SESSION_ID=persona-new-and-in-a-hurry     # a different name in each session
-tapdance proof summary runs/persona-new-and-in-a-hurry-android \
-  runs/persona-reads-and-goes-back-android --out runs/summary
-```
-
-`proof summary` reads finished run folders and writes `summary.html`: one verdict for all of them and
-a row for each run, with its findings counted. An 8 GB machine runs one device at a time, 16 GB or
-more runs [several](docs/personas.md#several-at-once-on-one-machine). A host for a remote agent serves
-one session until its owner [raises the limit](docs/security/device-only-mode.md#several-sessions-at-once).
-Tapdance Cloud gives an account one lease at a time.
-
-## Proof on every pull request
-
-Four GitHub Actions run your scenarios on a pull request and keep one comment current with the
-verdict. Pin them to the release tag:
-
-| Action | What it does |
-| --- | --- |
-| `mirzemehdi/tapdance/actions/verify@v0.17.0` | Runs scenario files on one device and keeps each run folder as an artifact. |
-| `mirzemehdi/tapdance/actions/comment@v0.17.0` | Posts the verdict as one pull request comment and keeps it current. |
-| `mirzemehdi/tapdance/actions/android-emulator@v0.17.0` | Makes an Android emulator inside a GitHub-hosted Linux runner the job's device: no account, no secret. |
-| `mirzemehdi/tapdance/actions/command@v0.17.0` | Starts the proof workflow when someone who can write to the repository comments `/tapdance verify` on the pull request. |
-
-`/tapdance verify` is a comment on the pull request, not something you type to your agent. With
-Tapdance Cloud as the device, the workflow needs the repository secret `TAPDANCE_API_KEY`. Start from
-[examples/workflows/](examples/workflows/) and [proof on a pull request](docs/guides/pull-request-proof.md).
-On your own computer, `tapdance proof comment runs/shop` prints the same comment and posts nothing.
-
-## For your agent: MCP tools and the CLI
-
-`tapdance mcp` gives your agent 48 [MCP tools](docs/mcp.md#tools), and a 49th, `send_feedback`, when
-you turn feedback on. They lease a device, install and launch apps, tap, type, take screenshots,
-record, read logs and crash logs, and run what this page describes: `run_scenario`,
-`run_screen_matrix`, `get_tester_brief`, `get_persona_brief`, `add_finding` and `replay_finding`. No
-tool takes a device id: each acts on the session's own lease. The CLI does the same by hand: `--help`
-on any command shows its exact flags, and the [CLI reference](docs/cli-reference.md) lists them all.
-
-## Keep your machines safe
-
-Testing your own app on your own computer is like running it in Xcode's simulator. A host that runs
-devices for an agent on another machine is different. On a host set up with `tapdance host up`, and
-on Tapdance Cloud, the agent's machine reaches the devices only through the worker guard: a fixed
-list of device actions, a pairing token checked on every request, and a log. That token gives no
-shell on the host. A machine made with `tapdance machine create` is the exception: the computer that
-made it also holds your cloud login and an ssh key for it.
-A Simlock agent token is different (Simlock is the program under the worker; such a token is used in
-gateway mode, or with a worker that has no guard): it is close to shell access on the host. And an app on an iOS simulator runs as a normal Mac program, so whoever may
-install apps there can run code on that Mac: use a Mac that holds nothing personal, or a separate
-account. A lease is not a sandbox. More: [SECURITY.md](SECURITY.md), [threat model](docs/security/threat-model.md).
-
-## What has run for real
+## Project status
 
 Tapdance is an early release on npm (`tapdance-cli` 0.17.0). Recorded so far:
 
 - The whole loop on one Mac, with iOS simulators and Android emulators, through the CLI and through
-  MCP (MCP with a scripted client, apart from the one Claude Code run above).
-- An agent on one machine and the devices on another: a Google Cloud VM for Android and a rented Mac
+  MCP. Claude Code has driven Tapdance through MCP in one recorded run, on an Android emulator; the
+  other MCP runs used a scripted client. Codex and Cursor have setup steps but no recorded run, and
+  no agent has used MCP on iOS in a recorded run.
+- An agent on one machine and the phones on another: a Google Cloud VM for Android and a rented Mac
   mini for iOS, also both in one session. Renting the Mac with `machine create`, and `machine destroy` on
   a Mac, have not run.
 - Tapdance Cloud: five recorded sessions against the deployed service, on Android emulators.
@@ -267,11 +183,26 @@ Tapdance is an early release on npm (`tapdance-cli` 0.17.0). Recorded so far:
   self-hosted runner and iOS were not run.
 
 Most of this ran with earlier versions: with 0.17.0 from npm, so far single commands on an Android
-emulator, and one workflow run started by hand whose three jobs updated one pull request's proof comment. [STATUS.md](STATUS.md) lists every feature and its evidence.
+emulator, and one workflow run started by hand whose three jobs updated one pull request's proof
+comment. [STATUS.md](STATUS.md) lists every feature and its evidence.
+
+## Keep your machines safe
+
+- Testing your own app on your own computer is like running it in Xcode's simulator: nothing extra to do.
+- On a separate machine set up with `tapdance host up`, and on Tapdance Cloud, your agent reaches the
+  phones only through a fixed list of phone actions. Its token gives no shell on that machine.
+- A cloud machine made with `tapdance machine create` is different: the computer that made it also
+  holds your cloud login and an ssh key for it.
+- An app on an iPhone simulator runs as a normal Mac program, so whoever may install apps there can
+  run code on that Mac. For an agent on another machine, use a Mac that holds nothing personal, or a
+  separate user account on it.
+- Keep the token files that connect your machines private.
+
+More: [SECURITY.md](SECURITY.md) and the [threat model](docs/security/threat-model.md).
 
 ## Learn more
 
-- [Docs index](docs/README.md): every guide, by goal. [How it works](docs/how-it-works.md).
+- [Docs index](docs/README.md): every guide, by goal. [How it works](docs/how-it-works.md). [Glossary](docs/glossary.md).
 - [Troubleshooting](docs/troubleshooting.md), [contributing](CONTRIBUTING.md), [installing from source](docs/installation.md#from-source).
 - Found a bug? `tapdance report` writes an issue-ready report, with your tokens removed.
 
