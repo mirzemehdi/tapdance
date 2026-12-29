@@ -118,6 +118,11 @@ file means the code exists, not that it has been tested on every platform.
   ([evidence](docs/testing/evidence/2026-12-28-device-answers.md)). Unit-tested only: a failed
   write into the Files app, the error's `path` and `dest`, and the guard's answer (a mocked
   simctl: simctl's real words for a refused photo were not seen).
+- Worker guard: lines of the audit log (`~/.tapdance/worker/audit.log`) are written in the order
+  they were issued, each with a time not earlier than the line before it. Two lines issued close
+  together could be written the other way round, with their times swapped as well: for example
+  `share.stream close` before `share.stream open` when a viewer left at once. No line was lost.
+  Each line is now written before the next one is started (unit-tested).
 
 ## [0.16.0] - 2026-12-28
 
