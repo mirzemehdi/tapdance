@@ -78,8 +78,8 @@ Tapdance installs only apps from inside the project folder.
 
 ## What you'll see
 
-- The first phone takes about a minute to start. Later ones boot again each time, faster than the
-  first; they come back in seconds only with a warm spare (`tapdance host warm android=1,ios=1`).
+- A phone takes about a minute to start, and each lease boots one again. A phone comes back in
+  seconds only with a warm spare (`tapdance host warm android=1,ios=1`).
 - Screenshots, videos and logs land in `./tapdance-artifacts/` in your project. `tapdance artifacts`
   lists them.
 - **Watch live, or take over:** run `tapdance view` in a second terminal and open the link it prints.
