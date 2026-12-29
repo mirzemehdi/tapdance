@@ -9,7 +9,9 @@
                                 ◀── screenshots, video, logs        computer or a rented machine
 ```
 
-<!-- Demo video goes here: a link to the video on YouTube, with its thumbnail. -->
+[![Watch the Tapdance demo on YouTube: an AI agent uses a mobile app on a phone and shows what it did](https://img.youtube.com/vi/I1fQIg-911Y/maxresdefault.jpg)](https://www.youtube.com/watch?v=I1fQIg-911Y)
+
+**[Watch the demo on YouTube](https://www.youtube.com/watch?v=I1fQIg-911Y)** (79 seconds). The coffee app in the film is made up for the film.
 
 You tell your coding agent what to check, in plain words. It opens your app on a phone, taps through
 it the way a person would, and comes back with screenshots, video and logs. Ask it to save the test,
