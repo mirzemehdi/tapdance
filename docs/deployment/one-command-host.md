@@ -160,7 +160,8 @@ tapdance screenshot -o first.png
 tapdance device release
 ```
 
-`doctor` should end with "All checks passed". On a Mac host you can lease `--platform ios` the same
+`doctor` should end with "All checks passed", or "OK with 1 warning(s)" when the host serves one
+platform only (an iOS-only Mac). On a Mac host you can lease `--platform ios` the same
 way. The first boot of a device can take minutes.
 
 ## Requirements in detail
@@ -506,7 +507,9 @@ The script (`set -euo pipefail`):
    - Google's command-line tools (SHA-1 from Google's repository XML), then `sdkmanager` for
      platform-tools, emulator and the system image, **accepting the Android SDK licenses**, into
      `~/Library/Android/sdk` or `~/Android/Sdk`.
-   - Tailscale from Homebrew (`brew install --cask tailscale`) on macOS, where you log in in the app,
+   - Tailscale on macOS as the open-source `tailscaled` system daemon (MacPorts `port install
+     tailscale`, or Homebrew's formula and `tailscaled install-system-daemon`; it needs MacPorts or
+     Homebrew),
      or tailscale.com's installer on Linux (piped to `sh` as Tailscale documents, with no checksum).
    - Only Linux system packages (git, unzip and the emulator libraries, in one package-manager call),
      Tailscale, the kvm group and, on a Linux cloud VM, a sudoers rule use `sudo`. The rule allows only
@@ -541,7 +544,9 @@ The script (`set -euo pipefail`):
 4. **Installs Tapdance from source** if the `tapdance` command is missing: clones to `~/tapdance`
    (`TAPDANCE_SOURCE_DIR`, `TAPDANCE_REPO`, `TAPDANCE_REF`), puts a `pnpm` in `~/.local/bin` without
    sudo (Corepack's shim, or on a Node.js without Corepack, 25 and later, the pnpm version
-   `package.json` pins, installed with npm), builds, and links `~/.local/bin/tapdance`.
+   `package.json` pins, installed with npm), builds, and links `~/.local/bin/tapdance`. With
+   `--tapdance-version X.Y.Z` it installs `tapdance-cli@X.Y.Z` from npm instead (`tapdance machine
+   create` does this).
 5. **On Linux, logs in to Tailscale:** after asking, it runs `sudo tailscale up --operator=$USER`,
    which prints a login link to open in any browser and waits until you approve the machine. It comes
    after the install, so nothing else waits on it (with `--prerequisites-only`, before it stops). Being
@@ -557,11 +562,15 @@ pairing up front, but also skips the install question.
 
 Its own options: `--yes`, `--check`, `--skip-prerequisites`, `--prerequisites-only`,
 `--no-system-image`, `--play-store`, `--with-gh`, `--sdk-packages <list>`, `--ios-only`,
-`--android-build-sdk` and `--public-https <hostname>`.
+`--android-build-sdk`, `--tailscale-auth-key-stdin`, `--tailscale-hostname <name>`,
+`--tapdance-version <X.Y.Z>` and `--public-https <hostname>`.
 
 ### Public HTTPS instead of Tailscale
 
-**Not yet run on a real machine.** Only its argument checks and the metadata parsing are tested.
+**Ran as the setup of a Tapdance Cloud machine** (as root from a startup script on Google Compute
+Engine, tag `v0.4.0`:
+[evidence](../testing/evidence/2026-12-10-tapdance-cloud-real-run.md)). Not run: by hand on a machine
+of your own. Its argument checks and the metadata parsing are tested.
 
 `--public-https <hostname>` (Linux) serves the guard at `https://<hostname>` with
 [Caddy](https://caddyserver.com) instead of Tailscale, for a machine whose name already points at it
