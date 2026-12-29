@@ -234,8 +234,8 @@ tapdance ui swipe --from 200,700 --to 200,200
 
 In `ui type`, the first argument is the text. With a target (`--ref`, `--text` or `--id`) it replaces
 that field's content; without one it appends to the focused field. `ui key` also takes `back`, `home`,
-`dismiss_keyboard` and `app_switcher`. In `ui swipe`, `--direction` is the finger's direction: `up`
-scrolls the content down.
+`dismiss_keyboard` and, on Android, `app_switcher`. In `ui swipe`, `--direction` is the finger's
+direction: `up` scrolls the content down.
 
 ### 8. Wait for results and handle alerts
 

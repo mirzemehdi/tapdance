@@ -922,8 +922,47 @@ describe("device file paths", () => {
     expect(folder.code).not.toBe("ENOENT");
     expect(folder.message).toBe(`pull file failed: Library/Preferences could not be read from com.example's container (${folder.code})`);
     expect(folder.message).not.toContain(dir);
+    // Node's own path and dest of the copy are host paths: they are gone from the error too.
+    expect(folder).not.toHaveProperty("path");
+    expect(folder).not.toHaveProperty("dest");
     // A file that is there is still pulled.
     expect(await runDeviceOperation(ctx, handle, { kind: "pull-file", appId: "com.example", relativePath: "Library/Preferences/there.plist", outPath: out } as never)).toMatchObject({ ok: true, path: out });
+  });
+
+  // MOCKED simctl answering with folders this test made as the Files app's storage and the app's data container.
+  it("a failed iOS push, or pull from the Files app, names the file and the place, not a path of the host", async () => {
+    const { runDeviceOperation } = await import("./device-operations.js");
+    const host = await mkdtemp(join(tmpdir(), "td-simulator-"));
+    // A folder where the pushed file would go, and a file where the app's Documents folder would be.
+    await mkdir(join(host, "group", "File Provider Storage", "taken.txt"), { recursive: true });
+    await mkdir(join(host, "container"));
+    await writeFile(join(host, "container", "Documents"), "x");
+    const handle = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "ios", deviceId: "U" } as never;
+    const exec = async (c: { args: string[] }) => ({ exitCode: 0, stdout: c.args.includes("groups") ? `group.com.apple.FileProvider.LocalStorage\t${join(host, "group")}\n` : `${join(host, "container")}\n`, stderr: "" });
+    const ctx = { client: {} as never, scope: {}, exec: exec as never, local: true };
+    const mine = await mkdtemp(join(tmpdir(), "td-mine-"));
+    await writeFile(join(mine, "note.txt"), "x");
+    const failure = async (op: Record<string, unknown>) => (await runDeviceOperation(ctx, handle, op as never).catch((e: unknown) => e)) as NodeJS.ErrnoException;
+
+    const toFiles = await failure({ kind: "push-file", localPath: join(mine, "note.txt"), destination: "files", name: "taken.txt" });
+    expect(toFiles.code).toMatch(/^E[A-Z]+$/);
+    expect(toFiles.message).toBe(`push file failed: taken.txt could not be written to Files › On My iPhone (${toFiles.code})`);
+    const toApp = await failure({ kind: "push-file", localPath: join(mine, "note.txt"), destination: "documents", appId: "com.example" });
+    expect(toApp.code).toMatch(/^E[A-Z]+$/);
+    expect(toApp.message).toBe(`push file failed: note.txt could not be written to com.example's container (${toApp.code})`);
+    const missing = await failure({ kind: "pull-file", filesName: "missing.txt", outPath: join(mine, "out.txt") });
+    expect(missing).toMatchObject({ code: "USAGE", message: "pull file failed: missing.txt does not exist in Files › On My iPhone" });
+    const folder = await failure({ kind: "pull-file", filesName: "taken.txt", outPath: join(mine, "out.txt") });
+    expect(folder).not.toBeInstanceOf(TapdanceError);
+    expect(folder.code).not.toBe("ENOENT");
+    expect(folder.message).toBe(`pull file failed: taken.txt could not be read from Files › On My iPhone (${folder.code})`);
+    for (const e of [toFiles, toApp, missing, folder]) expect(`${e.message} ${(e as { hint?: string }).hint ?? ""}`).not.toContain(host);
+    // Node's own path and dest of the failed call are host paths: no property of the error holds one.
+    for (const e of [toFiles, toApp, folder]) {
+      expect(e).not.toHaveProperty("path");
+      expect(e).not.toHaveProperty("dest");
+      expect(JSON.stringify({ ...e })).not.toContain(host);
+    }
   });
 });
 
@@ -955,6 +994,19 @@ describe("iOS gaps (#48-#50)", () => {
     await expect(runDeviceOperation(ctx, handle, { kind: "setting", change: { name: "airplane", value: "on" } })).rejects.toThrow(/cannot go offline/);
     expect(await runDeviceOperation(ctx, handle, { kind: "setting", change: { name: "status-bar-time" } })).toMatchObject({ data: { time: "09:41" } });
     await expect(runDeviceOperation(ctx, handle, { kind: "uninstall", appId: "com.apple.Maps" })).rejects.toThrow(/system app/);
+  });
+  // MOCKED agent-device client whose clipboard holds a text. No device.
+  it("a clipboard read that asks for the length answers the length and nothing of the content", async () => {
+    const { runDeviceOperation } = await import("./device-operations.js");
+    const handle = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "ios", deviceId: "U" } as never;
+    const holds = (text: string | undefined) => ({ client: { command: { clipboard: async () => ({ text }) } } as never, scope: {}, exec: (async () => ({ exitCode: 0, stdout: "", stderr: "" })) as never, local: true });
+    const secret = "s3cret-token-1234";
+    const length = await runDeviceOperation(holds(secret), handle, { kind: "clipboard", action: "get", lengthOnly: true });
+    expect(length).toEqual({ ok: true, message: "The clipboard holds 17 character(s)", data: { length: 17 } });
+    expect(JSON.stringify(length)).not.toContain("s3cret");
+    expect(await runDeviceOperation(holds(undefined), handle, { kind: "clipboard", action: "get", lengthOnly: true })).toEqual({ ok: true, message: "The clipboard is empty", data: { length: 0 } });
+    // A plain read answers the content, as before.
+    expect(await runDeviceOperation(holds(secret), handle, { kind: "clipboard", action: "get" })).toEqual({ ok: true, message: `Clipboard: ${secret}`, data: { text: secret } });
   });
   // MOCKED: a fake lease exec and a fake agent-device client. No device.
   it("reads the animations on Android from the animator duration scale", async () => {
@@ -1355,6 +1407,71 @@ describe("iOS gaps (#48-#50)", () => {
     expect(read.warning).toBeUndefined();
     const unread = await make(undefined).typeText(androidHandle, "MCP into Für Elise", { kind: "text", text: "Your code" });
     expect(unread.warning).toBe(doubt);
+  });
+
+  // MOCKED client: a fill that is recorded and a screen with one field.
+  const typedInto = (field: Record<string, unknown>) => {
+    let fills = 0;
+    const p = new (class extends SimlockProvider {
+      protected override agentClient() {
+        return { interactions: { fill: async () => (fills++, { message: "filled" }) } } as never;
+      }
+      override async inspect() {
+        return { elements: [{ ref: "@e4", ...field }], truncated: false, warnings: [] } as never;
+      }
+    })({ kind: "local", baseUrl: "http://x", token: "t", tenant: "local", runId: "r", clientId: "c", source: "test" });
+    return { p, fills: () => fills };
+  };
+
+  it("does not read a password field whose label is its bullets as empty; an empty one, and a plain field labelled with a marker, are still read (MOCKED client)", async () => {
+    // A filled Android password field: its label is its bullets and it gives no value.
+    const bullets = typedInto({ role: "text-field", label: "••••••••", secure: true });
+    expect((await bullets.p.typeText(androidHandle, "hunter2!", { kind: "text", text: "••••••••" })).message).toBe("filled");
+    expect(bullets.fills()).toBe(1);
+    const failure = (made: ReturnType<typeof typedInto>, text: string) =>
+      made.p.typeText(androidHandle, "hunter2!", { kind: "text", text }).then(
+        () => undefined,
+        (e: TapdanceError) => e,
+      );
+    // An empty Android password field that shows its hint: no value either, so the fill did not land.
+    const empty = typedInto({ role: "text-field", label: "Password", secure: true });
+    const notLanded = await failure(empty, "Password");
+    expect(notLanded).toMatchObject({ code: "DEVICE_ERROR", message: expect.stringMatching(/^The field reads "", not the 8 characters typed/), details: { fieldNow: "" } });
+    expect(empty.fills()).toBe(3);
+    expect(JSON.stringify({ ...notLanded, message: notLanded!.message })).not.toContain("hunter2!");
+    // A field that is not a password field and is labelled with a required marker alone.
+    for (const field of [{ role: "text-field", label: "*", secure: false }, { role: "text-field", label: "•" }]) {
+      const marker = typedInto(field);
+      expect((await failure(marker, field.label))?.message, field.label).toMatch(/^The field reads ""/);
+      expect(marker.fills()).toBe(3);
+    }
+  });
+
+  it("keeps the typed text out of the error when the field is secure, and in it otherwise (MOCKED client)", async () => {
+    const failure = (field: Record<string, unknown>) =>
+      typedInto(field).p.typeText(androidHandle, "hunter2!", { kind: "id", id: "field" }).then(
+        () => undefined,
+        (e: TapdanceError) => e,
+      );
+    const secure = await failure({ role: "text-field", identifier: "field", label: "Password", value: "Enter password", secure: true });
+    expect(secure).toMatchObject({ code: "DEVICE_ERROR", message: expect.stringMatching(/^The field reads "Enter password", not the 8 characters typed/), details: { fieldNow: "Enter password" } });
+    expect(JSON.stringify({ ...secure, message: secure!.message })).not.toContain("hunter2!");
+    const plain = await failure({ role: "text-field", identifier: "field", label: "Name", value: "Enter name" });
+    expect(plain!.details).toEqual({ typed: "hunter2!", fieldNow: "Enter name" });
+  });
+
+  it("refuses the app_switcher key on iOS and names what works; Android sends it as before (MOCKED client)", async () => {
+    const sent: unknown[] = [];
+    const p = new (class extends SimlockProvider {
+      protected override agentClient() {
+        return { command: { appSwitcher: async (o: unknown) => (sent.push(o), { message: "Opened app switcher" }) } } as never;
+      }
+    })({ kind: "local", baseUrl: "http://x", token: "t", tenant: "local", runId: "r", clientId: "c", source: "test" });
+    const iosHandle = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "ios", deviceId: "U", providerData: { baseUrl: "http://x", agentDeviceSession: "td-x", deviceKey: "ios:mobile:U", tenant: "local", runId: "r", clientId: "c" } } as never;
+    await expect(p.pressKey(iosHandle, "app_switcher")).rejects.toMatchObject({ code: "NOT_SUPPORTED", message: expect.stringMatching(/app switcher/i), hint: expect.stringMatching(/home.*launch_app/) });
+    expect(sent).toEqual([]);
+    expect(await p.pressKey(androidHandle, "app_switcher")).toMatchObject({ ok: true, message: "Opened app switcher" });
+    expect(sent).toHaveLength(1);
   });
 
   it("names the timeout that fired when doctor cannot reach Simlock (#82)", () => {

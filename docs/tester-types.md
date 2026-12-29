@@ -93,9 +93,12 @@ write into that run.
   tools. Tapdance reads no code.
 - `accessibility-by-tree` works from the accessibility tree, as `tapdance ui audit` does. It cannot
   judge colour contrast or the order a screen reader reads in, and its brief says so.
-- `security` is the one built-in type with lines for one platform only
-  ([lines for one platform](#lines-for-one-platform)). What its mission covers, what it leaves out
-  and what a session of it does not show: [the security type](#the-security-type).
+- `security` and `interrupted` are the built-in types with lines for one platform only
+  ([lines for one platform](#lines-for-one-platform)). What the mission of `security` covers, what
+  it leaves out and what a session of it does not show: [the security type](#the-security-type).
+  `interrupted` has one such line for each platform: on Android it opens the app switcher and
+  comes back, and on iOS, where the `app_switcher` key is refused, it presses Home and starts the
+  app again without a relaunch (unit-tested: no session has followed the iOS line).
 
 ## The file
 
@@ -160,8 +163,8 @@ reorders or hides text).
 - A list (`tapdance tester list`, `list_tester_types`) shows no line of a block, as it shows none
   of the type's own.
 
-Of the built-in types only `security` has such blocks. A [persona](personas.md) prints a type's
-lines for one platform the same way, inside that type's part of its brief.
+Of the built-in types `security` and `interrupted` have such blocks. A [persona](personas.md)
+prints a type's lines for one platform the same way, inside that type's part of its brief.
 
 ## Your own types
 
@@ -328,7 +331,7 @@ The tools you drive it with, each with the same for a shell:
   A field that has content can show that content in place of its label (a password as bullets), and the label's text then no longer finds it: inspect the screen and name the field by its ref, or by the value it shows.
   swipe {"direction":"down"}  (shell: tapdance ui swipe --direction down): up, down, left or right, the way the finger moves. A swipe up brings what is below onto the screen. A reply names the swipe first and may name a scroll after it, which is the same move seen from the content: a swipe up is a scroll down, a swipe left a scroll right.
   wait_for {"text":"Welcome"}  (shell: tapdance ui wait --text "Welcome"): waits until that text is on the screen. With absent (--absent) in place of text it waits until a text is gone, with stable (--stable) until the screen stops changing.
-  press_key {"key":"home"}  (shell: tapdance ui key home): back, home, enter, dismiss_keyboard or app_switcher
+  press_key {"key":"home"}  (shell: tapdance ui key home): back, home, enter, dismiss_keyboard or app_switcher (Android only)
   handle_alert (tapdance ui alert): get, accept or dismiss a system dialog
   launch_app {"app_id":"dev.tapdance.demo"}  (shell: tapdance app launch dev.tapdance.demo): with no relaunch it brings the app to the front and does not end it. It is a way back in after Back or Home left the app: a running app shows what it kept, and an app that is not running is started. With relaunch (--relaunch) it is ended first and started new.
   stop_app (tapdance app stop), kill_app (tapdance app kill: the app ended the way a user swipes it away), clear_app_data (tapdance app clear)
@@ -504,15 +507,23 @@ report that names no finding says nothing about them.
 - **Whose text is on the clipboard.** A device's clipboard can hold something from before the
   session, and a simulator's pasteboard may hold what the Mac's clipboard holds, which is your
   own. The mission therefore counts only what is new since its first read, taken before the
-  sign-in. `clipboard` returns the content to the agent, and there is no call that returns only
-  its length: the mission tells the agent to keep that content out of everything it writes, its
-  messages to you included, and to note the kind and the length of new content.
+  sign-in. `clipboard` returns the content to the agent: the mission tells the agent to keep that
+  content out of everything it writes, its messages to you included, and to note the kind and
+  the length of new content. A read that returns only the length now exists (`clipboard` with
+  `length_only: true`, `tapdance device clipboard get --length`;
+  [seen from the command line](testing/evidence/2026-12-28-device-answers.md) on both platforms).
+  The mission does not use it: a length does not tell new content from other content
+  of the same length.
 - **Universal links (iOS).** The mission opens links of the app's own URL schemes.
 - **The app's card in the app switcher on iOS.** On the iOS simulator `press_key` with
   `app_switcher` answered that the switcher was opened, and a screenshot two seconds later showed
   the app itself, full screen. The line is therefore for Android only, where the picture showed
-  the app's card with its content readable. After the sign-out the mission has the agent press
-  Home and return to the app with `launch_app`, which both platforms have.
+  the app's card with its content readable. The key is now refused on iOS
+  (`NOT_SUPPORTED`, with a hint to press Home and then `launch_app`) instead of answering that
+  it worked ([the refusal on a simulator](testing/evidence/2026-12-28-device-answers.md)). After the
+  sign-out
+  the mission has the agent press Home and return to the app with `launch_app`, which both
+  platforms have.
 - **Traffic, and root or jailbreak detection**, as said above.
 
 Five more things to know:

@@ -119,7 +119,7 @@ Any step may also have:
 | `tap` | exactly one of `text`, `id`, `ref`, `selector`, or `x` and `y` | The tap went through. |
 | `type_text` | `text`, at most one of `into_text`, `into_id`, `into_ref` | The text was typed, and the field read it back when the backend can tell. |
 | `swipe` | `direction` (`up`, `down`, `left`, `right`) with `amount?`, `until_text?`; or all of `from_x`, `from_y`, `to_x`, `to_y` | The swipe went through. |
-| `press_key` | `key`: `back`, `home`, `enter`, `dismiss_keyboard`, `app_switcher` | The key was pressed. |
+| `press_key` | `key`: `back`, `home`, `enter`, `dismiss_keyboard`, `app_switcher` | The key was pressed. `app_switcher` is for Android: on iOS the step fails (`NOT_SUPPORTED`). |
 | `wait_for` | exactly one of `text`, `absent`, `stable: true`; `timeout_ms?` (default 10000) | The text appeared, went away, or the screen settled in time. A timeout fails the step. |
 | `handle_alert` | `action`: `get`, `accept`, `dismiss` | For `accept` and `dismiss`, an alert was showing and was answered. |
 | `take_screenshot` | `note?` | The PNG was saved into the evidence folder. |

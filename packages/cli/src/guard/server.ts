@@ -638,7 +638,9 @@ export async function startGuard(options: GuardOptions): Promise<{ server: Serve
       try {
         await writeFile(staged, body, { mode: 0o600, flag: "wx" });
         const r = await simctl(leaseId, ["addmedia", staged]);
-        if (r.exitCode !== 0) return send(res, 400, "DEVICE_ERROR", `simctl addmedia failed: ${r.stderr.trim().slice(0, 200)}`);
+        // simctl may name the file it was given, as a path or as a file URL, or its folder: say the file's name, not where it was staged on this host.
+        const said = r.stderr.trim().replaceAll(staged, file.name).replaceAll(`${dir}/`, "").replaceAll(dir, `the folder of ${file.name}`);
+        if (r.exitCode !== 0) return send(res, 400, "DEVICE_ERROR", `simctl addmedia failed: ${said.slice(0, 200)}`);
       } finally {
         await rm(join(guardDir(env), "staging", leaseId), { recursive: true, force: true });
       }

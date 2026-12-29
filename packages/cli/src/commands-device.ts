@@ -281,12 +281,14 @@ export function registerDeviceCommands(program: Command, globals: () => GlobalOp
   device
     .command("clipboard <action> [text]")
     .description("Read (get) or write (set <text>) the device clipboard: paste flows, checking what a Copy button copied")
-    .action(async (action: string, text: string | undefined) =>
+    .option("--length", "with get: print how many characters the clipboard holds, and none of its content")
+    .action(async (action: string, text: string | undefined, opts: { length?: boolean }) =>
       run(globals(), async (t, out) => {
         if (action !== "get" && action !== "set") throw new TapdanceError("USAGE", "clipboard takes get or set <text>");
         if (action === "set" && text === undefined) throw new TapdanceError("USAGE", "clipboard set needs the text");
-        const r = await t.device(action === "get" ? { kind: "clipboard", action: "get" } : { kind: "clipboard", action: "set", text: text! });
-        out.result(r, () => (action === "get" ? String((r.data as { text?: string } | undefined)?.text ?? "") : r.message));
+        if (action === "set" && opts.length) throw new TapdanceError("USAGE", "--length goes with clipboard get, not with set");
+        const r = await t.device(action === "get" ? { kind: "clipboard", action: "get", ...(opts.length ? { lengthOnly: true as const } : {}) } : { kind: "clipboard", action: "set", text: text! });
+        out.result(r, () => (action === "get" ? String((r.data as { text?: string; length?: number } | undefined)?.[opts.length ? "length" : "text"] ?? "") : r.message));
       }),
     );
 

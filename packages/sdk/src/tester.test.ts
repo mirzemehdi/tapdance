@@ -229,10 +229,10 @@ describe("lines for one platform only", () => {
     expect(Object.keys(testerTypeSummary({ ...type, source: "project", path: "/p/tapdance-testers/shopper.yaml" })).sort()).toEqual(["budget", "name", "path", "source", "title", "variant"]);
   });
 
-  it("of the built-in types only security has such lines: the others print no heading for a platform, and exactly the lines of their files", async () => {
+  it("of the built-in types only interrupted and security have such lines: the others print no heading for a platform, and exactly the lines of their files", async () => {
     const types = await builtInTesterTypes();
-    expect(types.filter((t) => t.android !== undefined || t.ios !== undefined).map((t) => t.name)).toEqual(["security"]);
-    for (const type of types.filter((t) => t.name !== "security")) {
+    expect(types.filter((t) => t.android !== undefined || t.ios !== undefined).map((t) => t.name)).toEqual(["interrupted", "security"]);
+    for (const type of types.filter((t) => t.name !== "security" && t.name !== "interrupted")) {
       for (const brief of [testerBrief(type), ...(type.platforms ?? (["android", "ios"] as const)).map((platform) => testerBrief(type, { appId: "dev.tapdance.demo", platform }))]) {
         expect(brief, type.name).not.toMatch(/^On (Android|iOS) only:$/m);
         expect(part(brief, 1), type.name).toEqual(type.mission.map((l) => `- ${l}`));
@@ -598,7 +598,8 @@ describe("a tester type's brief", () => {
       expect(still, platform).toContain('read  set_device_setting {"name":"animations"}  (shell: tapdance device setting animations)');
       expect(still, platform).toContain('set   set_device_setting {"name":"animations","value":"off"}  (shell: tapdance device setting animations off)');
       expect(still.slice(still.indexOf("At the end, put back")), platform).toContain(`set_device_setting {"name":"animations","value":"<what the read said>"}`);
-      expect(still, platform).not.toMatch(/Android only|no switch for/);
+      // The one "Android only" of a brief is in its key list, of the app_switcher key.
+      expect(still.replace("app_switcher (Android only)", "app_switcher"), platform).not.toMatch(/Android only|no switch for/);
     }
     const language = testerBrief({ ...TYPE, variant: "right-to-left" });
     expect(language).toContain("On iOS");
@@ -782,10 +783,31 @@ describe("what sessions said of a brief's own lines", () => {
     expect(brief.filter((l) => l.includes("wait_for"))).toHaveLength(1);
   });
 
-  it("interrupted stays away some seconds after Home and in the app switcher, before it comes back", async () => {
+  it("interrupted stays away some seconds after Home and in the app switcher, before it comes back; on iOS, where the app switcher key is refused, it presses Home in its place", async () => {
     const interrupted = await builtIn("interrupted");
     expect(interrupted.mission[1]).toBe("Press Home, stay away about 5 seconds, then start the app again without a relaunch, and check that everything is where you left it.");
-    expect(interrupted.mission[5]).toBe("Open the app switcher, stay away about 5 seconds, then come back, once with a dialog open and once with the keyboard open.");
+    const switcher = "Open the app switcher, stay away about 5 seconds, then come back, once with a dialog open and once with the keyboard open.";
+    const home = "Press Home, stay away about 5 seconds, then start the app again without a relaunch, once with a dialog open and once with the keyboard open.";
+    expect(interrupted.mission).toHaveLength(5);
+    expect(interrupted.android).toEqual({ mission: [switcher] });
+    expect(interrupted.ios).toEqual({ mission: [home] });
+    const mission = (platform?: "android" | "ios") => {
+      const brief = lines(testerBrief(interrupted, platform ? { appId: "dev.tapdance.demo", platform } : {}));
+      return brief.slice(brief.indexOf(`- ${interrupted.mission[0]}`), brief.indexOf(`- ${interrupted.finding[0]}`) - 1).slice(5);
+    };
+    expect(mission("android")[0]).toBe(`- ${switcher}`);
+    expect(mission("ios")[0]).toBe(`- ${home}`);
+    expect(testerBrief(interrupted, { appId: "dev.tapdance.demo", platform: "ios" })).not.toMatch(/app switcher/i);
+    expect(testerBrief(interrupted, { appId: "dev.tapdance.demo", platform: "android" })).not.toContain(home);
+    // With no platform the line of each platform is under its heading, the Android one in the words it had.
+    expect(mission().slice(0, 4)).toEqual(["On Android only:", `- ${switcher}`, "On iOS only:", `- ${home}`]);
+  });
+
+  it("the key list of every brief says that app_switcher is for Android only", async () => {
+    for (const platform of ["android", "ios", undefined] as const) {
+      const brief = testerBrief(await builtIn("first-run"), platform ? { appId: "dev.tapdance.demo", platform } : {});
+      expect(lines(brief).filter((l) => l.includes("app_switcher")), String(platform)).toEqual([expect.stringMatching(/: back, home, enter, dismiss_keyboard or app_switcher \(Android only\)$/)]);
+    }
   });
 
   it("says once, for every type, that the replay's verdict can come from a check that is not about what was tested, and to name what decided it", async () => {

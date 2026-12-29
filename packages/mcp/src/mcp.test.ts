@@ -132,6 +132,28 @@ describe("MCP tool surface", () => {
     }
   });
 
+  // MOCKED: a FakeProvider whose clipboard holds a text. It answers the length alone only when asked to.
+  it("clipboard get with length_only answers the length and nothing of the content; with set it is a usage error", async () => {
+    const secret = "s3cret-token-1234";
+    const asked: unknown[] = [];
+    const provider = new (class extends FakeProvider {
+      async device(_handle: LeaseHandle, operation: { kind: string; lengthOnly?: true }) {
+        asked.push(operation);
+        return operation.lengthOnly ? { ok: true, message: "The clipboard holds 17 character(s)", data: { length: 17 } } : { ok: true, message: `Clipboard: ${secret}`, data: { text: secret } };
+      }
+    })();
+    const { call } = await connect(provider);
+    await call("lease_device", { platform: "android" });
+    const length = await call("clipboard", { action: "get", length_only: true });
+    expect(length.json).toEqual({ ok: true, message: "The clipboard holds 17 character(s)", data: { length: 17 } });
+    expect(JSON.stringify(length)).not.toContain("s3cret");
+    expect(asked).toEqual([{ kind: "clipboard", action: "get", lengthOnly: true }]);
+    expect((await call("clipboard", { action: "get" })).json).toMatchObject({ data: { text: secret } });
+    expect(asked[1]).toEqual({ kind: "clipboard", action: "get" });
+    expect((await call("clipboard", { action: "set", text: "x", length_only: true })).json).toMatchObject({ error: { code: "USAGE", message: expect.stringContaining("length_only") } });
+    expect(asked).toHaveLength(2);
+  });
+
   it("takes a ref with its snapshot suffix written as -s or as ~s", () => {
     const tap = TOOLS.find((t) => t.name === "tap")!.input;
     for (const ref of ["@e4", "e4", "@e4-s9", "@e4~s9"]) expect(tap.safeParse({ ref }).success, ref).toBe(true);
