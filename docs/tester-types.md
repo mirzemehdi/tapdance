@@ -510,8 +510,9 @@ report that names no finding says nothing about them.
   sign-in. `clipboard` returns the content to the agent: the mission tells the agent to keep that
   content out of everything it writes, its messages to you included, and to note the kind and
   the length of new content. A read that returns only the length now exists (`clipboard` with
-  `length_only: true`, `tapdance device clipboard get --length`; unit-tested, not yet run on a
-  device). The mission does not use it: a length does not tell new content from other content
+  `length_only: true`, `tapdance device clipboard get --length`;
+  [seen from the command line](testing/evidence/2026-12-28-device-answers.md) on both platforms).
+  The mission does not use it: a length does not tell new content from other content
   of the same length.
 - **Universal links (iOS).** The mission opens links of the app's own URL schemes.
 - **The app's card in the app switcher on iOS.** On the iOS simulator `press_key` with
@@ -519,7 +520,8 @@ report that names no finding says nothing about them.
   the app itself, full screen. The line is therefore for Android only, where the picture showed
   the app's card with its content readable. The key is now refused on iOS
   (`NOT_SUPPORTED`, with a hint to press Home and then `launch_app`) instead of answering that
-  it worked; that refusal is unit-tested and was not yet run on a simulator. After the sign-out
+  it worked ([the refusal on a simulator](testing/evidence/2026-12-28-device-answers.md)). After the
+  sign-out
   the mission has the agent press Home and return to the app with `launch_app`, which both
   platforms have.
 - **Traffic, and root or jailbreak detection**, as said above.

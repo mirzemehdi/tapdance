@@ -13,11 +13,13 @@ file means the code exists, not that it has been tested on every platform.
 ### Added
 
 - `tapdance device clipboard get --length` (MCP `clipboard` with `length_only: true`; SDK
-  `lengthOnly: true` on the clipboard read) answers how many characters the device clipboard
-  holds and none of them: the message says the count and the data is `{length}`, with no
-  `text`. An agent can check that something is on the clipboard without its content entering
-  the answer. With `set` it is a usage error. The built-in `security` type still reads the
-  content, as before. Unit-tested with mocked clients only, not yet run on a device.
+  `lengthOnly: true` on the clipboard read) answers how many characters the device clipboard holds
+  and none of them: the message says the count and the data is `{length}`, with no `text`. An
+  agent can check that something is on the clipboard without its content entering the answer. With
+  `set` it is a usage error. The built-in `security` type still reads the content, as before. Seen
+  from the command line on an Android emulator and an iOS simulator
+  ([evidence](docs/testing/evidence/2026-12-28-device-answers.md)); the MCP tool and the SDK
+  option are unit-tested with mocked clients only.
 
 ### Changed
 
@@ -53,31 +55,44 @@ file means the code exists, not that it has been tested on every platform.
 - `tapdance ui type` with a target (MCP `type_text`), the read-back after the fill: a field the
   screen marks as a password field, whose label is made of bullets and which gives no value,
   counts as not readable, like a field whose value is bullets; it was read as `""`, and the type
-  failed with `The field reads ""`. That is how agent-device's Android snapshot describes a
-  filled password field (read in its code). An empty password field, and a field that is not
-  marked as one, are read back as before. When the read-back of a field marked as a password
-  field fails, the error's `details` no longer carry the typed text (`details.typed`); other
-  fields keep it. Unit-tested with a mocked client only: no device run has shown either.
+  failed with `The field reads ""`. That is how agent-device's Android snapshot describes a filled
+  password field (read in its code). An empty password field, and a field that is not marked as
+  one, are read back as before. When the read-back of a field marked as a password field fails,
+  the error's `details` no longer carry the typed text (`details.typed`); other fields keep it. On
+  an Android emulator the released client failed such a fill with `The field reads ""` and a
+  client with this change answered `Filled 8 chars`
+  ([evidence](docs/testing/evidence/2026-12-28-device-answers.md)). The rest is unit-tested with a
+  mocked client only: no device run has shown a read-back that fails on a password field, an empty
+  password field, or a secure field on iOS.
 - `tapdance ui key app_switcher` (MCP `press_key`, and the scenario step) on iOS answers
-  `NOT_SUPPORTED` with a hint to press `home` and then launch the app again. It answered
-  "Opened app switcher" while the simulator still showed the app
-  ([evidence](docs/testing/evidence/2026-12-28-security-type.md)). Android is unchanged. The
-  refusal is unit-tested with a mocked client and was not yet run on a simulator. The briefs
-  follow: the key list of every brief marks `app_switcher` as Android only, and the built-in type
-  `interrupted` has its app switcher line for Android only and, for iOS, a line that presses Home,
-  stays away and starts the app again without a relaunch. A brief with no platform prints both,
-  each under its heading (unit-tested; no session has followed the iOS line).
-- On a local iOS simulator, a failed `tapdance device push` to the Files app or into an app's
-  container (MCP `push_file`) and a failed `tapdance device pull --files-name` (MCP `pull_file`)
-  no longer answer with the copy's own words, which name the simulator's folders on the host.
-  The answer names the file and the place ("Files › On My iPhone" or the app's container) and
-  keeps the error's code, and a file that is not in the Files app is a usage error
-  ("… does not exist in Files › On My iPhone"), as a pull from an app's container already was.
-  The error an SDK caller gets no longer has Node's `path` and `dest`, which held the same
-  paths; that holds for a pull from an app's container too. On a worker guard, a photo the
-  simulator refuses is named by its file name where simctl's words name the guard's staging
-  folder, as a path, as a file URL or alone. Unit-tested with a mocked simctl only: simctl's
-  real words for a refused photo were not seen.
+  `NOT_SUPPORTED` with a hint to press `home` and then launch the app again. It answered "Opened
+  app switcher" while the simulator still showed the app
+  ([evidence](docs/testing/evidence/2026-12-28-security-type.md)). Android is unchanged. Seen from
+  the command line: the refusal on an iPhone 16 simulator, Home and then a launch bringing the app
+  back, and the key still opening the switcher on an Android emulator
+  ([evidence](docs/testing/evidence/2026-12-28-device-answers.md)); the MCP tool and the scenario
+  step are unit-tested. The briefs follow: the key list of every brief marks `app_switcher` as
+  Android only, and the built-in type `interrupted` has its app switcher line for Android only
+  and, for iOS, a line that presses Home, stays away and starts the app again without a relaunch.
+  A brief with no platform prints both, each under its heading (unit-tested: no session has
+  followed them).
+- On a local iOS simulator, a failed copy of `tapdance device push` to the Files app or into an
+  app's container (MCP `push_file`), and of `tapdance device pull --files <name>` (MCP
+  `pull_file`), no longer answers with the copy's own words, which name the simulator's folders on
+  the host. The answer names the file and the place ("Files › On My iPhone" or the app's
+  container) and keeps the error's code, and a file that is not in the Files app is a usage error
+  ("… does not exist in Files › On My iPhone"), as a pull from an app's container already was. The
+  error an SDK caller gets no longer has Node's `path` and `dest`, which held the same paths; that
+  holds for a pull from an app's container too. A push for an app that is not installed fails
+  before the copy and answers as before, with the simulator tool's own sentence: in the record's
+  run it named the app and not the file, and held no path of the host. On a worker guard, a photo
+  the simulator refuses is named by its file name where simctl's words name the guard's staging
+  folder, as a path, as a file URL or alone. Seen from the command line on an iPhone 16 simulator,
+  where the released client answered with paths of the host: the pull of a file that is not in the
+  Files app, and a push onto a folder's name in an app's container
+  ([evidence](docs/testing/evidence/2026-12-28-device-answers.md)). Unit-tested only: a failed
+  write into the Files app, the error's `path` and `dest`, and the guard's answer (a mocked
+  simctl: simctl's real words for a refused photo were not seen).
 
 ## [0.16.0] - 2026-12-28
 
