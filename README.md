@@ -61,12 +61,10 @@ rent, or on [Tapdance Cloud](https://kappmaker.com/tapdance) (Android only) with
 
 **Test like real people**
 
-- **11 kinds of testers.** [Tester types](docs/tester-types.md): someone opening the app for the
-  first time, someone in a hurry, someone who reads every word, someone who says no to everything,
-  someone who types what nobody planned for, someone who is interrupted, someone with a screen
-  reader, and more. You can write your own.
-- **7 personas.** A [persona](docs/personas.md) is tester types in a row, like "new and in a hurry"
-  or "reads every word and changes their mind".
+- **11 kinds of testers**, such as someone opening the app for the first time, someone in a hurry,
+  or someone who says no to everything. [All 11 are listed below](#the-11-tester-types-and-7-personas).
+- **7 personas.** A persona is tester types in a row, like "new and in a hurry" or "reads every
+  word and changes their mind". You can write your own testers and personas.
 - **A security tester** that tries to get at what your app should keep from someone who has not
   signed in. It is [not a penetration test](docs/tester-types.md#the-security-type).
 - **Several testers at once**, each on a phone of its own, with one summary page for all of them.
@@ -190,6 +188,41 @@ Three things to know:
 - **One run of your agent (a session) holds one phone.** Several testers at the same time are
   several sessions. How many run at once depends on the machine:
   [several at once](docs/personas.md#several-at-once-on-one-machine).
+
+## The 11 tester types and 7 personas
+
+A **tester type** is one kind of person using your app. Ask for one by what it does ("be the tester
+who is in a hurry") or by its name. Your agent gets a brief for it: what this person does, what
+counts as a problem, and when to stop.
+
+| Tester type | The person it plays |
+| --- | --- |
+| `first-run` | Opens the app for the first time. |
+| `in-a-hurry` | Is in a hurry, and taps before the screen is ready. |
+| `reads-everything` | Reads every word, at the largest text size. |
+| `says-no` | Says no to everything the app asks for. |
+| `back-and-forth` | Goes back and forth and changes their mind. |
+| `odd-input` | Types what nobody planned for. |
+| `interrupted` | Is interrupted in the middle of things. |
+| `offline` | Loses the connection in the middle of things. Android only. |
+| `accessibility-by-tree` | Uses a screen reader. Tested through what a screen reader would be told, not by listening to one. |
+| `the-change` | Tests what a change touched, and what lies next to it. |
+| `security` | Tries to get at what the app should keep from them. |
+
+A **persona** is tester types in a row, in one session, like one person with more than one habit.
+
+| Persona | Who it is | Tester types, in order |
+| --- | --- | --- |
+| `new-and-in-a-hurry` | New to the app and in a hurry. | `first-run`, `in-a-hurry` |
+| `new-and-says-no` | New to the app, and says no to what it asks for. | `first-run`, `says-no` |
+| `new-with-a-screen-reader` | New to the app, and uses it with a screen reader. | `first-run`, `accessibility-by-tree` |
+| `reads-and-goes-back` | Reads every word and changes their mind. | `reads-everything`, `back-and-forth` |
+| `checks-a-change` | Checks a change, types odd input and goes back and forth. | `the-change`, `odd-input`, `back-and-forth` |
+| `on-the-move` | On the move: interrupted, and loses the connection. Android only. | `interrupted`, `offline` |
+| `tries-to-get-in` | Says no to signing in, and tries to get at what they should not see. | `says-no`, `security` |
+
+Your own go in the folders `tapdance-testers/` and `tapdance-personas/` of your project. More:
+[tester types](docs/tester-types.md), [personas](docs/personas.md).
 
 ## What you get back
 
