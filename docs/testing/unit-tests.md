@@ -46,8 +46,8 @@ If you change anything under `packages/cli/src`, run `pnpm build` again before r
 ## What the unit tests cover
 
 The count is whatever `pnpm test` reports; it grows with each change, so this page keeps no count.
-Unit tests live next to the code, in `packages/*/src/**/*.test.ts`. There is no CI yet (STATUS.md
-Q-11): run `pnpm test` yourself before every pull request.
+Unit tests live next to the code, in `packages/*/src/**/*.test.ts`. CI runs typecheck, the tests and
+`docs:check` on every pull request (`.github/workflows/ci.yml`): run `pnpm test` yourself first.
 
 The main files:
 
@@ -60,7 +60,7 @@ The main files:
 - **`packages/provider-simlock/src/provider.test.ts`.** Parsing Simlock's `exec` stream; refusing to
   send a token over plain `http://` to a public host; per-session agent-device client ids; reading
   Simlock's local agent-device profile; selector escaping and snapshot-to-element mapping; settle-diff
-  summaries; app path checks (`.apk`, `.aab`, `.app`, `.ipa`); H.264 stream framing; agent-device
+  summaries; app path checks (`.apk`, `.aab`, `.app`, `.ipa`); agent-device
   error mapping; the Simlock HTTP client against a fake `fetch`; the AXe backend's tree flattening,
   UDID checks and "not installed" error.
 - **`packages/sdk/src/tapdance.test.ts`.** Session scoping: no device action without a lease, one

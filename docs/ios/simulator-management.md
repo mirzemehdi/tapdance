@@ -12,8 +12,8 @@ tapdance simlock -- --local config set <key> <value>
 tapdance worker restart
 ```
 
-`tapdance worker restart` ends running agent-device sessions on that host, so do it when no agent is
-working.
+`tapdance worker restart` is refused while a lease runs on that host. `--force` ends the running leases
+first, so use it only when no agent is working.
 
 ## What Simlock does
 

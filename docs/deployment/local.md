@@ -132,7 +132,8 @@ tapdance device release
 ```
 
 The first lease creates and boots a device. On the test Mac that took about 40 seconds for an iOS
-simulator; later leases from the warm pool took about half a second. Android emulators boot more
+simulator; later leases from the warm pool (on only with a count set:
+[warm spares](one-command-host.md#warm-spares)) took about half a second. Android emulators boot more
 slowly; there is no measured figure for the Mac yet.
 
 Use `--platform android` for an emulator, and `--os <version>` to pick an installed version.
@@ -186,7 +187,8 @@ the test Mac with a custom app's sign-in flow ([evidence](../testing/evidence/20
 | Watch the device | `tapdance view` |
 | The bundled Simlock CLI, for operators | `tapdance simlock <args>`, for example `tapdance simlock --local doctor` |
 
-`tapdance worker restart` ends agent-device sessions on the worker. A lease on a stopped worker ends
+`tapdance worker restart` ends agent-device sessions on the worker. It is refused while a lease runs;
+`tapdance worker restart --force` ends the running leases first. A lease on a stopped worker ends
 when its time to live runs out.
 
 ## How it works

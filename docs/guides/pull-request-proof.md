@@ -165,7 +165,8 @@ jobs:
 The file is also at
 [examples/workflows/pull-request-proof.yml](../../examples/workflows/pull-request-proof.yml). To pin
 the two Tapdance actions to a commit instead of a tag, write the release's 40-character commit after
-the `@`.
+the `@`. Use a release's tag or its commit, not `@main`: at `main` the action can be newer than the
+`tapdance-cli` release it installs.
 
 ### The verify action
 

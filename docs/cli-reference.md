@@ -1,6 +1,6 @@
 # CLI reference
 
-Every `tapdance` command in version 0.1.0, taken from the real `--help` output and the code in
+Every `tapdance` command, taken from the real `--help` output and the code in
 `packages/cli/src`. Run `tapdance <command> --help` for the same text on your machine.
 
 Commands that act on a device (`device`, `app`, `ui`, `screenshot`, `record`, `logs`, `artifacts`,
@@ -13,7 +13,7 @@ after the command, but put them first for pass-through commands (`asc`, `android
 
 | Option | Meaning |
 | --- | --- |
-| `-v, --version` | Print the version (`0.1.0`). |
+| `-v, --version` | Print the version. |
 | `--json` | Print machine-readable JSON on stdout. See [JSON output](#json-output). |
 | `-c, --config <path>` | Use this config file instead of the nearest `tapdance.config.json`. |
 | `--session <id>` | Act as this session. See [Session identity](#session-identity). |
@@ -35,7 +35,7 @@ Global flags for every command: `--json`, `-c, --config <path>`, `--session <id>
 | Apps | [`app install / launch / stop / kill / build / uninstall / clear / list`](#app) |
 | UI | [`ui inspect / audit / tap / type / swipe / wait / sequence / alert / key`](#ui) |
 | Evidence | [`screenshot`](#screenshot), [`record start / stop`](#record), [`logs`](#logs), [`artifacts`](#artifacts) |
-| Scenarios | [`run`](#run), [`finding add`](#finding-add), [`finding replay`](#finding-replay), [`proof comment`](#proof-comment), [`proof summary`](#proof-summary), [`proof media`](#proof-media) |
+| Scenarios | [`run`](#run), [`matrix`](#matrix), [`finding add`](#finding-add), [`finding replay`](#finding-replay), [`proof comment`](#proof-comment), [`proof summary`](#proof-summary), [`proof media`](#proof-media) |
 | Tester types | [`tester list / show`](#tester) |
 | Personas | [`persona list / show`](#persona) |
 | Hosting (on the host) | [`host up`](#host-up), [`host status / pause / resume / warm / builds / artifacts / token / gh-login / down`](#host) |
@@ -140,7 +140,8 @@ the user file (`--global`) or the environment; in a project file they are ignore
 
 Tapdance Cloud API key on this computer. Unit-tested against a mock of the service; `login --key-stdin` and
 `logout` ran once against the service's code running locally with a real machine
-([evidence](testing/evidence/2026-12-10-tapdance-cloud-real-run.md)). The deployed service is not open.
+([evidence](testing/evidence/2026-12-10-tapdance-cloud-real-run.md)). The deployed service is open
+([what is verified](cloud.md#what-is-verified)).
 
 | Command | Meaning |
 | --- | --- |
@@ -154,7 +155,7 @@ make the Tapdance Cloud machine ready, then leases from it ([Tapdance Cloud](con
 
 ```bash
 tapdance login
-printf '%s' "$TAPDANCE_KEY" | tapdance login --key-stdin
+printf '%s' "$TAPDANCE_API_KEY" | tapdance login --key-stdin
 tapdance logout
 ```
 
@@ -257,8 +258,9 @@ been used for `session.idleReleaseMinutes` (it then releases it), or `session.ma
 A session that already holds a lease gets `LEASE_ALREADY_HELD` (exit 3) from `device lease`.
 
 While it waits, `device lease` prints progress on stderr: what the request waits for, read from the
-host's devices of the requested kind (a warm spare is ready; a released device is being restored from
-its snapshot, usually seconds on Android; a stopped one starts, usually under a minute; only with no
+host's devices of the requested kind (a warm spare is ready; a released device is being removed and a
+fresh copy of its kind starts from its snapshot, usually under a minute; a stopped one starts, usually
+under a minute; only with no
 device of that kind on the host, a first boot that can take a few minutes; through a worker guard,
 which shows only your own devices, "usually under a minute, longer on a first boot"), the request's
 place in the queue or that a device is being started, and, for an Android emulator, how long it waits
@@ -1221,12 +1223,12 @@ machines ([gateway mode](deployment/gateway-mode.md)).
 | `worker install [--no-stream] [--ios-backend <agent-device\|axe>] [--service]` | Configure the bundled Simlock worker (agent-device on, pointing at the bundled agent-device; stream and input on unless `--no-stream`), restart it, and print the host checks. `--ios-backend axe` also sets Simlock's `drivers.ios.deviceSet` to `default` and `ios.uiBackend: "axe"` in `~/.tapdance/config.json`. `--service` installs a launchd / systemd `--user` login service. Refused on Windows. |
 | `worker login --accept-gateway-exec --gateway <url> [--label <name>] [--token-stdin] [--no-viewer]` | Join a gateway. `--accept-gateway-exec` is required: without it the command refuses with `FORBIDDEN`, because a joined gateway, and every agent token it issues, can run programs on this machine (Simlock's exec; `simctl spawn` starts any program). Pass it only on a machine you dedicate to being a worker. The worker dials out over an authenticated WebSocket; no inbound port is opened. The URL must be `wss://`, or `ws://` to a private address (loopback, RFC 1918, Tailscale 100.64/10 or `*.ts.net`); `http(s)://` is converted. The join token comes from `TAPDANCE_WORKER_TOKEN`, else stdin when piped (`--token-stdin` documents that), else a hidden prompt. `--no-viewer` leaves stream and input off. |
 | `worker logout` | Leave the gateway, turn the worker's own HTTP API back on, restart. Revoke the join token on the gateway afterwards. |
-| `worker guard start` / `pair [--scope <areas>]` / `tokens` / `revoke` / `policy` / `audit` | Device-only mode (verified on one Mac with a real simulator, and over Tailscale in the field runs with a Mac, a Google Cloud N2 VM and a rented Mac mini as hosts; the dedicated-account script is untested). A local server in front of the Simlock worker that the agent's machine reaches instead of the worker, enforcing a policy file on the host. `pair` must run in a terminal on the host (unless `TAPDANCE_GUARD_PAIR_NONINTERACTIVE` is set) and prints a token once. See [device-only mode](security/device-only-mode.md). |
+| `worker guard start [--allow-admin-account]` / `pair --label <name> [--days <n>] [--scope <areas>]` / `tokens` / `revoke <id\|all>` / `policy` / `audit [-n, --lines <n>]` | Device-only mode (verified on one Mac with a real simulator, and over Tailscale in the field runs with a Mac, a Google Cloud N2 VM and a rented Mac mini as hosts; the dedicated-account script is untested). A local server in front of the Simlock worker that the agent's machine reaches instead of the worker, enforcing a policy file on the host. `pair` must run in a terminal on the host (unless `TAPDANCE_GUARD_PAIR_NONINTERACTIVE` is set) and prints a token once. See [device-only mode](security/device-only-mode.md). |
 | `worker guard policy --max-sessions <n>` | Set `limits.maxSessions`, how many leases remote clients may hold through the guard at once: a whole number from 1 to 16 (default 1; anything else exits 2). Writes the policy file (its mode is kept as it was; Tapdance makes the file with mode 600) and prints the old and the new value; `--json` adds `maxSessions` (`from`, `to`) and `appliesAt: "guard-start"` to the `path` and `policy` that `worker guard policy` prints, and with the limit above 1 `sharedHost`, the line the text output also prints: the devices of every session share the host and its account, where the guard does not keep them apart. It starts and restarts nothing: a guard reads its policy when it starts, so a running guard keeps its limit until it is restarted (`worker guard uninstall`, then `worker guard install`), when no lease is running. Run on the host; no guard route changes the limit. See [several sessions at once](security/device-only-mode.md#several-sessions-at-once). Unit-tested, and run once on a Mac before a guard was started there with the limit at 2 ([evidence](testing/evidence/2026-12-28-guard-two-sessions.md)). |
 | `worker guard trust --hash-stdin --label <name> [--days <n>]` | Trust a token made on another machine by its hash, so the secret never reaches this one. Reads the SHA-256 of the whole secret (`tdg_` prefix included, 64 hex characters) from standard input, never from the command line. The lifetime defaults to and is capped at the policy's `limits.tokenDays`, as with `pair`. Trusting a hash that is already active changes nothing and exits 0 (`--json` prints `"added": false`); a malformed hash exits 2; a hash of a revoked or expired token stays refused (exit 5). `tokens` and `revoke` list and revoke it like a paired token. `scripts/host-setup.sh --public-https` runs it from instance metadata ([one-command host](deployment/one-command-host.md#public-https-instead-of-tailscale)). Unit-tested only. |
 | `worker guard install [--allow-admin-account] [--keep-awake]` / `worker guard uninstall` | Keep the guard running as a login service of this account: a LaunchAgent `dev.tapdance.guard` (`~/Library/LaunchAgents/dev.tapdance.guard.plist`, RunAtLoad + KeepAlive, log `~/Library/Logs/tapdance-guard.log`) on macOS, or `~/.config/systemd/user/tapdance-guard.service` (`Restart=on-failure`, log `~/.tapdance/worker/guard.log`, moved to `guard.log.1` at 5 MB when the service is installed; the user journal is not always kept on cloud VMs) on Linux. Same refusals as `guard start`, and refused while a `guard start` in a terminal holds the port; an unchanged running service is left alone. `--allow-admin-account` is passed on to `guard start`; `--keep-awake` runs it under `caffeinate -i` on macOS (no effect on Linux). Exit 4 if the guard does not answer within 20 s. `uninstall` stops it and removes the file; tokens and policy stay. Refused on Windows (`NOT_SUPPORTED`). `host up` installs the guard this way: it ran on a Google Cloud N2 VM (systemd) and a rented Mac mini (LaunchAgent), and the guard came back after a restart of each. See [device-only mode](security/device-only-mode.md#keep-the-guard-running). |
 | `worker cleanup` | Release device claims left behind by agent-device processes that have gone (a worker restart, the machine going offline mid-lease). Such a claim blocks the next lease of that emulator with "owned by session …". Only claims whose owner process is provably dead are touched; an unfinished screen recording of such a session is set aside (renamed `*.abandoned-<time>`) so its claim can go. `worker start`/`restart` and the worker guard (before each lease) do this on their own. |
-| `worker start` / `stop` / `status` / `restart` | Start, stop, show, or restart the worker daemon. `status --json` returns Simlock's JSON. `restart` ends agent-device sessions on the worker. `start` and `restart` check the worker's login service first: when it starts another Simlock than this Tapdance ships (after `git pull && pnpm install` with a new Simlock patch, pnpm puts it in a new `simlock@…_patch_hash=…` folder, and the unit or plist still names the old one) or a Node or Simlock that is gone, they install it again (Simlock's `daemon install`: rewrites `~/.config/systemd/user/com.callstack.simlock.worker.service` or `~/Library/LaunchAgents/com.callstack.simlock.worker.plist` and reloads systemd/launchd) instead of starting the old one, and say so. Simlock's config, including the warm-spare settings, is not touched, and its device records are checked with `doctor --fix`, never reset, so learned spares are kept. On Linux, before that install, they set up the user manager (linger, its bus; this works over a non-interactive `ssh … --command`) and check that `systemctl --user` answers; when it does not they stop with exit 10 and change nothing. If the install still fails, the worker is started without the service, the error says the login service is now missing and to run `tapdance worker install --service`, and the exit code is 10 (`HOST_CHECK_FAILED`); `start`, `restart` and `host status` then warn until a login service is installed again. |
+| `worker start` / `stop` / `status` / `restart [--force]` | Start, stop, show, or restart the worker daemon. `status --json` returns Simlock's JSON. `restart` ends agent-device sessions on the worker. While a lease runs it is refused (`DEVICE_UNAVAILABLE`); `--force` ends the running leases first, then restarts. `start` and `restart` check the worker's login service first: when it starts another Simlock than this Tapdance ships (after `git pull && pnpm install` with a new Simlock patch, pnpm puts it in a new `simlock@…_patch_hash=…` folder, and the unit or plist still names the old one) or a Node or Simlock that is gone, they install it again (Simlock's `daemon install`: rewrites `~/.config/systemd/user/com.callstack.simlock.worker.service` or `~/Library/LaunchAgents/com.callstack.simlock.worker.plist` and reloads systemd/launchd) instead of starting the old one, and say so. Simlock's config, including the warm-spare settings, is not touched, and its device records are checked with `doctor --fix`, never reset, so learned spares are kept. On Linux, before that install, they set up the user manager (linger, its bus; this works over a non-interactive `ssh … --command`) and check that `systemctl --user` answers; when it does not they stop with exit 10 and change nothing. If the install still fails, the worker is started without the service, the error says the login service is now missing and to run `tapdance worker install --service`, and the exit code is 10 (`HOST_CHECK_FAILED`); `start`, `restart` and `host status` then warn until a login service is installed again. |
 | `worker logs [-n, --lines <n>] [--contains <text>] [--since <when>]` | Print the worker daemon's log, read from Simlock's `daemon.log` (and `daemon.log.1`, where Simlock moves it at 5 MB): the last 100 lines by default, up to 5000 with `-n`; with a filter, the last `n` matching lines. `--contains` keeps lines containing the text (case-insensitive, like `tapdance logs`); `--since` keeps lines from the last `30s`, `10m`, `2h` or `1d`, or since an ISO time. For example `tapdance worker logs --contains "Discovered driver"` finds the lines Simlock logs at its start for the platforms it serves, however many lines came after them. `--json` returns `{ path, lines }`. |
 
 **Security.** Joining gives the gateway operator rights on this machine's devices: whoever controls the

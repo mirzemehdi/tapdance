@@ -37,8 +37,8 @@ the JSON. A minimal project file:
 }
 ```
 
-`tapdance init` also writes a `$schema` key pointing at a JSON schema URL for editors. That schema file
-is not part of this repository yet, so editor validation may not work.
+The file may carry a `$schema` key for editors. `tapdance init` writes none, and no schema file is
+part of this repository yet.
 
 ## Security settings are user-only
 
@@ -300,12 +300,16 @@ What the tokens can do, plainly:
 | Variable | Meaning |
 | --- | --- |
 | `SIMLOCK_HOME` | Simlock's data folder (default `~/.simlock`): the local agent-device profile, Simlock's config and its private adb server port. |
-| `ANDROID_HOME`, `ANDROID_SDK_ROOT` | Android SDK location, checked in that order; then `~/Library/Android/sdk` on macOS. |
+| `ANDROID_HOME`, `ANDROID_SDK_ROOT` | Android SDK location, checked in that order; then `~/Library/Android/sdk` on macOS or `~/Android/Sdk` on Linux. |
+| `JAVA_HOME` | JDK location: its `bin/java` runs a bundletool `.jar` and is the `java` the host checks look for. When unset, `java` on `PATH`. |
+| `XDG_CONFIG_HOME` | Linux: when it is an absolute path, the worker's systemd user unit is looked for under it (`systemd/user/`) instead of `~/.config`. |
 
 ### Integration tests only
 
 `TAPDANCE_IT_PLATFORM`, `TAPDANCE_IT_DEVICE`, `TAPDANCE_IT_OS`, `TAPDANCE_IT_APP`, `TAPDANCE_IT_APP_ID`
 control `pnpm test:integration` (see the [evidence page](testing/evidence/2026-11-01-local-ios.md)).
+`TAPDANCE_IT_ENDPOINT` and `TAPDANCE_IT_TOKEN` run its MCP test through a gateway instead of the local
+worker.
 
 ## Files Tapdance writes
 

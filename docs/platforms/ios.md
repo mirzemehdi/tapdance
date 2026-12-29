@@ -60,7 +60,7 @@ tapdance device lease --platform ios --device "iPhone 16" --os 18.5
 ```
 
 `devices` lists the models and runtimes you can lease. The first lease creates and boots a simulator
-(about 40 seconds on the test Mac); a warm lease took about half a second.
+(about 40 seconds on the test Mac); with a warm spare configured, a lease took about half a second.
 
 [simslim](https://github.com/MobAI-App/simslim) (MIT) showed that disabling background services cuts a
 simulator's memory about four times, and Simlock ships the same idea as a slim mode. Tapdance cannot

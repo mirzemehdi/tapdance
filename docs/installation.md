@@ -81,12 +81,13 @@ You need Node.js 22.13+ and pnpm 10. The repository pins `pnpm@10.20.0`, and Cor
    node packages/cli/dist/main.js --version
    ```
 
-   The last line prints `0.1.0`.
+   The last line prints the version.
 
-4. Put `tapdance` on your `PATH`. `packages/cli/dist/main.js` starts with `#!/usr/bin/env node` and is
-   executable, so a symlink works:
+4. Put `tapdance` on your `PATH`. `packages/cli/dist/main.js` starts with `#!/usr/bin/env node`; the
+   build does not make it executable, so do that, and then a symlink works:
 
    ```bash
+   chmod +x packages/cli/dist/main.js
    mkdir -p ~/.local/bin
    ln -s "$PWD/packages/cli/dist/main.js" ~/.local/bin/tapdance
    tapdance --version
@@ -214,7 +215,7 @@ tapdance --version
 tapdance doctor
 ```
 
-`tapdance --version` prints `0.1.0`. `tapdance doctor` prints one line per check and a `fix:` for each
+`tapdance --version` prints the version. `tapdance doctor` prints one line per check and a `fix:` for each
 failure. In local mode, start the worker first (`tapdance worker install`, step 2 of the
 [quick start](quick-start.md)).
 
@@ -226,7 +227,8 @@ older than 22.13.
 
 ## What the package contains
 
-Tapdance 0.1.0 is one Node.js package, `tapdance` (in `packages/cli`), with four workspace packages
+Tapdance is one Node.js package, `@tapdance/cli` (in `packages/cli`, published to npm as
+`tapdance-cli`), with four workspace packages
 behind it (`@tapdance/core`, `@tapdance/provider-simlock`, `@tapdance/sdk`, `@tapdance/mcp`). It ships
 two upstream projects as pinned npm dependencies, so you do not install them yourself:
 
