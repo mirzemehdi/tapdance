@@ -10,6 +10,20 @@ file means the code exists, not that it has been tested on every platform.
 
 ## [Unreleased]
 
+### Changed
+
+- Docs: the record of release 0.17.0 from npm and at its tag
+  ([evidence](docs/testing/evidence/2026-12-29-release-0.17.0.md)). With `tapdance-cli` 0.17.0
+  from npm, single commands run from a shell on an Android emulator: a plain field named by the
+  text it shows and a password field named by its bullets were filled (`Filled 5 chars`,
+  `Filled 8 chars`), `tapdance ui key app_switcher` opened the switcher, and
+  `tapdance device clipboard get --length` printed the number alone; the briefs were printed with
+  the platform in their file names and with the iOS line of `interrupted`. On GitHub, with the
+  three actions at `v0.17.0`, three legs of a job matrix passed into one comment and one result.
+  STATUS.md says that, and what was still not seen with the released client: anything on iOS, a
+  session that followed a brief with the new file names, the MCP tools, the worker guard, and a
+  workflow started by a pull request.
+
 ## [0.17.0] - 2026-12-29
 
 ### Added
