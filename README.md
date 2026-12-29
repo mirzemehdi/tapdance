@@ -20,17 +20,18 @@ emulators need a Mac, or Linux with KVM, and the Android SDK ([installation](doc
 ```bash
 npm install -g tapdance-cli                 # the command it installs is `tapdance`
 tapdance worker install                     # start the worker
-tapdance doctor                             # the last line should say: All checks passed
+tapdance doctor                             # last line: All checks passed (or: OK with N warning(s))
 tapdance device lease --platform android    # borrow one emulator (or: --platform ios)
 tapdance device release                     # give it back; it is wiped
 claude mcp add tapdance -- tapdance mcp     # in your app's folder: give Claude Code the tools
 ```
 
-The **worker** is the background service that creates, boots and wipes the devices. A **lease** is
-your session's claim on one device. Is only one platform installed? Turn the other off before
-`tapdance doctor`: `tapdance config set --global platforms.android.enabled false` (or
-`platforms.ios.enabled`). Codex and Cursor: [connect your agent](docs/agents.md#step-2-add-the-mcp-server).
-Every step: [quick start](docs/quick-start.md). The npm package called just `tapdance` is a different project.
+The **worker** is the background service that creates, boots and wipes the devices. A **lease** is your
+session's claim on one device (a session is one run of your agent). Is only one platform installed? Turn
+the other off before `tapdance doctor`: `tapdance config set --global platforms.android.enabled false`
+(or `platforms.ios.enabled`). Codex and Cursor: [connect your
+agent](docs/agents.md#step-2-add-the-mcp-server). Every step: [quick start](docs/quick-start.md). The
+npm package called just `tapdance` is a different project.
 
 ## Your first proof
 
@@ -41,7 +42,7 @@ demo apps are in this repository, not in the npm package:
 ```bash
 git clone https://github.com/mirzemehdi/tapdance.git
 cd tapdance
-examples/android-demo/build.sh      # needs a JDK and the Android SDK; prints the path of the .apk
+examples/android-demo/build.sh   # JDK 17+, Android SDK (Linux: ANDROID_HOME set); prints the .apk path
 tapdance run examples/android-demo/signin.scenario.yaml
 ```
 
@@ -91,7 +92,7 @@ over [Tailscale](https://tailscale.com), a free private network between your own
 > Help me run my app's test phones on my Mac mini (or Linux machine) while you stay on this computer,
 > following https://github.com/mirzemehdi/tapdance/blob/main/docs/deployment/one-command-host.md
 > ("Set it up once"). Tell me the one command to run there, wait for me to copy its key file here,
-> then connect to it and add the Tapdance MCP server. Never print the key file's contents.
+> then install Tapdance here, connect to it and add the Tapdance MCP server. Never print the key file's contents.
 
 **Your own cloud account.** Google Cloud for Android, a rented Scaleway Mac mini for iOS. You pay the
 cloud directly, a rented Mac bills for at least a day, and `machine create` shows the cost and asks
@@ -108,8 +109,10 @@ tapdance machine destroy android           # when you are done (and: tapdance ma
 > iPhone simulator on a Mac mini in my Scaleway account, following
 > https://github.com/mirzemehdi/tapdance/blob/main/docs/guides/start-without-a-mac.md ("Set it up
 > once"). Check that gcloud, scw and Tailscale are logged in. Run `tapdance machine create` once
-> without `--yes` to show me the cost, and after I agree run it again with `--yes`. Then add the
-> Tapdance MCP server. Never print token files or passwords.
+> without `--yes` to show me the cost, and after I agree run it again with `--yes` in the background
+> (Android takes about 10 minutes, the Mac an hour or more). Watch its output and give me the
+> Tailscale link as soon as it appears. If it stops, run the same command again: it continues. Then
+> add the Tapdance MCP server. Never print token files or passwords.
 
 **Tapdance Cloud.** No machine of your own: your agent gets Android emulators on a machine Tapdance
 Cloud runs for your account. It needs an account with credit and an API key made in that account.
@@ -117,7 +120,7 @@ iOS is not offered there. Guide: [Tapdance Cloud](docs/cloud.md).
 
 ```bash
 tapdance login                              # asks for the API key, with hidden input
-tapdance init --mode cloud
+tapdance init --mode cloud                  # config exists? tapdance config set --global provider cloud
 tapdance doctor
 tapdance device lease --platform android
 ```
@@ -125,7 +128,7 @@ tapdance device lease --platform android
 ## Repeatable tests and proof
 
 Ask your agent to save what it did as a scenario file, keep the file in your repository, and replay
-it with `tapdance run`. A scenario with no checkpoint ends UNSURE.
+it with `tapdance run`. A scenario with no checkpoint never ends PASS: it ends UNSURE when nothing failed.
 
 - **Four checks on every run:** `crashes`, `fault_logs`, `accessibility` and `frames`. Frame health
   is reported, not judged, and iOS simulators have none.
@@ -151,9 +154,10 @@ runs a scenario once per variant and puts the last screens side by side, in `mat
 tapdance matrix examples/android-demo/signin.scenario.yaml --out runs/android-matrix
 ```
 
-By default it runs four: light and dark, each at the default and the largest text size. Pick others
-by name, as in `--variants light-default,landscape`. The other names: `reduced-motion`, `right-to-left`,
-`long-words`, `high-contrast`, and on a device of their own `small-screen`, `tablet` and `oldest-os`.
+By default it runs four: `light-default`, `light-largest`, `dark-default` and `dark-largest` (light and
+dark, each at the default and the largest text size). Pick others by name, as in
+`--variants light-default,landscape`. The other names: `reduced-motion`, `right-to-left`, `long-words`,
+`high-contrast`, and on a device of their own `small-screen`, `tablet` and `oldest-os`.
 
 ## Test as a kind of person
 
@@ -204,6 +208,7 @@ tapdance proof summary runs/persona-new-and-in-a-hurry-android \
 a row for each run, with its findings counted. An 8 GB machine runs one device at a time, 16 GB or
 more runs [several](docs/personas.md#several-at-once-on-one-machine). A host for a remote agent serves
 one session until its owner [raises the limit](docs/security/device-only-mode.md#several-sessions-at-once).
+Tapdance Cloud gives an account one lease at a time.
 
 ## Proof on every pull request
 
@@ -237,9 +242,10 @@ Testing your own app on your own computer is like running it in Xcode's simulato
 devices for an agent on another machine is different. On a host set up with `tapdance host up`, and
 on Tapdance Cloud, the agent's machine reaches the devices only through the worker guard: a fixed
 list of device actions, a pairing token checked on every request, and a log. That token gives no
-shell on the host.
-A Simlock agent token (gateway mode, or a worker with no guard) is different: it is close to shell
-access on the host. And an app on an iOS simulator runs as a normal Mac program, so whoever may
+shell on the host. A machine made with `tapdance machine create` is the exception: the computer that
+made it also holds your cloud login and an ssh key for it.
+A Simlock agent token is different (Simlock is the program under the worker; such a token is used in
+gateway mode, or with a worker that has no guard): it is close to shell access on the host. And an app on an iOS simulator runs as a normal Mac program, so whoever may
 install apps there can run code on that Mac: use a Mac that holds nothing personal, or a separate
 account. A lease is not a sandbox. More: [SECURITY.md](SECURITY.md), [threat model](docs/security/threat-model.md).
 
@@ -247,9 +253,11 @@ account. A lease is not a sandbox. More: [SECURITY.md](SECURITY.md), [threat mod
 
 Tapdance is an early release on npm (`tapdance-cli` 0.17.0). Recorded so far:
 
-- The whole loop on one Mac, with iOS simulators and Android emulators, through the CLI and MCP.
+- The whole loop on one Mac, with iOS simulators and Android emulators, through the CLI and through
+  MCP (MCP with a scripted client, apart from the one Claude Code run above).
 - An agent on one machine and the devices on another: a Google Cloud VM for Android and a rented Mac
-  mini for iOS, also both in one session. Renting the Mac with `machine create` has not run.
+  mini for iOS, also both in one session. Renting the Mac with `machine create`, and `machine destroy` on
+  a Mac, have not run.
 - Tapdance Cloud: five recorded sessions against the deployed service, on Android emulators.
 - Scenario runs with checks and a baseline, the screen matrix and finding replay, on an Android
   emulator and an iOS simulator.
@@ -259,7 +267,7 @@ Tapdance is an early release on npm (`tapdance-cli` 0.17.0). Recorded so far:
   self-hosted runner and iOS were not run.
 
 Most of this ran with earlier versions: with 0.17.0 from npm, so far single commands on an Android
-emulator and a three-job pull request proof. [STATUS.md](STATUS.md) lists every feature and its evidence.
+emulator, and one workflow run started by hand whose three jobs updated one pull request's proof comment. [STATUS.md](STATUS.md) lists every feature and its evidence.
 
 ## Learn more
 
