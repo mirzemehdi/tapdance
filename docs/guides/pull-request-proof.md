@@ -9,7 +9,7 @@ failed and undecided criteria, the checkpoints and the checks. A later push upda
 > pull request with the app broken on purpose got FAIL
 > ([evidence](../testing/evidence/2026-12-22-pull-request-proof-action.md)). The files are also checked
 > as text by unit tests (permissions, pinned actions, the commands and flags they call). The actions
-> are in release 0.9.0 and later; the tag in the example, `v0.16.0`, is the current release.
+> are in release 0.9.0 and later; the tag in the example, `v0.17.0`, is the current release.
 > An emulator inside the runner, with no account: `actions/android-emulator` ran once on a pull
 > request of the same test repository, named by its commit, and the scenario passed on the runner's
 > own emulator and the comment was posted; its steps ran three times before that, written out in a
@@ -133,7 +133,7 @@ jobs:
       # Build the app your scenarios install (their `app.path`) here. For example:
       # - run: ./gradlew assembleDebug
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.16.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.17.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -150,7 +150,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/comment@v0.16.0
+      - uses: mirzemehdi/tapdance/actions/comment@v0.17.0
 
   # Says why nothing ran for a pull request from a fork.
   fork:
@@ -210,7 +210,7 @@ Off unless you switch it on. With `pictures: true` the comment action writes a s
       pull-requests: write
       contents: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/comment@v0.16.0
+      - uses: mirzemehdi/tapdance/actions/comment@v0.17.0
         with:
           pictures: true
 ```
@@ -335,7 +335,7 @@ jobs:
       # To answer on the pull request.
       pull-requests: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/command@v0.16.0
+      - uses: mirzemehdi/tapdance/actions/command@v0.17.0
         with:
           # The file name of your proof workflow in .github/workflows.
           workflow: tapdance-proof.yml
@@ -386,9 +386,9 @@ Tapdance Cloud account, no machine of yours, and no secret in the job that runs 
 code. Put `actions/android-emulator` before `actions/verify` and remove that step's `env:`:
 
 ```yaml
-      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.16.0
+      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.17.0
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.16.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.17.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -477,7 +477,7 @@ of every scenario. It is off unless you write it: replace the steps of the `veri
 
       # Build the app of the base commit here.
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.16.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.17.0
         with:
           baseline-run: true
           scenarios: |
@@ -502,7 +502,7 @@ of every scenario. It is off unless you write it: replace the steps of the `veri
 
       # Build the app of the pull request here, the same way.
 
-      - uses: mirzemehdi/tapdance/actions/verify@v0.16.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.17.0
         with:
           scenarios: |
             scenarios/signin.scenario.yaml
@@ -672,7 +672,7 @@ jobs:
       # Build the app your scenarios install (their `app.path`) here. For example:
       # - run: ./gradlew assembleDebug
 
-      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.16.0
+      - uses: mirzemehdi/tapdance/actions/android-emulator@v0.17.0
 
       # This workflow replays saved sessions. A live session would be a step of your own, here:
       # your agent follows `tapdance persona show <name>` on this leg's device, with your agent's
@@ -680,7 +680,7 @@ jobs:
 
       # The scenario file a session of this tester saved, replayed on this leg's device.
       # The name is from a brief with no platform: with `--platform` it ends in -android or -ios.
-      - uses: mirzemehdi/tapdance/actions/verify@v0.16.0
+      - uses: mirzemehdi/tapdance/actions/verify@v0.17.0
         with:
           leg: ${{ matrix.tester }}
           scenarios: |
@@ -696,7 +696,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: mirzemehdi/tapdance/actions/comment@v0.16.0
+      - uses: mirzemehdi/tapdance/actions/comment@v0.17.0
         with:
           # The legs of the matrix above, by the same names.
           legs: |
