@@ -69,7 +69,7 @@ first created a placeholder version, `0.0.0-stage`. The unit tests now allow 60 
 0.1.1 was published from the workflow.
 
 Three later releases did not come from a tag run either: 0.9.0 and 0.11.0 were published by hand,
-without provenance, after their tag runs waited for a macOS runner and were cancelled. 0.12.0 was
+without provenance, after their tag runs on a macOS runner did not publish. 0.12.0 was
 published by a run of the workflow started by hand on `main`, three commits after its tag; those
 commits changed only the workflow and this page. The workflow has run on a Linux runner since.
 
