@@ -24,10 +24,10 @@ Read these before changing anything, in this order:
 | Path | Contents |
 | --- | --- |
 | `packages/core/src` | `DeviceProvider` contract (`provider.ts`), result types (`types.ts`), config schema, env overrides and credentials (`config.ts`), error codes, exit codes and secret redaction (`errors.ts`), session identity, the session store and its lock (`session-store.ts`), artifacts and their manifest (`artifacts.ts`), element targets. |
-| `packages/provider-simlock/src` | The Simlock + agent-device provider (`provider.ts`), Simlock HTTP client and error mapping (`http.ts`, `agent-device-errors.ts`), the optional AXe backend (`axe.ts`), stream framing. |
-| `packages/sdk/src` | `Tapdance` class (`tapdance.ts`, the session-scoped API), provider factory and token binding (`provider-factory.ts`), keepalive, host checks, the external tool registry and runner (`tools.ts`), tester types and their brief (`tester.ts`; the built-in types are the files of `packages/sdk/testers`), personas and their brief (`persona.ts`; the built-in personas are the files of `packages/sdk/personas`), `FakeProvider` (`testing.ts`). |
-| `packages/mcp/src` | MCP tool definitions and server instructions (`tools.ts`) and transports (`server.ts`). |
-| `packages/cli/src` | The `tapdance` commands (`commands-*.ts`), the browser viewer, `tapdance report`, and the worker guard for device-only mode (`guard/`: `policy.ts`, `rules.ts`, `server.ts`, `guard.test.ts`). |
+| `packages/provider-simlock/src` | The Simlock + agent-device provider (`provider.ts`), Simlock HTTP client and error mapping (`http.ts`, `agent-device-errors.ts`), the optional AXe backend (`axe.ts`). |
+| `packages/sdk/src` | `Tapdance` class (`tapdance.ts`, the session-scoped API), provider factory and token binding (`provider-factory.ts`), keepalive, host checks, the external tool registry and runner (`tools.ts`), the Tapdance Cloud client (`cloud/`: `api.ts`, `machine.ts`, `feedback.ts`), tester types and their brief (`tester.ts`; the built-in types are the files of `packages/sdk/testers`), personas and their brief (`persona.ts`; the built-in personas are the files of `packages/sdk/personas`), `FakeProvider` (`testing.ts`). |
+| `packages/mcp/src` | MCP tool definitions and server instructions (`tools.ts`), the recorder that keeps a session's actions as a scenario (`recorder.ts`) and transports (`server.ts`). |
+| `packages/cli/src` | The `tapdance` commands (`commands-*.ts`), the browser viewer (`viewer-page.ts` decodes Simlock's stream framing), `tapdance report`, the pure parts of `tapdance host` and `connect`, host builds and the worker's login service and log (`host/`), `tapdance machine` (`machine/`), and the worker guard for device-only mode (`guard/`: `policy.ts`, `rules.ts`, `server.ts`, its login service `service.ts`, share links `share.ts` and `share-page.ts`, `guard.test.ts`). |
 | `scripts/gen-cli-index.mjs` | Generates the command index at the end of `docs/cli-reference.md` from `--help`. |
 | `scripts/pack-npm.mjs`, `.github/workflows/release.yml` | Build the npm package `tapdance-cli` (workspace packages and the patched agent-device 0.22.15 bundled; Simlock 0.12.0 is not patched and is an exact dependency) and publish it on a version tag ([releasing](docs/releasing.md)). |
 | `.github/workflows/ci.yml` | Runs `pnpm typecheck`, `pnpm test` and `pnpm docs:check` on every pull request and every push to `main`. It leases no device and uses no secret. |
@@ -37,7 +37,7 @@ Read these before changing anything, in this order:
 | `actions/`, `examples/workflows/` | The GitHub composite actions `verify`, `comment`, `android-emulator` and `command` and the three workflows a user copies ([proof on a pull request](docs/guides/pull-request-proof.md)). The actions are thin: what can be tested is in the CLI (`tapdance proof comment`), and `packages/cli/src/actions.test.ts` reads the files as text. |
 | `examples/` | Small demo apps used for real-device runs (`ios-demo`, `android-demo`, `ios-compat-demo`). |
 | `docs/` | User docs, ADR, test procedures, `docs/testing/evidence/`. |
-| `infrastructure/` | Reference Terraform and scripts. Nothing in `packages/` may depend on it. |
+| `infrastructure/` | Reference Terraform and scripts. `packages/` uses one file of it: `infrastructure/scripts/macos-auto-login.sh`, which `tapdance machine` copies to a rented Mac (`packages/cli/src/machine/common.ts`) and `scripts/pack-npm.mjs` puts in the npm package. Nothing else in `packages/` may depend on it. |
 
 ## Commands
 
@@ -153,10 +153,14 @@ Change them **in the same change** as the code:
 
 ## Business material stays out of git
 
-This repository is public. Business plans, pricing, costs and margins, market research, marketing
-drafts and the forward product roadmap belong under `private/` (git-ignored, like `marketing/`), never
-in a tracked file, an issue or a pull request. Public files say what is built and its state. Never
-`git add -f` anything from `private/` or `marketing/`.
+This repository is public. Business plans, pricing, costs and margins, revenue and go-to-market
+notes, market and competitor research, marketing drafts, and the forward product roadmap (where the
+product goes next, in what order, and why) belong under `private/` (git-ignored, like `marketing/`),
+never in `docs/`, `README.md`, `ROADMAP.md`, `PRODUCT.md` or any other tracked file, an issue or a pull
+request. Public files say what is built and its state; a planned feature enters them only when work on
+it starts, as the feature alone. Never `git add -f` anything from `private/` or `marketing/`. Before
+planning new work, read `private/product-roadmap.md` and `private/business-plan.md` if they exist on
+this machine.
 
 ## Commits and pull requests
 
@@ -167,11 +171,14 @@ in a tracked file, an issue or a pull request. Public files say what is built an
 
 ## Ask before you
 
-- start Simlock daemons, boot simulators or emulators, or run the integration test. Commands that look
-  like reads start a stopped worker too, because Simlock starts its daemon whenever a command needs
-  it: `tapdance worker status`, `tapdance host status`, `tapdance host warm`,
-  `tapdance devices install` and anything through `tapdance simlock`. `tapdance doctor` and
-  `tapdance devices` do not;
+- start Simlock daemons (`tapdance worker install`, `worker start`, `worker restart`,
+  `gateway setup`), lease or boot simulators or emulators, or run the integration test
+  (`pnpm test:integration`). Commands that look like reads start a stopped worker too, because Simlock
+  starts its daemon whenever a command needs it: `tapdance worker status`, `tapdance host status`,
+  `tapdance host warm`, `tapdance devices install` and anything through `tapdance simlock`.
+  `tapdance doctor` and `tapdance devices` do not;
+- start the worker guard (`tapdance worker guard start`) or pair a guard client
+  (`tapdance worker guard pair`);
 - run `terraform plan/apply` or anything that touches a real cloud account;
 - add a dependency (check its license and maintenance, pin an exact version, and add it to
   `NOTICE.md`);

@@ -14,8 +14,7 @@ the terms in one place.
 
 ## Runtime dependencies (npm)
 
-These are installed with Tapdance. Versions are the exact pins in `packages/*/package.json` at
-0.1.0.
+These are installed with Tapdance. Versions are the exact pins in `packages/*/package.json`.
 
 | Package | Version | License | Copyright | Used for |
 | --- | --- | --- | --- | --- |
@@ -97,12 +96,14 @@ apply to your use of them.
 | [asc](https://github.com/rorkai/App-Store-Connect-CLI), the App Store Connect CLI | MIT (Rudrank Riyam) | `brew install asc`, or see the project site |
 | [AXe](https://github.com/cameroncooke/AXe) | MIT (Cameron Cooke); bundles Meta idb (MIT) | `brew install cameroncooke/axe/axe` |
 | [Android CLI](https://developer.android.com/cli) (`android`) | Google's Android CLI terms | See developer.android.com |
+| [bundletool](https://github.com/google/bundletool) | Apache-2.0 (Google) | `brew install bundletool`, or the jar from the project's releases |
 | [fastlane](https://github.com/fastlane/fastlane) | MIT | `brew install fastlane` or `gem install fastlane` |
 | [Maestro](https://github.com/mobile-dev-inc/maestro) | Apache-2.0 | See the Maestro docs |
 | [Xcode](https://developer.apple.com/xcode/) (`xcodebuild`, `simctl`) | Apple's Xcode and SDK license | Mac App Store or developer.apple.com |
 | Android SDK, emulator and platform tools | Android Software Development Kit License Agreement | Android Studio or the command-line tools |
 | [Google Cloud CLI](https://cloud.google.com/sdk) (`gcloud`), used by `tapdance machine --cloud gcp` | Apache-2.0; Google Cloud's terms for the account | See cloud.google.com/sdk/docs/install |
 | [Scaleway CLI](https://github.com/scaleway/scaleway-cli) (`scw`), used by `tapdance machine --cloud scaleway` | Apache-2.0; Scaleway's terms for the account | See Scaleway's CLI quickstart |
+| [GitHub CLI](https://cli.github.com/) (`gh`), used on a host for builds with `--git-auth gh` and installs from CI | MIT; GitHub's terms for the account | See cli.github.com |
 | [Tailscale](https://tailscale.com) (`tailscale`) | BSD-3-Clause (client); Tailscale's terms for the service | tailscale.com/download |
 
 Simlock drives Xcode's `simctl` and the Android SDK's `adb` and emulator on workers. Tapdance never
