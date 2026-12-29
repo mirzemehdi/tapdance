@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { DEVICE_SETTINGS, DEVICE_SETTING_READS, TapdanceError, parseTarget } from "@tapdance/core";
+import { DEVICE_SETTINGS, DEVICE_SETTING_READS, type ElementTarget, TapdanceError, parseTarget } from "@tapdance/core";
 import {
   SimlockHttp,
   fromAgentDeviceError,
@@ -1458,6 +1458,72 @@ describe("iOS gaps (#48-#50)", () => {
     expect(JSON.stringify({ ...secure, message: secure!.message })).not.toContain("hunter2!");
     const plain = await failure({ role: "text-field", identifier: "field", label: "Name", value: "Enter name" });
     expect(plain!.details).toEqual({ typed: "hunter2!", fieldNow: "Enter name" });
+  });
+
+  // MOCKED client: a fill that is recorded, and a snapshot of one node as agent-device gives it, before `toUiElement`,
+  // with a generation for its refs as real snapshots have.
+  const typedIntoNode = (node: Record<string, unknown>) => {
+    let fills = 0;
+    const p = new (class extends SimlockProvider {
+      protected override agentClient() {
+        return {
+          capture: { snapshot: async () => ({ nodes: [{ ref: "e4", ...node }], appBundleId: "dev.tapdance.demo", refsGeneration: 4 }) },
+          interactions: { fill: async () => (fills++, { message: "filled" }) },
+        } as never;
+      }
+    })({ kind: "local", baseUrl: "http://x", token: "t", tenant: "local", runId: "r", clientId: "c", source: "test" });
+    const type = (handle: never, text: string, target: ElementTarget) =>
+      p.typeText(handle, text, target).then(
+        (r) => r.message,
+        (e: TapdanceError) => e,
+      );
+    return { p, type, fills: () => fills };
+  };
+  // agent-device's Android snapshot: a field's label is its text and its value repeats it; an empty field
+  // that shows its hint has the hint as its label and "" as its value (read in its code, 0.22.15).
+  const androidField = { type: "android.widget.EditText", kind: "text-field", identifier: "dev.tapdance.demo:id/email", editable: true, password: false, placeholder: "Email" };
+
+  it("reads back a plain Android field whose text is its label: the text, not \"\"; an empty field showing its hint still reads \"\" (MOCKED client)", async () => {
+    // The field holds what was typed: the first fill is enough.
+    const same = typedIntoNode({ ...androidField, label: "ab cd", value: "ab cd", hintShowing: false });
+    expect(await same.type(androidHandle, "ab cd", { kind: "text", text: "ab cd" })).toBe("filled");
+    expect(same.fills()).toBe(1);
+    // The same when the field is found again by its id.
+    expect(await same.type(androidHandle, "ab cd", { kind: "id", id: "dev.tapdance.demo:id/email" })).toBe("filled");
+    expect(same.fills()).toBe(2);
+    // What `inspect` answers is as it was: the value that repeats the label is left out.
+    expect((await same.p.inspect(androidHandle, { interactiveOnly: false })).elements).toEqual([
+      { ref: "@e4-s4", role: "text-field", label: "ab cd", identifier: "dev.tapdance.demo:id/email", placeholder: "Email", editable: true, secure: false },
+    ]);
+    // The field holds other text than was typed: the error says what it holds.
+    const other = typedIntoNode({ ...androidField, label: "old text", value: "old text", hintShowing: false });
+    const wrong = await other.type(androidHandle, "ab cd", { kind: "id", id: "dev.tapdance.demo:id/email" });
+    expect(wrong).toMatchObject({ code: "DEVICE_ERROR", message: expect.stringMatching(/^The field reads "old text", not the 5 characters typed/), details: { typed: "ab cd", fieldNow: "old text" } });
+    expect(other.fills()).toBe(3);
+    // The fill did not land: the field is empty and shows its hint.
+    const empty = typedIntoNode({ ...androidField, label: "Email", value: "", hintShowing: true });
+    for (const target of [{ kind: "text", text: "Email" }, { kind: "id", id: "dev.tapdance.demo:id/email" }] as ElementTarget[]) {
+      expect(await empty.type(androidHandle, "ab cd", target), target.kind).toMatchObject({ code: "DEVICE_ERROR", message: expect.stringMatching(/^The field reads "", not the 5 characters typed/), details: { fieldNow: "" } });
+    }
+    expect(empty.fills()).toBe(6);
+  });
+
+  it("the password fields read back as before from agent-device's nodes, and iOS reads a value that repeats the label as before (MOCKED client)", async () => {
+    const password = { ...androidField, identifier: "dev.tapdance.demo:id/password", password: true, placeholder: "Password" };
+    // Filled: its bullets are its label and its value. Hidden text, so the fill is not read back.
+    const bullets = typedIntoNode({ ...password, label: "••••••••", value: "••••••••", hintShowing: false });
+    expect(await bullets.type(androidHandle, "hunter2!", { kind: "text", text: "••••••••" })).toBe("filled");
+    expect(bullets.fills()).toBe(1);
+    // Empty, showing its hint: the fill did not land, and the typed text stays out of the error.
+    const empty = typedIntoNode({ ...password, label: "Password", value: "", hintShowing: true });
+    const notLanded = await empty.type(androidHandle, "hunter2!", { kind: "text", text: "Password" });
+    expect(notLanded).toMatchObject({ code: "DEVICE_ERROR", message: expect.stringMatching(/^The field reads "", not the 8 characters typed/), details: { fieldNow: "" } });
+    expect(JSON.stringify({ ...(notLanded as TapdanceError), message: (notLanded as TapdanceError).message })).not.toContain("hunter2!");
+    // iOS: an empty search field gives its placeholder as its label and as its value. It still reads "".
+    const iosHandle = { provider: "simlock", leaseId: "l", sessionId: "s", platform: "ios", deviceId: "U", providerData: { baseUrl: "http://x", agentDeviceSession: "td-x", deviceKey: "ios:mobile:U", tenant: "local", runId: "r", clientId: "c" } } as never;
+    const search = typedIntoNode({ type: "SearchField", kind: "search", label: "Search", value: "Search", placeholder: "Search", editable: true });
+    expect(await search.type(iosHandle, "tapdance", { kind: "text", text: "Search" })).toMatchObject({ code: "DEVICE_ERROR", message: expect.stringMatching(/^The field reads "", not the 8 characters typed/) });
+    expect(search.fills()).toBe(3);
   });
 
   it("refuses the app_switcher key on iOS and names what works; Android sends it as before (MOCKED client)", async () => {

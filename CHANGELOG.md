@@ -64,6 +64,17 @@ file means the code exists, not that it has been tested on every platform.
   ([evidence](docs/testing/evidence/2026-12-28-device-answers.md)). The rest is unit-tested with a
   mocked client only: no device run has shown a read-back that fails on a password field, an empty
   password field, or a secure field on iOS.
+- `tapdance ui type` with a target (MCP `type_text`) on Android, the read-back after the fill: a
+  field whose text is its label is read as that text. agent-device's Android snapshot gives a
+  filled field its text as its label and as its value, `inspect` leaves out a value that repeats
+  the label, and the read-back then read the field as `""`: a fill into a field that is found
+  again after the fill, by the text it shows or by an id, failed with `The field reads ""`
+  although the field held what was typed ([seen on an emulator, with the released client
+  too](docs/testing/evidence/2026-12-28-device-answers.md)). An empty field that shows its hint
+  has `""` as its value and still reads `""`, so a fill that did not land still fails, and a
+  failed read-back of a field that holds other text says that text. What `tapdance ui inspect`
+  (MCP `inspect_screen`) answers is unchanged, and so is iOS. Unit-tested with a mocked client and
+  the node shapes read in agent-device's code; not yet run on a device.
 - `tapdance ui key app_switcher` (MCP `press_key`, and the scenario step) on iOS answers
   `NOT_SUPPORTED` with a hint to press `home` and then launch the app again. It answered "Opened
   app switcher" while the simulator still showed the app
