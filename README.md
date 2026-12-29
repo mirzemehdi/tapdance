@@ -27,37 +27,52 @@ rent, or on [Tapdance Cloud](https://kappmaker.com/tapdance) (Android only) with
 
 **Use the phone like a person**
 
+- **Pick the phone:** ask for a model and a system version, such as a Pixel 8 on Android 14 or an
+  iPhone 16.
 - **Install and open your app**, or build it first from your repository or your CI.
 - **Tap, swipe, type**, press back and home, answer the system's alerts, wait for a screen to appear.
-- **Change the phone:** dark mode, text size, language, location, Wi-Fi and airplane mode, permissions.
-- **Deep links, notifications, files:** open a link into your app, post a notification and open it,
-  copy files to the phone and back.
-- **A clean phone every time:** a borrowed phone is wiped when it is given back.
+  Timed taps too, for games and music apps.
+- **Change the phone:** dark mode, text size, language, sideways, high contrast, animations off,
+  permissions. On Android also going offline.
+- **Links, notifications, files, clipboard:** open a link into your app, post a notification, copy
+  files to the phone and back, read what a Copy button copied.
+- **Start over:** close the app the way a user does, or clear its data so it opens like the first time.
+- **A clean phone every time:** a borrowed phone is wiped when it is given back. Or set one up once
+  (signed in, say) and start later tests from that state, on the same computer.
+- **Sign-ins and purchases:** your agent waits while you sign in or approve a purchase on the phone.
+  Not yet run end to end with a real store account.
 
 **Show you what happened**
 
 - **Screenshots** of any screen.
-- **Screen recordings**, as an MP4 you can attach to a pull request.
+- **Screen recordings**, as MP4 files.
 - **Live view:** watch the phone in your browser while your agent works. Take over when it is stuck,
-  type a password yourself, then hand back. Your agent can also ask you to step in.
+  do a step yourself, then hand back. Your agent can also ask you to step in.
+- **A watch-only link** for a teammate: they see the phone live and cannot touch it. Run so far on
+  Tapdance Cloud.
 - **Logs and crash logs**, so your agent can tell you why the app crashed.
 - **Accessibility:** buttons with no label and touch targets that are too small.
-- **Performance:** dropped frames and memory.
+- **Performance:** memory, and dropped frames on Android.
 
 **Prove that it works**
 
 - **Saved tests with a verdict.** A saved test (a *scenario*) is a file of the steps your agent took.
   Every run of it ends PASS, FAIL or UNSURE, with one page of proof: `proof.html`.
+- **Your agent's session becomes the test:** the steps it takes are written down as it works, ready
+  to save and replay.
 - **Checks on every run:** crashes, the most severe log lines, accessibility problems, and three
   checks for [security slips](docs/scenarios.md#security-checks-with-no-model), such as a token in
   the app's crash lines.
 - **Before and after:** [compare a run](docs/scenarios.md#compare-with-a-baseline-run) with the run
   from before your change, screen by screen.
 - **One screen in light, dark and large text**, side by side in one picture: a
-  [screen matrix](docs/scenarios.md#a-screen-matrix). Also landscape, right to left, a small screen,
-  a tablet.
+  [screen matrix](docs/scenarios.md#a-screen-matrix). More variants, such as landscape and reduced
+  motion, are listed there.
 - **Findings you can replay.** Each thing that looks wrong is kept as a [finding](docs/findings.md),
   and can become a test that passes once it is fixed.
+- **The verdict as a short message:** every run also writes a few lines of plain text made for a
+  chat, for your agent to send you.
+- **One page for many runs:** a row for each run, and one verdict for all of them.
 
 **Test like real people**
 
@@ -73,12 +88,31 @@ rent, or on [Tapdance Cloud](https://kappmaker.com/tapdance) (Android only) with
 
 - **One comment with the verdict.** [GitHub Actions](docs/guides/pull-request-proof.md) run your saved
   tests on each pull request and keep the comment current as you push.
+- **A failed check when a test fails**, so a broken change is seen before it is merged.
 - **`/tapdance verify`:** write it in a comment on the pull request to run the tests again.
+- **Before and after in the pull request:** switch it on, and the tests also run on the commit
+  before your change and each saved screen is compared.
+- **Several testers at once**, each on an emulator of its own, ending as one comment.
 - **No machine needed for Android:** the emulator can run inside GitHub's own runner.
 
+**Where the phones run**
+
+- **Your computer, another computer you own, your own cloud account, or
+  [Tapdance Cloud](https://kappmaker.com/tapdance).** The four setups are [below](#set-it-up-with-your-agent).
+- **Machines that switch themselves on and off:** in your own cloud account, a machine starts when
+  your agent asks for a phone and stops when it is idle. Run on Google Cloud.
+- **Android and iPhone from one agent:** connect a machine for each, and every request goes to the
+  one that has that phone.
+
+**Works with your agent and your tools**
+
+- **Claude Code, Codex, Cursor** and other agents that speak MCP (the way a coding agent gets tools):
+  48 tools. The same from the command line, with JSON output and fixed exit codes for scripts.
+- **Your other tools:** App Store Connect CLI, Google's Android CLI and others run through Tapdance,
+  read-only for your agent unless you allow more.
+
 Tapdance has no AI of its own. Your agent does the testing, on the plan or key you already use for
-it. Tapdance gives it the phone and the tools: 48 of them, over MCP (the way a coding agent gets
-tools), and the same from the command line.
+it. Not every part has run in every setup yet: [project status](#project-status) says what has.
 
 ## Set it up with your agent
 
@@ -164,8 +198,8 @@ run in every setup: the linked page says what has run and what has not.
 | [Test your Android app](docs/use-cases.md#test-your-android-app) | "Install app-debug.apk on an Android emulator, sign up with a new account and tell me if anything breaks." | What worked and what broke, with a screenshot of each screen. |
 | [Build and test your iOS app](docs/use-cases.md#build-and-test-your-ios-app) | "Build the iOS app from this repo, run it on an iPhone simulator, go through onboarding and send me a screenshot of each step." | The app built and installed, and a screenshot of every step. |
 | [Take a screenshot](docs/use-cases.md#take-a-screenshot) | "Send me a screenshot of the settings screen in dark mode." | A PNG. |
-| [Record a video](docs/use-cases.md#record-a-video) | "Record a video of the login flow and give me the MP4." | An MP4 you can attach to a pull request. |
-| [Watch live, or take over](docs/use-cases.md#watch-live-or-take-over) | "Open a live view so I can watch, and let me take over when you get stuck." | A link to the phone in your browser. You type passwords yourself. |
+| [Record a video](docs/use-cases.md#record-a-video) | "Record a video of the login flow and give me the MP4." | An MP4 file. |
+| [Watch live, or take over](docs/use-cases.md#watch-live-or-take-over) | "Open a live view so I can watch, and let me take over when you get stuck." | A link to the phone in your browser. You do the sign-in yourself. |
 | [Find out why it crashed](docs/use-cases.md#find-out-why-it-crashed) | "The app crashes after login. Get the crash log and tell me why." | The crash log, the steps that cause it, and your agent's explanation. |
 | [Make a repeatable test](docs/use-cases.md#make-a-repeatable-test) ◐ | "Save what you just did as a scenario file and run it again." | A file in your repository that replays the same steps, and PASS, FAIL or UNSURE each time it runs. |
 | [See what your change did](docs/scenarios.md#compare-with-a-baseline-run) ◐ | "Run the sign-in scenario again and compare it with the run from before my change." | Each saved screen compared with the same screen of the earlier run, and one picture of what changed. |
@@ -241,8 +275,9 @@ proof: ./tapdance-artifacts/<session>/runs/<time>-ios-demo-sign-in/proof.html
   checkpoint, and the video when the test recorded one. The files are saved on the computer your
   agent runs on.
 - **Checks on every run:** crashes, fault-level log lines (the most severe kind) and accessibility
-  problems. Three more report security slips without changing the verdict, such as a token in the
-  app's crash lines or a password field that is not marked as one.
+  problems, and on Android frame health, which is reported and not judged. Three more report
+  security slips without changing the verdict, such as a token in the app's crash lines or a
+  password field that is not marked as one.
   [What each check does](docs/scenarios.md#checks-every-run-makes).
 - **Findings:** each thing that looks wrong, from Tapdance's checks or from your agent, with the
   evidence the run holds for it. [Findings](docs/findings.md).
@@ -263,7 +298,7 @@ called just `tapdance` is a different project.
 
 ## Project status
 
-Tapdance is an early release on npm (`tapdance-cli` 0.17.0). In short: every part has run on real
+Tapdance is an early release on npm (`tapdance-cli` 0.17.0). In short: most parts have run on real
 emulators and simulators, mostly from the command line or a script. A real agent using the tools has
 been recorded once, on Android. Recorded so far:
 
